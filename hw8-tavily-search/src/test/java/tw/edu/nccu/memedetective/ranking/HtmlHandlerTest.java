@@ -104,4 +104,28 @@ class HtmlHandlerTest {
         assertFalse(HtmlHandler.isPublicHost(URI.create("http://192.168.1.1/")));
         assertFalse(HtmlHandler.isPublicHost(URI.create("http://[::1]/")));
     }
+
+    @Test
+    void extractsAbsoluteHttpLinksInOrderWithoutFragments() {
+        org.jsoup.nodes.Document doc = org.jsoup.Jsoup.parse(
+                "<a href='/a'>a</a><a href='b?x=1#top'>b</a><a href='/a#again'>dup</a>"
+                + "<a href='mailto:x@y.z'>m</a><a href='javascript:void(0)'>j</a><a href='https://other.test/'>o</a>",
+                "https://site.test/dir/");
+        assertEquals(List.of("https://site.test/a", "https://site.test/dir/b?x=1", "https://other.test/"),
+                HtmlHandler.extractLinks(doc));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void robotsTxtOnlyReturnedFor200() throws Exception {
+        HttpClient c = mock(HttpClient.class);
+        HttpResponse<InputStream> ok = response(200, "text/plain", "User-agent: *\nDisallow: /x".getBytes(), null);
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) ok);
+        assertEquals("User-agent: *\nDisallow: /x", handler(c).fetchRobotsTxt(URI.create("https://example.com/deep/page")));
+        verify(c).send(argThat(r -> r.uri().toString().equals("https://example.com/robots.txt")), any(HttpResponse.BodyHandler.class));
+
+        HttpResponse<InputStream> missing = response(404, "text/html", new byte[0], null);
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) missing);
+        assertEquals(null, handler(c).fetchRobotsTxt(URI.create("https://example.com/")));
+    }
 }

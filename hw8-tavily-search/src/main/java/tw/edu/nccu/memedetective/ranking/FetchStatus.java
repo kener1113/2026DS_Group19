@@ -10,7 +10,9 @@ public enum FetchStatus {
     TOO_LARGE("網頁超過大小上限"),
     TOO_MANY_REDIRECTS("重新導向次數過多"),
     TIMEOUT("連線逾時"),
-    NETWORK_ERROR("網路錯誤");
+    NETWORK_ERROR("網路錯誤"),
+    ROBOTS_DISALLOWED("robots.txt 不允許抓取"),
+    DUPLICATE("重新導向到已訪問的網頁");
 
     private final String label;
 
