@@ -1,0 +1,101 @@
+package tw.edu.nccu.memedetective.ranking;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.PriorityQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.springframework.stereotype.Service;
+
+/**
+ * Stage 0/1：對多個真實網頁做 Keyword Counting 與 Page Ranking。
+ *
+ * <p>PageScore(p) = Σ count(k,p) × weight(k)。
+ * 排名用 PriorityQueue（max-heap）依分數由高到低取出；同分時保留輸入順序（例如 Tavily 原始順位）。
+ * 抓取失敗的網頁不參與排名（rank = 0），但保留在結果中並顯示失敗原因。
+ */
+@Service
+public class RankingEngine {
+    public static final int MAX_URLS = 10;
+    private static final int FETCH_THREADS = 4;
+
+    static final Comparator<PageNode> BY_SCORE_THEN_INPUT =
+            Comparator.comparingDouble(PageNode::getScore).reversed()
+                    .thenComparingInt(PageNode::getInputOrder);
+
+    private final HtmlHandler html;
+
+    public RankingEngine(HtmlHandler html) {
+        this.html = html;
+    }
+
+    public List<PageNode> rankPages(List<String> urls, List<Keyword> keywords) {
+        List<String> unique = new ArrayList<>(new LinkedHashSet<>(urls.stream().map(String::strip).filter(u -> !u.isEmpty()).toList()));
+        if (unique.isEmpty()) throw new IllegalArgumentException("請至少輸入一個網址");
+        if (unique.size() > MAX_URLS) throw new IllegalArgumentException("網址最多 " + MAX_URLS + " 個");
+        if (keywords.isEmpty()) throw new IllegalArgumentException("請至少輸入一個關鍵字");
+
+        List<FetchedPage> pages = fetchAll(unique);
+        List<PageNode> nodes = new ArrayList<>();
+        for (int i = 0; i < unique.size(); i++) {
+            PageNode node = new PageNode(unique.get(i), i + 1, 0, null);
+            FetchedPage page = pages.get(i);
+            node.applyFetch(page);
+            if (page.ok()) node.applyMatches(countAll(page.text(), keywords));
+            nodes.add(node);
+        }
+        return rank(nodes);
+    }
+
+    /** 對已取得的文字計數；與網路無關，可單獨測試。 */
+    public static List<KeywordMatch> countAll(String text, List<Keyword> keywords) {
+        String normalized = KeywordCounter.normalize(text);
+        List<KeywordMatch> matches = new ArrayList<>();
+        for (Keyword k : keywords) matches.add(new KeywordMatch(k, KeywordCounter.countNormalized(normalized, k.term())));
+        return matches;
+    }
+
+    /** 成功的網頁依分數排序並給 rank 1..n，失敗的接在後面（rank 0，維持輸入順序）。 */
+    static List<PageNode> rank(List<PageNode> nodes) {
+        PriorityQueue<PageNode> heap = new PriorityQueue<>(BY_SCORE_THEN_INPUT);
+        List<PageNode> failed = new ArrayList<>();
+        for (PageNode n : nodes) {
+            if (n.getFetchStatus() == FetchStatus.OK) heap.add(n);
+            else failed.add(n);
+        }
+        List<PageNode> ranked = new ArrayList<>(nodes.size());
+        int r = 1;
+        while (!heap.isEmpty()) {
+            PageNode n = heap.poll();
+            n.setRank(r++);
+            ranked.add(n);
+        }
+        ranked.addAll(failed);
+        return ranked;
+    }
+
+    private List<FetchedPage> fetchAll(List<String> urls) {
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(FETCH_THREADS, urls.size()));
+        try {
+            List<Future<FetchedPage>> futures = new ArrayList<>();
+            for (String u : urls) futures.add(pool.submit(() -> html.fetch(u)));
+            List<FetchedPage> out = new ArrayList<>();
+            for (int i = 0; i < urls.size(); i++) {
+                try {
+                    out.add(futures.get(i).get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    out.add(FetchedPage.failure(urls.get(i), FetchStatus.NETWORK_ERROR, 0, "抓取被中斷"));
+                } catch (Exception e) {
+                    out.add(FetchedPage.failure(urls.get(i), FetchStatus.NETWORK_ERROR, 0, "抓取發生錯誤"));
+                }
+            }
+            return out;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+}

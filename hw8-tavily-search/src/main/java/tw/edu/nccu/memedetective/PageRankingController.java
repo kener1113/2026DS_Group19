@@ -1,0 +1,76 @@
+package tw.edu.nccu.memedetective;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import tw.edu.nccu.memedetective.ranking.Keyword;
+import tw.edu.nccu.memedetective.ranking.KeywordParser;
+import tw.edu.nccu.memedetective.ranking.PageNode;
+import tw.edu.nccu.memedetective.ranking.RankingEngine;
+
+/**
+ * Stage 0/1/3 頁面：
+ * <ul>
+ *   <li>手動輸入網址＋關鍵字權重 → 抓取真實網頁、計數、Page Ranking。</li>
+ *   <li>只輸入 q → 先用 Tavily 取得真實網址，再用 Java 依關鍵字重排（顯示原始順位與新順位）。</li>
+ * </ul>
+ */
+@Controller
+public class PageRankingController {
+    private final RankingEngine engine;
+    private final TavilySearchService search;
+
+    public PageRankingController(RankingEngine engine, TavilySearchService search) {
+        this.engine = engine;
+        this.search = search;
+    }
+
+    @GetMapping("/pages")
+    public String pages(@RequestParam(defaultValue = "") String q,
+                        @RequestParam(defaultValue = "") String urls,
+                        @RequestParam(defaultValue = "") String keywords,
+                        Model model) {
+        String query = q.strip();
+        model.addAttribute("q", query);
+        model.addAttribute("urls", urls);
+        model.addAttribute("keywords", keywords);
+        if (query.isEmpty() && urls.isBlank()) return "pages";
+        try {
+            String keywordInput = keywords.isBlank() ? String.join(",", query.split("\\s+")) : keywords;
+            List<Keyword> parsed = KeywordParser.parse(keywordInput);
+            List<String> urlList;
+            String source;
+            if (!urls.isBlank()) {
+                urlList = Arrays.stream(urls.split("\\s+")).filter(s -> !s.isBlank()).toList();
+                source = "手動輸入網址";
+            } else {
+                if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
+                urlList = search.search(query).stream().map(TavilySearchService.Result::url).toList();
+                source = "Tavily 搜尋「" + query + "」";
+                if (urlList.isEmpty()) {
+                    model.addAttribute("error", "Tavily 沒有回傳任何網址，無法排名。");
+                    return "pages";
+                }
+                model.addAttribute("urls", String.join("\n", urlList));
+            }
+            List<PageNode> ranked = engine.rankPages(urlList, parsed);
+            model.addAttribute("keywords", parsed.stream()
+                    .map(k -> k.term() + ":" + formatWeight(k.weight())).collect(Collectors.joining(", ")));
+            model.addAttribute("parsedKeywords", parsed);
+            model.addAttribute("pages", ranked);
+            model.addAttribute("source", source);
+            model.addAttribute("okCount", ranked.stream().filter(PageNode::isRanked).count());
+        } catch (IllegalArgumentException | TavilySearchService.SearchException e) {
+            model.addAttribute("error", e.getMessage());
+        }
+        return "pages";
+    }
+
+    static String formatWeight(double w) {
+        return w == Math.rint(w) ? String.valueOf((long) w) : String.valueOf(w);
+    }
+}

@@ -1,0 +1,107 @@
+package tw.edu.nccu.memedetective.ranking;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class HtmlHandlerTest {
+    @SuppressWarnings("unchecked")
+    private static HttpResponse<InputStream> response(int status, String contentType, byte[] body, String location) {
+        HttpResponse<InputStream> r = mock(HttpResponse.class);
+        when(r.statusCode()).thenReturn(status);
+        when(r.body()).thenReturn(new ByteArrayInputStream(body));
+        Map<String, List<String>> h = new java.util.HashMap<>();
+        if (contentType != null) h.put("Content-Type", List.of(contentType));
+        if (location != null) h.put("Location", List.of(location));
+        when(r.headers()).thenReturn(HttpHeaders.of(h, (a, b) -> true));
+        return r;
+    }
+
+    private static HtmlHandler handler(HttpClient client) {
+        return new HtmlHandler(client, uri -> !"internal.test".equals(uri.getHost()));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void extractsVisibleTextWithoutScriptsAndCountsCorrectly() throws Exception {
+        String html = "<html><head><title>Cat meme</title><style>.cat{}</style></head><body>"
+                + "<p>A woman yells at a cat.</p><script>var cat='cat cat cat';</script>"
+                + "<noscript>cat</noscript><p>meme meme meme</p></body></html>";
+        HttpClient c = mock(HttpClient.class);
+        HttpResponse<InputStream> r = response(200, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8), null);
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) r);
+
+        FetchedPage page = handler(c).fetch("https://example.com/cat");
+        assertTrue(page.ok());
+        assertEquals("Cat meme", page.title());
+        assertFalse(page.text().contains("var"));
+        // 標題 1 次 + 內文 1 次；script/style/noscript 內的 cat 不算
+        assertEquals(2, KeywordCounter.count(page.text(), "cat"));
+        assertEquals(1, KeywordCounter.count(page.text(), "woman"));
+        assertEquals(4, KeywordCounter.count(page.text(), "meme"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void followsRedirectButRechecksHost() throws Exception {
+        HttpClient c = mock(HttpClient.class);
+        HttpResponse<InputStream> redirect = response(302, null, new byte[0], "http://internal.test/admin");
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) redirect);
+        FetchedPage page = handler(c).fetch("https://example.com/");
+        assertEquals(FetchStatus.BLOCKED_HOST, page.status());
+        verify(c, never()).send(argThat(req -> "internal.test".equals(req.uri().getHost())), any(HttpResponse.BodyHandler.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reportsFailuresInsteadOfInventingText() throws Exception {
+        HttpClient c = mock(HttpClient.class);
+        HttpResponse<InputStream> r403 = response(403, "text/html", "blocked".getBytes(), null);
+        HttpResponse<InputStream> png = response(200, "image/png", new byte[10], null);
+        HttpResponse<InputStream> big = response(200, "text/html", new byte[HtmlHandler.MAX_BYTES + 1], null);
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) r403);
+        FetchedPage forbidden = handler(c).fetch("https://example.com/");
+        assertEquals(FetchStatus.HTTP_ERROR, forbidden.status());
+        assertEquals(403, forbidden.httpStatus());
+        assertEquals("", forbidden.text());
+
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) png);
+        assertEquals(FetchStatus.NOT_HTML, handler(c).fetch("https://example.com/a.png").status());
+
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) big);
+        assertEquals(FetchStatus.TOO_LARGE, handler(c).fetch("https://example.com/big").status());
+
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenThrow(new HttpTimeoutException("t"));
+        assertEquals(FetchStatus.TIMEOUT, handler(c).fetch("https://example.com/slow").status());
+    }
+
+    @Test
+    void rejectsBadSchemesAndPrivateHosts() {
+        HttpClient c = mock(HttpClient.class);
+        assertEquals(FetchStatus.INVALID_URL, handler(c).fetch("file:///etc/passwd").status());
+        assertEquals(FetchStatus.INVALID_URL, handler(c).fetch("https://user@example.com/").status());
+        assertEquals(FetchStatus.INVALID_URL, handler(c).fetch("not a url").status());
+        assertFalse(HtmlHandler.isPublicHost(URI.create("http://127.0.0.1/")));
+        assertFalse(HtmlHandler.isPublicHost(URI.create("http://192.168.1.1/")));
+        assertFalse(HtmlHandler.isPublicHost(URI.create("http://[::1]/")));
+    }
+}

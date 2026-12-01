@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · Page Ranking</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">STAGE 0 · 1 · 3 — PAGE RANKING</span></header>
+<main>
+<section><p class="eyebrow">KEYWORD COUNTING · PAGE RANKING</p><h1>真實網頁，<span>實際計數。</span></h1>
+<p class="intro">PageScore(p) = Σ count(k,p) × weight(k)。抓取失敗的網頁會保留原因，不給分、不排名。<br>只填「搜尋詞」時，會先用 Tavily 取得真實網址，再用 Java 重新排序。</p>
+<form action="/pages" method="get" id="rank-form" class="rank-form">
+<label>搜尋詞（用 Tavily 取得網址，可留空）<input name="q" th:value="${q}" maxlength="300" placeholder="例如：this is fine meme"></label>
+<label>網址（每行一個，最多 10 個；有填就不呼叫 Tavily）<textarea name="urls" rows="4" th:text="${urls}" placeholder="https://knowyourmeme.com/memes/this-is-fine"></textarea></label>
+<label>關鍵字:權重（逗號分隔，未寫權重為 1；留空則用搜尋詞拆字）<input name="keywords" th:value="${keywords}" placeholder="dog:2, fire:2, meme:1"></label>
+<button type="submit">抓取並排名 ↗</button></form></section>
+<section class="notice" th:if="${error != null}" role="alert"><h2>無法排名</h2><p th:text="${error}"></p></section>
+<section class="results" th:if="${pages != null}">
+<div class="result-head"><h2>Page Ranking 結果</h2><span th:text="|${source} · 成功 ${okCount}/${pages.size()} 頁|"></span></div>
+<div class="table-wrap"><table class="rank">
+<thead><tr><th>Rank</th><th>原始順位</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="|${k.term()} ×${k.weight()}|"></th><th>PageScore</th></tr></thead>
+<tbody><tr th:each="p : ${pages}" th:classappend="${p.ranked} ? '' : 'failed'">
+<td th:text="${p.ranked} ? ${p.rank} : '—'"></td><td th:text="${p.inputOrder}"></td>
+<td><a th:href="${p.url}" th:text="${p.title != null and !p.title.isEmpty()} ? ${p.title} : ${p.url}" target="_blank" rel="noopener noreferrer"></a><div class="url" th:text="${p.url}"></div>
+<div class="status" th:unless="${p.ranked}" th:text="|抓取失敗：${p.fetchStatus.label()}${p.message.isEmpty() ? '' : '（' + p.message + '）'}|"></div></td>
+<td th:each="m : ${p.matches}" th:text="|${m.count()} → ${m.contribution()}|"></td>
+<td th:unless="${p.ranked}" th:each="k : ${parsedKeywords}">Missing</td>
+<td th:text="${p.ranked} ? ${#numbers.formatDecimal(p.score, 1, 2)} : 'Missing'"></td></tr></tbody></table></div>
+<p class="hint">每格為「count → count×weight」。英文關鍵字比對完整字詞（cat 不會算到 cats、category）；中文使用不重疊子字串計數。</p>
+</section>
+</main><footer><span>MemeDetective / Page Ranking</span><a href="/">← 回到搜尋</a></footer></body></html>

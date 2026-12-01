@@ -1,0 +1,177 @@
+package tw.edu.nccu.memedetective.ranking;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Locale;
+import java.util.function.Predicate;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.springframework.stereotype.Component;
+
+/**
+ * 抓取真實網頁並取出可見文字（Proposal 的 HtmlHandler）。
+ *
+ * <p>安全與禮貌限制：只接受 http/https、拒絕本機與內網位址（每次重新導向都重新檢查）、
+ * 最多 3 次重新導向、單頁最多 2 MB、逾時 15 秒。所有失敗都回傳 {@link FetchStatus}，不丟例外，
+ * 也不會捏造內容。
+ */
+@Component
+public class HtmlHandler {
+    public static final int MAX_BYTES = 2 * 1024 * 1024;
+    public static final int MAX_REDIRECTS = 3;
+    static final String USER_AGENT = "Mozilla/5.0 (compatible; MemeDetective-NCCU-DS-CourseProject/0.1)";
+
+    private final HttpClient client;
+    private final Predicate<URI> hostAllowed;
+
+    public HtmlHandler() {
+        this(HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build(), HtmlHandler::isPublicHost);
+    }
+
+    HtmlHandler(HttpClient client, Predicate<URI> hostAllowed) {
+        this.client = client;
+        this.hostAllowed = hostAllowed;
+    }
+
+    public FetchedPage fetch(String url) {
+        URI uri;
+        try {
+            uri = URI.create(url.strip());
+        } catch (IllegalArgumentException e) {
+            return FetchedPage.failure(url, FetchStatus.INVALID_URL, 0, "無法解析網址");
+        }
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!isHttpUrl(uri)) return FetchedPage.failure(url, FetchStatus.INVALID_URL, 0, "只接受 http/https 網址");
+            if (!hostAllowed.test(uri)) return FetchedPage.failure(url, FetchStatus.BLOCKED_HOST, 0, "主機為本機或內網位址");
+            HttpResponse<InputStream> response;
+            try {
+                HttpRequest request = HttpRequest.newBuilder(uri)
+                        .timeout(Duration.ofSeconds(15))
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept", "text/html,application/xhtml+xml")
+                        .GET().build();
+                response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            } catch (HttpTimeoutException e) {
+                return FetchedPage.failure(url, FetchStatus.TIMEOUT, 0, "連線逾時");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "抓取被中斷");
+            } catch (IOException | IllegalArgumentException e) {
+                return FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, e.getClass().getSimpleName());
+            }
+            int status = response.statusCode();
+            if (status >= 300 && status < 400) {
+                closeQuietly(response.body());
+                String location = response.headers().firstValue("Location").orElse(null);
+                if (location == null) return FetchedPage.failure(url, FetchStatus.HTTP_ERROR, status, "重新導向缺少 Location");
+                try {
+                    uri = uri.resolve(location);
+                } catch (IllegalArgumentException e) {
+                    return FetchedPage.failure(url, FetchStatus.INVALID_URL, status, "重新導向網址不合法");
+                }
+                continue;
+            }
+            if (status != 200) {
+                closeQuietly(response.body());
+                return FetchedPage.failure(url, FetchStatus.HTTP_ERROR, status, "HTTP " + status);
+            }
+            String contentType = response.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT);
+            if (!contentType.isEmpty() && !contentType.contains("html")) {
+                closeQuietly(response.body());
+                return FetchedPage.failure(url, FetchStatus.NOT_HTML, status, contentType);
+            }
+            byte[] bytes;
+            try (InputStream in = response.body()) {
+                bytes = readLimited(in);
+            } catch (IOException e) {
+                return FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, status, "讀取內容失敗");
+            }
+            if (bytes == null) return FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB");
+            String html = new String(bytes, charsetOf(contentType));
+            Document doc = Jsoup.parse(html, uri.toString());
+            return new FetchedPage(url, uri.toString(), FetchStatus.OK, status, doc.title(), visibleText(doc), "");
+        }
+        return FetchedPage.failure(url, FetchStatus.TOO_MANY_REDIRECTS, 0, "超過 " + MAX_REDIRECTS + " 次重新導向");
+    }
+
+    /** 移除 script、style 等不可見元素，回傳「標題 + 內文」的可見文字。 */
+    public static String visibleText(Document doc) {
+        doc.select("script, style, noscript, template, svg, iframe").remove();
+        String title = doc.title();
+        String body = doc.body() == null ? "" : doc.body().text();
+        return title.isEmpty() ? body : title + " " + body;
+    }
+
+    public static String visibleText(String html) {
+        return visibleText(Jsoup.parse(html));
+    }
+
+    static boolean isHttpUrl(URI uri) {
+        String scheme = uri.getScheme();
+        return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                && uri.getHost() != null && uri.getUserInfo() == null;
+    }
+
+    static boolean isPublicHost(URI uri) {
+        try {
+            for (InetAddress a : InetAddress.getAllByName(uri.getHost())) {
+                if (a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress()
+                        || a.isSiteLocalAddress() || a.isMulticastAddress()) return false;
+                byte[] b = a.getAddress();
+                if (b.length == 16 && (b[0] & 0xfe) == 0xfc) return false; // IPv6 ULA fc00::/7
+                if (b.length == 4 && (b[0] & 0xff) == 100 && (b[1] & 0xc0) == 64) return false; // CGNAT
+            }
+            return true;
+        } catch (UnknownHostException e) {
+            return true; // 交給實際連線回報 NETWORK_ERROR，而非誤標為內網
+        }
+    }
+
+    private static byte[] readLimited(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            total += n;
+            if (total > MAX_BYTES) return null;
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    private static Charset charsetOf(String contentType) {
+        int idx = contentType.indexOf("charset=");
+        if (idx >= 0) {
+            String name = contentType.substring(idx + 8).replace("\"", "").split("[;\\s]")[0];
+            try {
+                return Charset.forName(name);
+            } catch (Exception ignored) {
+                // 未知編碼時退回 UTF-8
+            }
+        }
+        return StandardCharsets.UTF_8;
+    }
+
+    private static void closeQuietly(InputStream in) {
+        try {
+            if (in != null) in.close();
+        } catch (IOException ignored) {
+            // ignore
+        }
+    }
+}
