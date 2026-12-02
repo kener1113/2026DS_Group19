@@ -4,6 +4,8 @@ import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
+import tw.edu.nccu.memedetective.image.ImageCandidate;
+import tw.edu.nccu.memedetective.image.ImageSearchResult;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
@@ -23,11 +25,110 @@ public class TavilySearchService {
  }
  public record Result(String title, String url, String content) {}
  public List<Result> search(String query) {
+  var root = post(Map.of("query", query, "search_depth", "basic", "max_results", 8,
+      "include_answer", false, "include_raw_content", false));
+  List<Result> results = new ArrayList<>();
+  for (var item : root.path("results")) {
+   String url = item.path("url").asText("");
+   if (safeUrl(url)) results.add(new Result(item.path("title").asText("未命名網頁"), url, item.path("content").asText("沒有摘要")));
+  }
+  return results;
+ }
+
+ /**
+  * 圖片搜尋（include_images + 描述）。候選來源有兩種，順位依序為：
+  * <ol>
+  *   <li>頂層 images：Tavily 的圖片搜尋結果，與查詢最相關，但沒有來源頁。若同一張圖也出現在某筆結果網頁的 images，
+  *       就用那筆結果當來源頁；否則來源頁記為 Missing。</li>
+  *   <li>每筆結果網頁的 images：有來源頁，但常含 logo、頭像等雜訊，由後續 Ranking 處理，不在這裡猜測刪除。</li>
+  * </ol>
+  * 實測（2026/12/02）：「白貓 蛤 七彩背景 梗圖」只有頂層圖片，社群網站結果的 images 全為空。
+  */
+ public ImageSearchResult searchImages(String query, int maxResults) {
+  var root = post(Map.of("query", query, "search_depth", "basic", "max_results", maxResults,
+      "include_answer", false, "include_raw_content", false,
+      "include_images", true, "include_image_descriptions", true));
+  record PageImage(String imageUrl, String description, String pageUrl, String pageTitle, int resultRank) {}
+  List<PageImage> pageImages = new ArrayList<>();
+  List<ImageSearchResult.ResultPage> resultPages = new ArrayList<>();
+  Map<String, PageImage> firstPageOf = new HashMap<>();
+  int resultRank = 0;
+  int skippedUnsafe = 0;
+  int resultsWithImages = 0;
+  for (var item : root.path("results")) {
+   String pageUrl = item.path("url").asText("");
+   if (!safeUrl(pageUrl)) continue;
+   resultRank++;
+   String pageTitle = item.path("title").asText("未命名網頁");
+   resultPages.add(new ImageSearchResult.ResultPage(pageUrl, pageTitle, resultRank));
+   boolean any = false;
+   for (var img : item.path("images")) {
+    String imageUrl = img.isTextual() ? img.asText() : img.path("url").asText("");
+    String description = img.isTextual() ? "" : img.path("description").asText("");
+    if (!safeUrl(imageUrl)) { skippedUnsafe++; continue; }
+    PageImage pi = new PageImage(imageUrl, description, pageUrl, pageTitle, resultRank);
+    pageImages.add(pi);
+    firstPageOf.putIfAbsent(ImageCandidate.pairKey(imageUrl, ""), pi);
+    any = true;
+   }
+   if (any) resultsWithImages++;
+  }
+  List<ImageCandidate> candidates = new ArrayList<>();
+  Set<String> seen = new HashSet<>();
+  int topLevel = 0;
+  for (var img : root.path("images")) {
+   String imageUrl = img.isTextual() ? img.asText() : img.path("url").asText("");
+   String description = img.isTextual() ? "" : img.path("description").asText("");
+   if (!safeUrl(imageUrl)) { skippedUnsafe++; continue; }
+   topLevel++;
+   PageImage onPage = firstPageOf.get(ImageCandidate.pairKey(imageUrl, ""));
+   String src = "", title = "", how = "";
+   int rank = 0;
+   if (onPage != null) {
+    src = onPage.pageUrl(); title = onPage.pageTitle(); rank = onPage.resultRank(); how = "同一張圖也列在這個結果網頁";
+   } else {
+    var byId = matchById(imageUrl, resultPages);
+    if (byId != null) {
+     src = byId.url(); title = byId.title(); rank = byId.rank(); how = "圖片網址中的貼文 ID 與這個結果網址相同";
+    }
+   }
+   if (!seen.add(ImageCandidate.pairKey(imageUrl, src))) continue;
+   candidates.add(new ImageCandidate(imageUrl, src, title, description,
+       candidates.size() + 1, rank, query, ImageCandidate.Origin.TOP_LEVEL, how));
+  }
+  for (PageImage pi : pageImages) {
+   if (!seen.add(ImageCandidate.pairKey(pi.imageUrl(), pi.pageUrl()))) continue;
+   candidates.add(new ImageCandidate(pi.imageUrl(), pi.pageUrl(), pi.pageTitle(), pi.description(),
+       candidates.size() + 1, pi.resultRank(), query, ImageCandidate.Origin.RESULT_PAGE));
+  }
+  return new ImageSearchResult(query, List.copyOf(candidates), resultRank, resultsWithImages, topLevel, skippedUnsafe, resultPages);
+ }
+
+ private static final java.util.regex.Pattern ID_TOKEN = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{8,}");
+
+ /**
+  * 社群網站的縮圖網址常帶有貼文 ID（TikTok 的 itemId、Threads 的貼文代碼），
+  * 若同一個 ID 出現在某個結果網頁的網址路徑中，就以那頁為來源。ID 必須含數字，避免 maxresdefault 這類一般字誤配。
+  */
+ static ImageSearchResult.ResultPage matchById(String imageUrl, List<ImageSearchResult.ResultPage> pages) {
+  var m = ID_TOKEN.matcher(imageUrl);
+  while (m.find()) {
+   String token = m.group();
+   if (!token.matches(".*\\d.*")) continue;
+   for (var page : pages) {
+    String path;
+    try { path = URI.create(page.url()).getRawPath(); } catch (IllegalArgumentException e) { continue; }
+    if (path != null && java.util.Arrays.asList(path.split("/")).contains(token)) return page;
+   }
+  }
+  return null;
+ }
+
+ private tools.jackson.databind.JsonNode post(Map<String, Object> payload) {
   if (!enabled) throw new SearchException("搜尋服務目前未啟用。");
   if (key.isBlank()) throw new SearchException("尚未設定 API 金鑰。請在啟動前設定 TAVILY_API_KEY 環境變數。");
   try {
-   var body = mapper.writeValueAsString(Map.of("query", query, "search_depth", "basic", "max_results", 8,
-       "include_answer", false, "include_raw_content", false));
+   var body = mapper.writeValueAsString(payload);
    var request = HttpRequest.newBuilder(URI.create("https://api.tavily.com/search"))
        .timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + key)
        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -38,12 +139,7 @@ public class TavilySearchService {
    if (status != 200) throw new SearchException("搜尋服務暫時無法使用，請稍後重試。");
    var root = mapper.readTree(response.body());
    if (!root.path("results").isArray()) throw new SearchException("搜尋服務回傳格式異常，請稍後重試。");
-   List<Result> results = new ArrayList<>();
-   for (var item : root.path("results")) {
-    String url = item.path("url").asText("");
-    if (safeUrl(url)) results.add(new Result(item.path("title").asText("未命名網頁"), url, item.path("content").asText("沒有摘要")));
-   }
-   return results;
+   return root;
   } catch (SearchException e) { throw e;
   } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new SearchException("搜尋已中斷，請重試。");
   } catch (Exception e) { throw new SearchException("搜尋連線逾時或回應異常，請檢查網路後重試。"); }

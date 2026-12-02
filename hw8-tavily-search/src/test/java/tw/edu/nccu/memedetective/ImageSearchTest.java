@@ -1,0 +1,195 @@
+package tw.edu.nccu.memedetective;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.Flow;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import tw.edu.nccu.memedetective.image.ImageCandidate;
+import tw.edu.nccu.memedetective.image.ImageSearchResult;
+
+@SpringBootTest
+class ImageSearchTest {
+    @Autowired
+    private WebApplicationContext context;
+    @MockitoBean
+    private TavilySearchService mocked;
+    @MockitoBean
+    private tw.edu.nccu.memedetective.ranking.HtmlHandler html;
+
+    static final String JSON = """
+            {"images":[{"url":"https://cdn.test/top.jpg","description":"白貓 蛤 七彩背景"},
+                       {"url":"https://i.imgflip.test/fine.jpg","description":"dog in fire"},
+                       {"url":"data:image/png;base64,xx"}],
+             "results":[
+              {"title":"This Is Fine | KYM","url":"https://kym.test/this-is-fine",
+               "images":[{"url":"https://i.kym.test/fine.jpg","description":"A dog in a burning room"},
+                         {"url":"javascript:alert(1)"},
+                         {"url":"https://i.kym.test/fine.jpg","description":"duplicate on same page"}]},
+              {"title":"No images","url":"https://blog.test/post"},
+              {"title":"Imgflip","url":"https://imgflip.test/fine",
+               "images":["https://i.imgflip.test/fine.jpg","https://i.kym.test/fine.jpg"]},
+              {"title":"bad","url":"ftp://x.test/"}
+             ]}""";
+
+    @SuppressWarnings("unchecked")
+    private static HttpClient client(String body) throws Exception {
+        HttpClient c = mock(HttpClient.class);
+        HttpResponse<String> r = mock(HttpResponse.class);
+        when(r.statusCode()).thenReturn(200);
+        when(r.body()).thenReturn(body);
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(r);
+        return c;
+    }
+
+    private static String bodyOf(HttpRequest req) {
+        var sb = new StringBuilder();
+        req.bodyPublisher().orElseThrow().subscribe(new Flow.Subscriber<ByteBuffer>() {
+            public void onSubscribe(Flow.Subscription s) { s.request(Long.MAX_VALUE); }
+            public void onNext(ByteBuffer b) { sb.append(StandardCharsets.UTF_8.decode(b)); }
+            public void onError(Throwable t) {}
+            public void onComplete() {}
+        });
+        return sb.toString();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pairsEachImageWithItsSourcePage() throws Exception {
+        HttpClient c = client(JSON);
+        ImageSearchResult r = new TavilySearchService("test-placeholder", true, c).searchImages("this is fine", 10);
+
+        // 頂層圖片先列；第 2 張同時出現在 imgflip 結果網頁，所以補上來源頁；之後才是結果網頁擷取的圖片（去重）
+        assertEquals(List.of("https://cdn.test/top.jpg", "https://i.imgflip.test/fine.jpg", "https://i.kym.test/fine.jpg",
+                        "https://i.kym.test/fine.jpg"),
+                r.candidates().stream().map(ImageCandidate::imageUrl).toList());
+        assertEquals(List.of("", "https://imgflip.test/fine", "https://kym.test/this-is-fine", "https://imgflip.test/fine"),
+                r.candidates().stream().map(ImageCandidate::sourcePageUrl).toList());
+        assertEquals(List.of(ImageCandidate.Origin.TOP_LEVEL, ImageCandidate.Origin.TOP_LEVEL,
+                        ImageCandidate.Origin.RESULT_PAGE, ImageCandidate.Origin.RESULT_PAGE),
+                r.candidates().stream().map(ImageCandidate::origin).toList());
+        assertEquals(List.of(1, 2, 3, 4), r.candidates().stream().map(ImageCandidate::apiRank).toList());
+        assertEquals(List.of(0, 3, 1, 3), r.candidates().stream().map(ImageCandidate::resultRank).toList());
+        assertEquals("白貓 蛤 七彩背景", r.candidates().get(0).apiDescription());
+        assertEquals(false, r.candidates().get(0).hasSource());
+        assertEquals(3, r.resultCount());
+        assertEquals(2, r.resultsWithImages());
+        assertEquals(2, r.topLevelImages());
+        assertEquals(3, r.withSource());
+        assertEquals(2, r.skippedUnsafeUrls()); // javascript: 與 data:
+
+        var req = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(c).send(req.capture(), any(HttpResponse.BodyHandler.class));
+        String body = bodyOf(req.getValue());
+        assertTrue(body.contains("\"include_images\":true"), body);
+        assertTrue(body.contains("\"include_image_descriptions\":true"), body);
+    }
+
+    @Test
+    void topLevelImageFindsSourceByPostIdInResultUrl() throws Exception {
+        String json = """
+                {"images":[{"url":"https://www.tiktok.com/api/img/?itemId=6877119781133192450&location=0&aid=1988"},
+                           {"url":"https://lookaside.fbsbx.com/lookaside/crawler/threads/DDtah7UTx4Y/0/image.jpg"},
+                           {"url":"https://i.ytimg.com/vi/abc/maxresdefault.jpg"}],
+                 "results":[{"title":"林俊傑修煉愛情梗圖","url":"https://www.tiktok.com/@musingxer/video/6877119781133192450"},
+                            {"title":"等我修煉好愛情","url":"https://www.threads.net/@cyhiao/post/DDtah7UTx4Y"},
+                            {"title":"maxresdefault","url":"https://example.test/maxresdefault"}]}""";
+        ImageSearchResult r = new TavilySearchService("test-placeholder", true, client(json)).searchImages("林俊傑", 10);
+        assertEquals(List.of("https://www.tiktok.com/@musingxer/video/6877119781133192450",
+                "https://www.threads.net/@cyhiao/post/DDtah7UTx4Y", ""),
+                r.candidates().stream().map(ImageCandidate::sourcePageUrl).toList());
+        assertEquals("林俊傑修煉愛情梗圖", r.candidates().get(0).sourceTitle());
+        assertEquals("圖片網址中的貼文 ID 與這個結果網址相同", r.candidates().get(0).sourceEvidence());
+        assertEquals(3, r.resultPages().size());
+    }
+
+    @Test
+    void pairKeyNormalizesButKeepsDifferentSources() {
+        assertEquals(ImageCandidate.pairKey("HTTPS://I.test/a.jpg", "https://p.test/x"),
+                ImageCandidate.pairKey("https://i.test/a.jpg", "https://P.test/x"));
+        assertTrue(!ImageCandidate.pairKey("https://i.test/a.jpg", "https://p.test/x")
+                .equals(ImageCandidate.pairKey("https://i.test/a.jpg", "https://p.test/y")));
+    }
+
+    @Test
+    void missingKeyIsFriendly() {
+        var e = org.junit.jupiter.api.Assertions.assertThrows(TavilySearchService.SearchException.class,
+                () -> new TavilySearchService("", true).searchImages("x", 5));
+        assertTrue(e.getMessage().contains("TAVILY_API_KEY"));
+    }
+
+    @Test
+    void pageShowsImagesSourcesAndHonestCounts() throws Exception {
+        when(mocked.searchImages("this is fine", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("this is fine",
+                List.of(new ImageCandidate("https://i.kym.test/fine.jpg", "https://kym.test/this-is-fine", "This Is Fine | KYM",
+                        "A dog <b>in</b> fire", 1, 1, "this is fine", ImageCandidate.Origin.RESULT_PAGE),
+                new ImageCandidate("https://cdn.test/cat.jpg", "", "", "白貓", 2, 0, "this is fine", ImageCandidate.Origin.TOP_LEVEL)),
+                3, 1, 4, 0));
+        MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/images").param("q", "this is fine").param("rerank", "false"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("API 原始順位")))
+                .andExpect(content().string(containsString("src=\"https://i.kym.test/fine.jpg\"")))
+                .andExpect(content().string(containsString("href=\"https://kym.test/this-is-fine\"")))
+                .andExpect(content().string(containsString("1/3 筆結果網頁有附圖")))
+                .andExpect(content().string(containsString("頂層 4 張")))
+                .andExpect(content().string(containsString("1 張有來源頁")))
+                .andExpect(content().string(containsString("來源頁：Missing（Tavily 未提供）")))
+                .andExpect(content().string(containsString("Tavily 描述（非網頁原文）")))
+                .andExpect(content().string(not(containsString("<b>in</b>"))));
+    }
+
+    @Test
+    void rerankedPageShowsScoreBreakdownTermsAndMissing() throws Exception {
+        when(html.fetch(org.mockito.ArgumentMatchers.anyString())).thenAnswer(i -> tw.edu.nccu.memedetective.ranking.FetchedPage
+                .failure(i.getArgument(0), tw.edu.nccu.memedetective.ranking.FetchStatus.HTTP_ERROR, 403, "HTTP 403"));
+        when(mocked.searchImages("白貓 蛤", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("白貓 蛤", List.of(
+                new ImageCandidate("https://cdn.test/a.jpg", "", "", "A white cat", 1, 0, "白貓 蛤", ImageCandidate.Origin.TOP_LEVEL),
+                new ImageCandidate("https://cdn.test/b.jpg", "", "", "白貓頭上有「蛤」字", 2, 0, "白貓 蛤", ImageCandidate.Origin.TOP_LEVEL),
+                new ImageCandidate("https://cdn.test/site_logo.png", "https://p.test/", "白貓 蛤 梗圖", "", 3, 1, "白貓 蛤", ImageCandidate.Origin.RESULT_PAGE)),
+                1, 1, 2, 0));
+        MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/images").param("q", "白貓 蛤"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("重排結果")))
+                .andExpect(content().string(containsString("原 #2 ↑1")))
+                .andExpect(content().string(containsString("white cat")))
+                .andExpect(content().string(containsString("Missing（沒有來源頁）")))
+                .andExpect(content().string(containsString("Missing（來源頁抓取失敗：網站回傳錯誤狀態碼）")))
+                .andExpect(content().string(containsString("疑似 logo")));
+        MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/images").param("q", "白貓 蛤").param("lambda", "-1"))
+                .andExpect(content().string(containsString("λ、μ 必須介於 0 到 10")));
+    }
+
+    @Test
+    void emptyResultsShowHint() throws Exception {
+        when(mocked.searchImages("nothing", ImageSearchController.MAX_RESULTS))
+                .thenReturn(new ImageSearchResult("nothing", List.of(), 2, 0, 0, 0));
+        MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/images").param("q", "nothing"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("沒有找到圖片")));
+    }
+}

@@ -1,0 +1,156 @@
+package tw.edu.nccu.memedetective.image;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import tw.edu.nccu.memedetective.ranking.FetchStatus;
+import tw.edu.nccu.memedetective.ranking.FetchedPage;
+import tw.edu.nccu.memedetective.ranking.HtmlHandler;
+import tw.edu.nccu.memedetective.ranking.ImageContext;
+
+class ImageRankerTest {
+    private static ImageCandidate top(int rank, String url, String desc, String q) {
+        return new ImageCandidate(url, "", "", desc, rank, 0, q, ImageCandidate.Origin.TOP_LEVEL);
+    }
+
+    private static ImageCandidate onPage(int rank, String url, String page, String title, String desc, String q) {
+        return new ImageCandidate(url, page, title, desc, rank, 1, q, ImageCandidate.Origin.RESULT_PAGE);
+    }
+
+    private static HtmlHandler failingPages() {
+        HtmlHandler h = mock(HtmlHandler.class);
+        when(h.fetch(anyString())).thenAnswer(i -> FetchedPage.failure(i.getArgument(0), FetchStatus.HTTP_ERROR, 403, "HTTP 403"));
+        return h;
+    }
+
+    /** 2026/12/02 在 yu 的 Mac 實測「白貓 蛤 七彩背景 梗圖」時 Tavily 回傳的前 5 張頂層圖片描述（原文）。 */
+    static ImageSearchResult huhCatLive() {
+        String q = "白貓 蛤 七彩背景 梗圖";
+        List<ImageCandidate> cs = new ArrayList<>(List.of(
+                top(1, "https://dailyview.test/2023-12/a2bb7f8d-0c1e.jpg", "A white cat on a patterned rug looks up with a confused huh? expression", q),
+                top(2, "https://memeprod.test/user-wtf/1704459837506.jpg", "一隻表情驚訝的白貓站在七彩閃耀的背景前，頭頂上浮現著大大的「蛤」字。", q),
+                top(3, "https://memeprod.test/user-gif-post/1731985722745.gif", "A white cat with a distinctive black patch on its head is sitting", q),
+                top(4, "https://i.ytimg.test/vi/JIok3l7c-KM/maxresdefault.jpg", "一隻白貓坐在室內地毯上，頭頂有黑色毛髮形成類似「蛤」字的造型，表情呆萌，背景雖非七彩但整體構圖符合網路梗", q),
+                top(5, "https://memeprod.test/user-gif-post/1752466271070.gif", "A white cat with a black patch on its head stands against a wall", q)));
+        for (int i = 6; i <= 8; i++) {
+            cs.add(onPage(i, "https://forum.test/img/" + i + ".jpg", "https://forum.test/post", "白貓梗圖討論串", "", q));
+        }
+        return new ImageSearchResult(q, cs, 8, 1, 5, 0);
+    }
+
+    @Test
+    void huhCatTargetMovesFromSecondToFirst() {
+        ImageRanking r = new ImageRanker(failingPages()).rank(huhCatLive(), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
+        RankedImage first = r.images().get(0);
+        assertEquals("https://memeprod.test/user-wtf/1704459837506.jpg", first.candidate().imageUrl());
+        assertEquals(2, first.baseRank());
+        assertTrue(first.v() > 0.6, "V=" + first.v());
+        // 反例：描述寫「背景雖非七彩」，關鍵字比對看不懂否定，仍命中七彩 → 從 #4 升到 #2
+        assertEquals("https://i.ytimg.test/vi/JIok3l7c-KM/maxresdefault.jpg", r.images().get(1).candidate().imageUrl());
+        // 原本第 1 名只靠擴充詞 white cat 命中
+        RankedImage oldFirst = r.images().stream().filter(i -> i.baseRank() == 1).findFirst().orElseThrow();
+        assertEquals(3, oldFirst.newRank());
+    }
+
+    @Test
+    void conceptsMergeTranslationsSplitCompoundsAndCarryIdf() {
+        ImageRanking r = new ImageRanker(failingPages()).rank(huhCatLive(), 1, 1);
+        assertEquals(List.of("白貓", "蛤", "七彩", "背景", "梗圖"), r.terms().stream().map(QueryTerm::term).toList());
+        QueryTerm cat = r.terms().get(0);
+        assertEquals(List.of("white cat"), cat.variants());
+        assertEquals(1.0, cat.baseWeight());
+        // 白貓概念（白貓 或 white cat）出現在 #1～#5 的描述與 #6～#8 的來源頁標題 = 8/8
+        assertEquals(Math.log(1 + 8.0 / 8), cat.idf(), 1e-9);
+        QueryTerm rainbow = r.terms().get(2);
+        assertEquals(Math.log(1 + 8.0 / 2), rainbow.idf(), 1e-9); // 七彩：#2、#4
+        // 只靠英文翻譯命中時打 0.5 折，並標示（譯）
+        RankedImage oldFirst = r.images().stream().filter(i -> i.baseRank() == 1).findFirst().orElseThrow();
+        Evidence d = oldFirst.evidence().stream().filter(e -> e.field() == EvidenceField.DESCRIPTION).findFirst().orElseThrow();
+        assertEquals(List.of("白貓（譯）", "蛤（譯）"), d.matchedTerms());
+    }
+
+    @Test
+    void relatedTermsBecomeHalfWeightConcepts() {
+        List<QueryTerm> t = QueryExpander.expand("this is fine meme");
+        assertEquals(List.of("fine", "meme", "dog", "fire"), t.stream().map(QueryTerm::term).toList());
+        assertEquals(0.5, t.get(2).baseWeight());
+        assertEquals("fine", t.get(2).expandedFrom());
+        assertEquals(List.of("梗圖"), t.get(1).variants());
+    }
+
+    @Test
+    void noiseRulesFromLiveRun() {
+        ImageCandidate kymMain = new ImageCandidate("https://i.kym-cdn.com/entries/icons/original/000/018/012/this_is_fine.jpeg",
+                "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        ImageCandidate noface = new ImageCandidate("https://avatar2.bahamut.com.tw/noface_s.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        ImageCandidate nsfw = new ImageCandidate("https://a.kym-cdn.com/assets/image-covers/nsfw-small-abc.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        ImageCandidate uiIcon = new ImageCandidate("https://x.test/static/icons/menu-icon.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        assertEquals("", ImageRanker.noiseReason(kymMain, java.util.Map.of(), null));
+        assertTrue(ImageRanker.noiseReason(noface, java.util.Map.of(), null).contains("noface"));
+        assertTrue(ImageRanker.noiseReason(nsfw, java.util.Map.of(), null).contains("nsfw"));
+        assertTrue(ImageRanker.noiseReason(uiIcon, java.util.Map.of(), null).contains("icon"));
+    }
+
+    @Test
+    void missingEvidenceIsRecordedWithReasonAndNotScored() {
+        ImageRanking r = new ImageRanker(failingPages()).rank(huhCatLive(), 1, 1);
+        RankedImage target = r.images().get(0);
+        Evidence title = target.evidence().stream().filter(e -> e.field() == EvidenceField.TITLE).findFirst().orElseThrow();
+        assertFalse(title.present());
+        assertEquals("沒有來源頁", title.missingReason());
+        RankedImage forum = r.images().stream().filter(i -> i.baseRank() == 6).findFirst().orElseThrow();
+        Evidence alt = forum.evidence().stream().filter(e -> e.field() == EvidenceField.ALT).findFirst().orElseThrow();
+        assertEquals("來源頁抓取失敗：網站回傳錯誤狀態碼", alt.missingReason());
+        Evidence desc = forum.evidence().stream().filter(e -> e.field() == EvidenceField.DESCRIPTION).findFirst().orElseThrow();
+        assertEquals("Tavily 未提供描述", desc.missingReason());
+        assertEquals(1, r.sourcePagesFailed());
+    }
+
+    @Test
+    void altCaptionAndNearbyTextComeFromTheSourcePage() {
+        String q = "this is fine";
+        HtmlHandler h = mock(HtmlHandler.class);
+        when(h.fetch("https://kym.test/fine")).thenReturn(new FetchedPage("https://kym.test/fine", "https://kym.test/fine",
+                FetchStatus.OK, 200, "This Is Fine", "", "", List.of(), List.of(
+                        new ImageContext("https://cdn.kym.test/original/this_is_fine.jpeg", "this is fine dog", "", "The original comic", "", 600, 400),
+                        new ImageContext("https://cdn.kym.test/logo.svg", "", "", "", "", 0, 0),
+                        new ImageContext("https://cdn.kym.test/u/44.png", "Unknown user", "", "", "", 44, 44))));
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://cdn.kym.test/logo.svg", "https://kym.test/fine", "This Is Fine | KYM", "", q),
+                onPage(2, "https://cdn.kym.test/u/44.png", "https://kym.test/fine", "This Is Fine | KYM", "", q),
+                onPage(3, "https://i.kym-cdn.test/entries/this_is_fine.jpeg", "https://kym.test/fine", "This Is Fine | KYM", "", q),
+                onPage(4, "https://imgflip.test/imgflip_logo.png", "https://kym.test/fine", "This Is Fine | KYM", "Imgflip Logo", q),
+                onPage(5, "https://miro.medium.test/v2/resize:fill:88:88/abc.jpg", "https://kym.test/fine", "This Is Fine | KYM", "Christopher Skelly", q));
+        ImageRanking r = new ImageRanker(h).rank(new ImageSearchResult(q, cs, 1, 1, 0, 0), 1, 1);
+
+        RankedImage best = r.images().get(0);
+        assertEquals(3, best.baseRank()); // 真正的 This is fine 圖從 #3 升到 #1
+        Evidence alt = best.evidence().stream().filter(e -> e.field() == EvidenceField.ALT).findFirst().orElseThrow();
+        assertEquals("this is fine dog", alt.text()); // 以檔名比對到頁面上不同 CDN 網址的同一張圖
+        Evidence nearby = best.evidence().stream().filter(e -> e.field() == EvidenceField.NEARBY).findFirst().orElseThrow();
+        assertEquals("圖片附近沒有文字", nearby.missingReason());
+        assertFalse(best.isNoise());
+
+        List<String> reasons = r.images().stream().filter(RankedImage::isNoise).map(RankedImage::noiseReason).toList();
+        assertEquals(4, reasons.size(), reasons.toString());
+        assertTrue(reasons.stream().anyMatch(s -> s.contains("logo")));
+        assertTrue(reasons.stream().anyMatch(s -> s.contains("88×88")));
+        assertTrue(r.images().stream().filter(RankedImage::isNoise).allMatch(i -> i.newRank() > 1));
+    }
+
+    @Test
+    void filenameAndExpansionHelpers() {
+        assertEquals("this is fine", ImageRanker.filenameText("https://x.test/a/this-is-fine.png"));
+        assertEquals("", ImageRanker.filenameText("https://x.test/a/1704459837506.jpg"));
+        assertEquals("白貓 蛤", ImageRanker.filenameText("https://x.test/%E7%99%BD%E8%B2%93_%E8%9B%A4.jpg"));
+        List<QueryTerm> t = QueryExpander.expand("白貓 蛤 七彩背景 梗圖");
+        assertEquals(5, t.size()); // 七彩背景拆成七彩、背景；翻譯不另成概念
+    }
+}

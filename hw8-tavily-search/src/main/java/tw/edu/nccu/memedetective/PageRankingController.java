@@ -40,7 +40,7 @@ public class PageRankingController {
         model.addAttribute("keywords", keywords);
         if (query.isEmpty() && urls.isBlank()) return "pages";
         try {
-            String keywordInput = keywords.isBlank() ? String.join(",", query.split("\\s+")) : keywords;
+            String keywordInput = keywords.isBlank() ? String.join(",", keywordsFromQuery(query)) : keywords;
             List<Keyword> parsed = KeywordParser.parse(keywordInput);
             List<String> urlList;
             String source;
@@ -68,6 +68,17 @@ public class PageRankingController {
             model.addAttribute("error", e.getMessage());
         }
         return "pages";
+    }
+
+    /** 英文功能詞在每個網頁都大量出現，只會稀釋排名；從搜尋詞自動產生關鍵字時略過（使用者手動輸入的不受影響）。 */
+    static final java.util.Set<String> STOPWORDS = java.util.Set.of(
+            "a", "an", "the", "is", "are", "was", "be", "this", "that", "it", "its", "of", "in", "on", "at",
+            "to", "for", "and", "or", "with", "by", "from", "as", "what", "how", "why");
+
+    static List<String> keywordsFromQuery(String query) {
+        List<String> all = Arrays.stream(query.split("\\s+")).filter(s -> !s.isBlank()).toList();
+        List<String> kept = all.stream().filter(s -> !STOPWORDS.contains(s.toLowerCase(java.util.Locale.ROOT))).toList();
+        return kept.isEmpty() ? all : kept;
     }
 
     static String formatWeight(double w) {
