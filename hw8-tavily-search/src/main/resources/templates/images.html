@@ -15,9 +15,9 @@
 
 <th:block th:if="${ranking != null and !result.candidates().isEmpty()}">
 <p class="hint" th:text="|λ = ${ranking.lambda()} · μ = ${ranking.mu()} · 雜訊懲罰 ×${ranking.noisePenalty()} · 來源頁抓取成功 ${ranking.sourcePagesFetched()} 頁、失敗 ${ranking.sourcePagesFailed()} 頁 · ${ranking.movedUp()} 張名次上升|"></p>
-<div class="table-wrap"><table class="rank"><thead><tr><th>查詢詞</th><th>來源</th><th>基礎權重</th><th>IDF</th><th>w(k)</th></tr></thead>
-<tbody><tr th:each="t : ${ranking.terms()}" th:classappend="${t.idf() == 0} ? 'failed' : ''"><td th:text="${t.term()}"></td>
-<td th:text="${t.isExpansion()} ? |字典擴充（${t.expandedFrom()}）| : '使用者輸入'"></td><td th:text="${t.baseWeight()}"></td>
+<div class="table-wrap"><table class="rank"><thead><tr><th>查詢概念</th><th>其他寫法（命中打 0.5 折）</th><th>來源</th><th>基礎權重</th><th>IDF</th><th>w(c)</th></tr></thead>
+<tbody><tr th:each="t : ${ranking.terms()}" th:classappend="${t.idf() == 0} ? 'failed' : ''"><td th:text="${t.term()}"></td><td th:text="${t.variants().isEmpty()} ? '—' : ${#strings.listJoin(t.variants(), '、')}"></td>
+<td th:text="${t.isExpansion()} ? |相關詞（${t.expandedFrom()}）| : '使用者輸入'"></td><td th:text="${t.baseWeight()}"></td>
 <td th:text="${t.idf() == 0} ? '候選中都沒有' : ${#numbers.formatDecimal(t.idf(), 1, 2)}"></td><td th:text="${#numbers.formatDecimal(t.weight(), 1, 2)}"></td></tr></tbody></table></div>
 <div class="grid">
 <figure th:each="r : ${ranking.images()}" class="card" th:classappend="${r.isNoise()} ? 'noise' : ''" th:with="c=${r.candidate()}">
@@ -26,7 +26,7 @@
 <span class="badge muted" th:text="${c.origin().name() == 'TOP_LEVEL'} ? 'Tavily 圖片搜尋' : '結果網頁擷取'"></span>
 <div class="score" th:text="|Final ${#numbers.formatDecimal(r.finalScore(), 1, 3)} = (P ${#numbers.formatDecimal(r.p(), 1, 2)} + λ·K ${#numbers.formatDecimal(r.k(), 1, 2)} + μ·V ${#numbers.formatDecimal(r.v(), 1, 2)})${r.isNoise() ? ' × ' + r.noisePenalty() : ''}|"></div>
 <div class="status" th:if="${r.isNoise()}" th:text="${r.noiseReason()}"></div>
-<th:block th:if="${c.hasSource()}"><a th:href="${c.sourcePageUrl()}" th:text="${c.sourceTitle()}" target="_blank" rel="noopener noreferrer"></a><div class="url" th:text="${c.sourcePageUrl()}"></div></th:block>
+<th:block th:if="${c.hasSource()}"><a th:href="${c.sourcePageUrl()}" th:text="${c.sourceTitle()}" target="_blank" rel="noopener noreferrer"></a><div class="url" th:text="${c.sourcePageUrl()}"></div><div class="url" th:if="${!c.sourceEvidence().isEmpty()}" th:text="|來源對應：${c.sourceEvidence()}|"></div></th:block>
 <div class="status" th:unless="${c.hasSource()}">來源頁：Missing（Tavily 未提供）</div>
 <details><summary>證據</summary><ul class="evidence">
 <li th:each="e : ${r.evidence()}"><b th:text="${e.field().label()}"></b>：

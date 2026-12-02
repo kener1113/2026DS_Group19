@@ -13,9 +13,16 @@ import java.util.Locale;
  * @param apiRank       在這次查詢中依 API 回傳順序攤平後的順位（1 起算）
  * @param resultRank    來源頁在搜尋結果中的順位（1 起算）；沒有來源頁時為 0
  * @param queryId       產生這個候選的查詢字串
+ * @param origin        候選來自 Tavily 頂層圖片或結果網頁
+ * @param sourceEvidence 頂層圖片的來源頁是怎麼對應到的（空字串 = 結果網頁本身或沒有來源）
  */
 public record ImageCandidate(String imageUrl, String sourcePageUrl, String sourceTitle, String apiDescription,
-                             int apiRank, int resultRank, String queryId, Origin origin) {
+                             int apiRank, int resultRank, String queryId, Origin origin, String sourceEvidence) {
+
+    public ImageCandidate(String imageUrl, String sourcePageUrl, String sourceTitle, String apiDescription,
+                          int apiRank, int resultRank, String queryId, Origin origin) {
+        this(imageUrl, sourcePageUrl, sourceTitle, apiDescription, apiRank, resultRank, queryId, origin, "");
+    }
 
     /** 候選從哪裡來：Tavily 頂層圖片搜尋，或某一筆搜尋結果網頁裡擷取的圖片。 */
     public enum Origin { TOP_LEVEL, RESULT_PAGE }

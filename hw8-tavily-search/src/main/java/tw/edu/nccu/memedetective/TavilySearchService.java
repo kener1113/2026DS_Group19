@@ -50,6 +50,7 @@ public class TavilySearchService {
       "include_images", true, "include_image_descriptions", true));
   record PageImage(String imageUrl, String description, String pageUrl, String pageTitle, int resultRank) {}
   List<PageImage> pageImages = new ArrayList<>();
+  List<ImageSearchResult.ResultPage> resultPages = new ArrayList<>();
   Map<String, PageImage> firstPageOf = new HashMap<>();
   int resultRank = 0;
   int skippedUnsafe = 0;
@@ -59,6 +60,7 @@ public class TavilySearchService {
    if (!safeUrl(pageUrl)) continue;
    resultRank++;
    String pageTitle = item.path("title").asText("未命名網頁");
+   resultPages.add(new ImageSearchResult.ResultPage(pageUrl, pageTitle, resultRank));
    boolean any = false;
    for (var img : item.path("images")) {
     String imageUrl = img.isTextual() ? img.asText() : img.path("url").asText("");
@@ -80,17 +82,46 @@ public class TavilySearchService {
    if (!safeUrl(imageUrl)) { skippedUnsafe++; continue; }
    topLevel++;
    PageImage onPage = firstPageOf.get(ImageCandidate.pairKey(imageUrl, ""));
-   String src = onPage == null ? "" : onPage.pageUrl();
+   String src = "", title = "", how = "";
+   int rank = 0;
+   if (onPage != null) {
+    src = onPage.pageUrl(); title = onPage.pageTitle(); rank = onPage.resultRank(); how = "同一張圖也列在這個結果網頁";
+   } else {
+    var byId = matchById(imageUrl, resultPages);
+    if (byId != null) {
+     src = byId.url(); title = byId.title(); rank = byId.rank(); how = "圖片網址中的貼文 ID 與這個結果網址相同";
+    }
+   }
    if (!seen.add(ImageCandidate.pairKey(imageUrl, src))) continue;
-   candidates.add(new ImageCandidate(imageUrl, src, onPage == null ? "" : onPage.pageTitle(), description,
-       candidates.size() + 1, onPage == null ? 0 : onPage.resultRank(), query, ImageCandidate.Origin.TOP_LEVEL));
+   candidates.add(new ImageCandidate(imageUrl, src, title, description,
+       candidates.size() + 1, rank, query, ImageCandidate.Origin.TOP_LEVEL, how));
   }
   for (PageImage pi : pageImages) {
    if (!seen.add(ImageCandidate.pairKey(pi.imageUrl(), pi.pageUrl()))) continue;
    candidates.add(new ImageCandidate(pi.imageUrl(), pi.pageUrl(), pi.pageTitle(), pi.description(),
        candidates.size() + 1, pi.resultRank(), query, ImageCandidate.Origin.RESULT_PAGE));
   }
-  return new ImageSearchResult(query, List.copyOf(candidates), resultRank, resultsWithImages, topLevel, skippedUnsafe);
+  return new ImageSearchResult(query, List.copyOf(candidates), resultRank, resultsWithImages, topLevel, skippedUnsafe, resultPages);
+ }
+
+ private static final java.util.regex.Pattern ID_TOKEN = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{8,}");
+
+ /**
+  * 社群網站的縮圖網址常帶有貼文 ID（TikTok 的 itemId、Threads 的貼文代碼），
+  * 若同一個 ID 出現在某個結果網頁的網址路徑中，就以那頁為來源。ID 必須含數字，避免 maxresdefault 這類一般字誤配。
+  */
+ static ImageSearchResult.ResultPage matchById(String imageUrl, List<ImageSearchResult.ResultPage> pages) {
+  var m = ID_TOKEN.matcher(imageUrl);
+  while (m.find()) {
+   String token = m.group();
+   if (!token.matches(".*\\d.*")) continue;
+   for (var page : pages) {
+    String path;
+    try { path = URI.create(page.url()).getRawPath(); } catch (IllegalArgumentException e) { continue; }
+    if (path != null && java.util.Arrays.asList(path.split("/")).contains(token)) return page;
+   }
+  }
+  return null;
  }
 
  private tools.jackson.databind.JsonNode post(Map<String, Object> payload) {

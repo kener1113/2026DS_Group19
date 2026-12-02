@@ -34,7 +34,7 @@ class ImageRankerTest {
     static ImageSearchResult huhCatLive() {
         String q = "白貓 蛤 七彩背景 梗圖";
         List<ImageCandidate> cs = new ArrayList<>(List.of(
-                top(1, "https://dailyview.test/2023-12/a2bb7f8d-0c1e.jpg", "A white cat with black markings sits upright on a patterned rug", q),
+                top(1, "https://dailyview.test/2023-12/a2bb7f8d-0c1e.jpg", "A white cat on a patterned rug looks up with a confused huh? expression", q),
                 top(2, "https://memeprod.test/user-wtf/1704459837506.jpg", "一隻表情驚訝的白貓站在七彩閃耀的背景前，頭頂上浮現著大大的「蛤」字。", q),
                 top(3, "https://memeprod.test/user-gif-post/1731985722745.gif", "A white cat with a distinctive black patch on its head is sitting", q),
                 top(4, "https://i.ytimg.test/vi/JIok3l7c-KM/maxresdefault.jpg", "一隻白貓坐在室內地毯上，頭頂有黑色毛髮形成類似「蛤」字的造型，表情呆萌，背景雖非七彩但整體構圖符合網路梗", q),
@@ -60,18 +60,42 @@ class ImageRankerTest {
     }
 
     @Test
-    void termsCarryExpansionDiscountAndIdf() {
+    void conceptsMergeTranslationsSplitCompoundsAndCarryIdf() {
         ImageRanking r = new ImageRanker(failingPages()).rank(huhCatLive(), 1, 1);
-        QueryTerm cat = r.terms().stream().filter(t -> t.term().equals("白貓")).findFirst().orElseThrow();
-        QueryTerm whiteCat = r.terms().stream().filter(t -> t.term().equals("white cat")).findFirst().orElseThrow();
-        QueryTerm phrase = r.terms().stream().filter(t -> t.term().equals("七彩背景")).findFirst().orElseThrow();
+        assertEquals(List.of("白貓", "蛤", "七彩", "背景", "梗圖"), r.terms().stream().map(QueryTerm::term).toList());
+        QueryTerm cat = r.terms().get(0);
+        assertEquals(List.of("white cat"), cat.variants());
         assertEquals(1.0, cat.baseWeight());
-        assertEquals(0.5, whiteCat.baseWeight());
-        assertEquals("白貓", whiteCat.expandedFrom());
-        // 白貓出現在 2 張圖描述 + 3 張的來源頁標題 = 5/8；white cat 出現在 3/8
-        assertEquals(Math.log(1 + 8.0 / 5), cat.idf(), 1e-9);
-        assertEquals(Math.log(1 + 8.0 / 3), whiteCat.idf(), 1e-9);
-        assertEquals(0, phrase.idf()); // 沒有任何候選含「七彩背景」這四個字，不放進分母
+        // 白貓概念（白貓 或 white cat）出現在 #1～#5 的描述與 #6～#8 的來源頁標題 = 8/8
+        assertEquals(Math.log(1 + 8.0 / 8), cat.idf(), 1e-9);
+        QueryTerm rainbow = r.terms().get(2);
+        assertEquals(Math.log(1 + 8.0 / 2), rainbow.idf(), 1e-9); // 七彩：#2、#4
+        // 只靠英文翻譯命中時打 0.5 折，並標示（譯）
+        RankedImage oldFirst = r.images().stream().filter(i -> i.baseRank() == 1).findFirst().orElseThrow();
+        Evidence d = oldFirst.evidence().stream().filter(e -> e.field() == EvidenceField.DESCRIPTION).findFirst().orElseThrow();
+        assertEquals(List.of("白貓（譯）", "蛤（譯）"), d.matchedTerms());
+    }
+
+    @Test
+    void relatedTermsBecomeHalfWeightConcepts() {
+        List<QueryTerm> t = QueryExpander.expand("this is fine meme");
+        assertEquals(List.of("fine", "meme", "dog", "fire"), t.stream().map(QueryTerm::term).toList());
+        assertEquals(0.5, t.get(2).baseWeight());
+        assertEquals("fine", t.get(2).expandedFrom());
+        assertEquals(List.of("梗圖"), t.get(1).variants());
+    }
+
+    @Test
+    void noiseRulesFromLiveRun() {
+        ImageCandidate kymMain = new ImageCandidate("https://i.kym-cdn.com/entries/icons/original/000/018/012/this_is_fine.jpeg",
+                "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        ImageCandidate noface = new ImageCandidate("https://avatar2.bahamut.com.tw/noface_s.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        ImageCandidate nsfw = new ImageCandidate("https://a.kym-cdn.com/assets/image-covers/nsfw-small-abc.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        ImageCandidate uiIcon = new ImageCandidate("https://x.test/static/icons/menu-icon.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        assertEquals("", ImageRanker.noiseReason(kymMain, java.util.Map.of(), null));
+        assertTrue(ImageRanker.noiseReason(noface, java.util.Map.of(), null).contains("noface"));
+        assertTrue(ImageRanker.noiseReason(nsfw, java.util.Map.of(), null).contains("nsfw"));
+        assertTrue(ImageRanker.noiseReason(uiIcon, java.util.Map.of(), null).contains("icon"));
     }
 
     @Test
@@ -126,8 +150,7 @@ class ImageRankerTest {
         assertEquals("this is fine", ImageRanker.filenameText("https://x.test/a/this-is-fine.png"));
         assertEquals("", ImageRanker.filenameText("https://x.test/a/1704459837506.jpg"));
         assertEquals("白貓 蛤", ImageRanker.filenameText("https://x.test/%E7%99%BD%E8%B2%93_%E8%9B%A4.jpg"));
-        List<QueryTerm> t = QueryExpander.expand("this is fine");
-        assertEquals("fine", t.get(0).term());
-        assertTrue(t.stream().anyMatch(q -> q.term().equals("dog") && q.expandedFrom().equals("this is fine")));
+        List<QueryTerm> t = QueryExpander.expand("白貓 蛤 七彩背景 梗圖");
+        assertEquals(5, t.size()); // 七彩背景拆成七彩、背景；翻譯不另成概念
     }
 }

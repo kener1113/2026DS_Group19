@@ -107,6 +107,24 @@ class ImageSearchTest {
     }
 
     @Test
+    void topLevelImageFindsSourceByPostIdInResultUrl() throws Exception {
+        String json = """
+                {"images":[{"url":"https://www.tiktok.com/api/img/?itemId=6877119781133192450&location=0&aid=1988"},
+                           {"url":"https://lookaside.fbsbx.com/lookaside/crawler/threads/DDtah7UTx4Y/0/image.jpg"},
+                           {"url":"https://i.ytimg.com/vi/abc/maxresdefault.jpg"}],
+                 "results":[{"title":"林俊傑修煉愛情梗圖","url":"https://www.tiktok.com/@musingxer/video/6877119781133192450"},
+                            {"title":"等我修煉好愛情","url":"https://www.threads.net/@cyhiao/post/DDtah7UTx4Y"},
+                            {"title":"maxresdefault","url":"https://example.test/maxresdefault"}]}""";
+        ImageSearchResult r = new TavilySearchService("test-placeholder", true, client(json)).searchImages("林俊傑", 10);
+        assertEquals(List.of("https://www.tiktok.com/@musingxer/video/6877119781133192450",
+                "https://www.threads.net/@cyhiao/post/DDtah7UTx4Y", ""),
+                r.candidates().stream().map(ImageCandidate::sourcePageUrl).toList());
+        assertEquals("林俊傑修煉愛情梗圖", r.candidates().get(0).sourceTitle());
+        assertEquals("圖片網址中的貼文 ID 與這個結果網址相同", r.candidates().get(0).sourceEvidence());
+        assertEquals(3, r.resultPages().size());
+    }
+
+    @Test
     void pairKeyNormalizesButKeepsDifferentSources() {
         assertEquals(ImageCandidate.pairKey("HTTPS://I.test/a.jpg", "https://p.test/x"),
                 ImageCandidate.pairKey("https://i.test/a.jpg", "https://P.test/x"));
@@ -156,7 +174,7 @@ class ImageSearchTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("重排結果")))
                 .andExpect(content().string(containsString("原 #2 ↑1")))
-                .andExpect(content().string(containsString("字典擴充（白貓）")))
+                .andExpect(content().string(containsString("white cat")))
                 .andExpect(content().string(containsString("Missing（沒有來源頁）")))
                 .andExpect(content().string(containsString("Missing（來源頁抓取失敗：網站回傳錯誤狀態碼）")))
                 .andExpect(content().string(containsString("疑似 logo")));

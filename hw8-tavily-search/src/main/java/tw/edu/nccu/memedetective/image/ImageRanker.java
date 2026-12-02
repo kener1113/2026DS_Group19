@@ -30,9 +30,10 @@ import tw.edu.nccu.memedetective.ranking.KeywordCounter;
  *   <li>P = 1 / log₂(baseRank + 1)：保留 API 原始順位當基準。</li>
  *   <li>K：網頁文字證據（來源頁標題、alt、caption、附近文字、檔名）的加權覆蓋率，見 {@link EvidenceField}。</li>
  *   <li>V：Tavily 依圖片內容產生的描述的覆蓋率（取代尚未實作的 OCR 分數 O）。</li>
- *   <li>詞權重 w(k) = baseWeight × IDF；IDF = ln(1 + N / df)，df 為候選池中證據含有該詞的圖片數。
- *       在所有候選中都找不到的詞（df = 0）無法區分候選，不放進分母。</li>
- *   <li>coverage(F) = Σ w(k)·I(k 出現在 F) / Σ w(k)。欄位不存在或讀不到時記為 Missing，不加分。</li>
+ *   <li>查詢以「概念」計分（見 {@link QueryTerm}）：w(c) = baseWeight × IDF，IDF = ln(1 + N / df)，
+ *       df 為證據含有該概念任一寫法的候選數。候選中都找不到的概念（df = 0）無法區分候選，不放進分母。</li>
+ *   <li>coverage(F) = Σ w(c)·level(c, F) / Σ w(c)；level 為 1（主要寫法）、0.5（只有翻譯或同義寫法）或 0。
+ *       欄位不存在或讀不到時記為 Missing，不加分。</li>
  *   <li>疑似 logo、頭像、圖示或小圖的候選乘上 noisePenalty（預設 0.25），保留在結果中並標示原因。</li>
  * </ul>
  * 所有係數都是本組的初始設計，需要用固定測試案例驗證，不代表最佳值。
@@ -46,7 +47,9 @@ public class ImageRanker {
     static final int SMALL_IMAGE_PX = 100;
 
     private static final Pattern NOISE_URL = Pattern.compile(
-            "(?i)(logo|avatar|favicon|sprite|badge|emoji|icon|button|spinner|placeholder|profile[_-]?(pic|image|photo))");
+            "(?i)(logo|avatar|favicon|sprite|badge|emoji|icon|button|spinner|placeholder|noface|nsfw|spacer|blank|transparent|profile[_-]?(pic|image|photo))");
+    /** Know Your Meme 把每個條目的主圖放在 /entries/icons/ 底下，這裡的 icon 不是介面圖示。 */
+    private static final Pattern NOT_REALLY_ICON = Pattern.compile("(?i)/entries/icons/");
     private static final Pattern NOISE_TEXT = Pattern.compile("(?i)\\b(logo|avatar|icon|profile picture)\\b|頭像|標誌|圖示|商標");
     private static final Pattern RESIZE_FILL = Pattern.compile("resize:fill:(\\d+):(\\d+)");
 
@@ -80,7 +83,7 @@ public class ImageRanker {
         for (Map<EvidenceField, String> t : texts) {
             String all = KeywordCounter.normalize(String.join(" ", t.values()));
             for (QueryTerm q : raw) {
-                if (KeywordCounter.countNormalized(all, q.term()) > 0) df.merge(q.term(), 1, Integer::sum);
+                if (matchLevel(all, q) > 0) df.merge(q.term(), 1, Integer::sum);
             }
         }
         List<QueryTerm> terms = new ArrayList<>();
@@ -107,10 +110,11 @@ public class ImageRanker {
                 double hit = 0;
                 List<String> matched = new ArrayList<>();
                 for (QueryTerm q : terms) {
-                    if (q.weight() > 0 && KeywordCounter.countNormalized(norm, q.term()) > 0) {
-                        hit += q.weight();
-                        matched.add(q.term());
-                    }
+                    if (q.weight() <= 0) continue;
+                    double level = matchLevel(norm, q);
+                    if (level == 0) continue;
+                    hit += q.weight() * level;
+                    matched.add(level == 1 ? q.term() : q.term() + "（譯）");
                 }
                 double cov = weightSum == 0 ? 0 : hit / weightSum;
                 evidence.add(new Evidence(f, true, text, cov, matched, ""));
@@ -136,6 +140,15 @@ public class ImageRanker {
         }
         int fetched = pages.size() - failed;
         return new ImageRanking(search.query(), terms, lambda, mu, NOISE_PENALTY, fetched, failed, ranked);
+    }
+
+    /** 概念命中程度：主要寫法出現 → 1；只有翻譯／同義寫法出現 → 0.5；都沒有 → 0。 */
+    static double matchLevel(String normalizedText, QueryTerm q) {
+        if (KeywordCounter.countNormalized(normalizedText, q.term()) > 0) return 1;
+        for (String v : q.variants()) {
+            if (KeywordCounter.countNormalized(normalizedText, v) > 0) return QueryExpander.EXPANSION_WEIGHT;
+        }
+        return 0;
     }
 
     private void collect(ImageCandidate c, Map<String, FetchedPage> pages, Map<EvidenceField, String> t,
@@ -198,7 +211,10 @@ public class ImageRanker {
             path = "";
         }
         Matcher url = NOISE_URL.matcher(path);
-        if (url.find()) return "網址含「" + url.group(1) + "」，疑似 logo／頭像／圖示";
+        while (url.find()) {
+            if (url.group(1).equalsIgnoreCase("icon") && NOT_REALLY_ICON.matcher(path).find()) continue;
+            return "網址含「" + url.group(1) + "」，疑似 logo／頭像／圖示／佔位圖";
+        }
         if (path.toLowerCase(Locale.ROOT).endsWith(".svg")) return "SVG 向量圖，多為介面圖示";
         Matcher fill = RESIZE_FILL.matcher(c.imageUrl());
         if (fill.find() && Math.max(Integer.parseInt(fill.group(1)), Integer.parseInt(fill.group(2))) <= SMALL_IMAGE_PX) {
