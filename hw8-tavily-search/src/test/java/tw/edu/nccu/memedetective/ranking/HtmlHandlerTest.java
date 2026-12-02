@@ -128,4 +128,20 @@ class HtmlHandlerTest {
         when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) missing);
         assertEquals(null, handler(c).fetchRobotsTxt(URI.create("https://example.com/")));
     }
+
+    @Test
+    void extractsImageAltCaptionNearbyAndSize() {
+        org.jsoup.nodes.Document doc = org.jsoup.Jsoup.parse(
+                "<figure><img src='/a.jpg' alt='白貓 蛤' width='600' height='400'><figcaption>原版蛤貓</figcaption></figure>"
+                + "<p>這張是 <img data-src='/b.png' title='第二張'> 的說明</p>"
+                + "<img srcset='/c-1x.jpg 1x, /c-2x.jpg 2x'><img src='/a.jpg' alt='dup'>",
+                "https://site.test/post/");
+        List<ImageContext> imgs = HtmlHandler.extractImages(doc);
+        assertEquals(3, imgs.size());
+        assertEquals(new ImageContext("https://site.test/a.jpg", "白貓 蛤", "", "原版蛤貓", "", 600, 400), imgs.get(0));
+        assertEquals("https://site.test/b.png", imgs.get(1).src());
+        assertEquals("第二張", imgs.get(1).title());
+        assertEquals("這張是 的說明", imgs.get(1).nearby());
+        assertEquals("https://site.test/c-1x.jpg", imgs.get(2).src());
+    }
 }

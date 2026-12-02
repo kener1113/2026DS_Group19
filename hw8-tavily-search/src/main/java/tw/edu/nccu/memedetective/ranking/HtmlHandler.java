@@ -109,9 +109,42 @@ public class HtmlHandler {
             String html = new String(bytes, charsetOf(contentType));
             Document doc = Jsoup.parse(html, uri.toString());
             List<String> links = extractLinks(doc);
-            return new FetchedPage(url, uri.toString(), FetchStatus.OK, status, doc.title(), visibleText(doc), "", links);
+            List<ImageContext> images = extractImages(doc);
+            return new FetchedPage(url, uri.toString(), FetchStatus.OK, status, doc.title(), visibleText(doc), "", links, images);
         }
         return FetchedPage.failure(url, FetchStatus.TOO_MANY_REDIRECTS, 0, "超過 " + MAX_REDIRECTS + " 次重新導向");
+    }
+
+    /** 取出每個 img 的文字證據；同一張圖出現多次時保留第一次。 */
+    public static List<ImageContext> extractImages(Document doc) {
+        List<ImageContext> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (Element img : doc.select("img")) {
+            String src = img.attr("abs:src");
+            if (src.isEmpty() || src.startsWith("data:")) src = img.attr("abs:data-src");
+            if (src.isEmpty() && !img.attr("srcset").isEmpty()) {
+                String first = img.attr("srcset").strip().split("[\\s,]+")[0];
+                src = first.isEmpty() ? "" : org.jsoup.internal.StringUtil.resolve(doc.location(), first);
+            }
+            if (src.isEmpty() || !seen.add(src)) continue;
+            Element figure = img.closest("figure");
+            String caption = figure == null ? "" : figure.select("figcaption").text();
+            Element parent = img.parent();
+            String nearby = parent == null ? "" : parent.text();
+            if (!caption.isEmpty()) nearby = nearby.replace(caption, " ").strip();
+            if (nearby.length() > 200) nearby = nearby.substring(0, 200);
+            out.add(new ImageContext(src, img.attr("alt").strip(), img.attr("title").strip(), caption, nearby,
+                    parseInt(img.attr("width")), parseInt(img.attr("height"))));
+        }
+        return out;
+    }
+
+    private static int parseInt(String s) {
+        try {
+            return Integer.parseInt(s.replaceAll("[^0-9]", "").isEmpty() ? "0" : s.replaceAll("[^0-9].*$", ""));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     /** 取出頁面中的 http/https 超連結（絕對網址、去掉 #fragment、保留出現順序、不重複）。 */
