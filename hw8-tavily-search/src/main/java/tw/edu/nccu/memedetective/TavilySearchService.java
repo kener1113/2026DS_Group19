@@ -45,9 +45,18 @@ public class TavilySearchService {
   * 實測（2026/12/02）：「白貓 蛤 七彩背景 梗圖」只有頂層圖片，社群網站結果的 images 全為空。
   */
  public ImageSearchResult searchImages(String query, int maxResults) {
-  var root = post(Map.of("query", query, "search_depth", "basic", "max_results", maxResults,
+  return parseImages(query, imageSearchJson(query, maxResults));
+ }
+
+ /** 呼叫 Tavily 圖片搜尋並回傳原始 JSON（評估實驗存檔用）。 */
+ public tools.jackson.databind.JsonNode imageSearchJson(String query, int maxResults) {
+  return post(Map.of("query", query, "search_depth", "basic", "max_results", maxResults,
       "include_answer", false, "include_raw_content", false,
       "include_images", true, "include_image_descriptions", true));
+ }
+
+ /** 解析 Tavily 回應（即時或存檔重播共用）。 */
+ public static ImageSearchResult parseImages(String query, tools.jackson.databind.JsonNode root) {
   record PageImage(String imageUrl, String description, String pageUrl, String pageTitle, int resultRank) {}
   List<PageImage> pageImages = new ArrayList<>();
   List<ImageSearchResult.ResultPage> resultPages = new ArrayList<>();
