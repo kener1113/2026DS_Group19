@@ -13,10 +13,15 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Predicate;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
 import org.springframework.stereotype.Component;
 
 /**
@@ -103,9 +108,53 @@ public class HtmlHandler {
             if (bytes == null) return FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB");
             String html = new String(bytes, charsetOf(contentType));
             Document doc = Jsoup.parse(html, uri.toString());
-            return new FetchedPage(url, uri.toString(), FetchStatus.OK, status, doc.title(), visibleText(doc), "");
+            List<String> links = extractLinks(doc);
+            return new FetchedPage(url, uri.toString(), FetchStatus.OK, status, doc.title(), visibleText(doc), "", links);
         }
         return FetchedPage.failure(url, FetchStatus.TOO_MANY_REDIRECTS, 0, "超過 " + MAX_REDIRECTS + " 次重新導向");
+    }
+
+    /** 取出頁面中的 http/https 超連結（絕對網址、去掉 #fragment、保留出現順序、不重複）。 */
+    public static List<String> extractLinks(Document doc) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Element a : doc.select("a[href]")) {
+            String abs = a.attr("abs:href");
+            if (abs.isEmpty()) continue;
+            int hash = abs.indexOf('#');
+            if (hash >= 0) abs = abs.substring(0, hash);
+            try {
+                if (isHttpUrl(URI.create(abs))) out.add(abs);
+            } catch (IllegalArgumentException ignored) {
+                // 不合法的 href 直接略過
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * 讀取網站的 robots.txt。回傳 null 代表沒有可用的 robots.txt（404、非 200 或抓取失敗），
+     * 呼叫端依 {@link RobotsRules#allowAll()} 處理並記錄原因。
+     */
+    public String fetchRobotsTxt(URI siteRoot) {
+        URI robots = siteRoot.resolve("/robots.txt");
+        if (!isHttpUrl(robots) || !hostAllowed.test(robots)) return null;
+        try {
+            HttpRequest request = HttpRequest.newBuilder(robots)
+                    .timeout(Duration.ofSeconds(10))
+                    .header("User-Agent", USER_AGENT)
+                    .GET().build();
+            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream in = response.body()) {
+                if (response.statusCode() != 200) return null;
+                byte[] bytes = readLimited(in);
+                return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (IOException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** 移除 script、style 等不可見元素，回傳「標題 + 內文」的可見文字。 */
