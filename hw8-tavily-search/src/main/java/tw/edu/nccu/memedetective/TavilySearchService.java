@@ -4,6 +4,8 @@ import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
+import tw.edu.nccu.memedetective.image.ImageCandidate;
+import tw.edu.nccu.memedetective.image.ImageSearchResult;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
@@ -23,11 +25,54 @@ public class TavilySearchService {
  }
  public record Result(String title, String url, String content) {}
  public List<Result> search(String query) {
+  var root = post(Map.of("query", query, "search_depth", "basic", "max_results", 8,
+      "include_answer", false, "include_raw_content", false));
+  List<Result> results = new ArrayList<>();
+  for (var item : root.path("results")) {
+   String url = item.path("url").asText("");
+   if (safeUrl(url)) results.add(new Result(item.path("title").asText("未命名網頁"), url, item.path("content").asText("沒有摘要")));
+  }
+  return results;
+ }
+
+ /**
+  * 圖片搜尋：開啟 include_images，只採用「每筆結果自己的 images」，因為它們有來源頁（該筆結果的 url）。
+  * 頂層 images 沒有來源頁，無法形成 (imageUrl, sourcePageUrl) 配對，只回報數量。
+  */
+ public ImageSearchResult searchImages(String query, int maxResults) {
+  var root = post(Map.of("query", query, "search_depth", "basic", "max_results", maxResults,
+      "include_answer", false, "include_raw_content", false,
+      "include_images", true, "include_image_descriptions", true));
+  List<ImageCandidate> candidates = new ArrayList<>();
+  Set<String> seen = new HashSet<>();
+  int resultRank = 0;
+  int skippedUnsafe = 0;
+  int resultsWithImages = 0;
+  for (var item : root.path("results")) {
+   String pageUrl = item.path("url").asText("");
+   if (!safeUrl(pageUrl)) continue;
+   resultRank++;
+   String pageTitle = item.path("title").asText("未命名網頁");
+   boolean any = false;
+   for (var img : item.path("images")) {
+    String imageUrl = img.isTextual() ? img.asText() : img.path("url").asText("");
+    String description = img.isTextual() ? "" : img.path("description").asText("");
+    if (!safeUrl(imageUrl)) { skippedUnsafe++; continue; }
+    if (!seen.add(ImageCandidate.pairKey(imageUrl, pageUrl))) continue;
+    any = true;
+    candidates.add(new ImageCandidate(imageUrl, pageUrl, pageTitle, description, candidates.size() + 1, resultRank, query));
+   }
+   if (any) resultsWithImages++;
+  }
+  int topLevel = root.path("images").isArray() ? root.path("images").size() : 0;
+  return new ImageSearchResult(query, List.copyOf(candidates), resultRank, resultsWithImages, topLevel, skippedUnsafe);
+ }
+
+ private tools.jackson.databind.JsonNode post(Map<String, Object> payload) {
   if (!enabled) throw new SearchException("搜尋服務目前未啟用。");
   if (key.isBlank()) throw new SearchException("尚未設定 API 金鑰。請在啟動前設定 TAVILY_API_KEY 環境變數。");
   try {
-   var body = mapper.writeValueAsString(Map.of("query", query, "search_depth", "basic", "max_results", 8,
-       "include_answer", false, "include_raw_content", false));
+   var body = mapper.writeValueAsString(payload);
    var request = HttpRequest.newBuilder(URI.create("https://api.tavily.com/search"))
        .timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + key)
        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
@@ -38,12 +83,7 @@ public class TavilySearchService {
    if (status != 200) throw new SearchException("搜尋服務暫時無法使用，請稍後重試。");
    var root = mapper.readTree(response.body());
    if (!root.path("results").isArray()) throw new SearchException("搜尋服務回傳格式異常，請稍後重試。");
-   List<Result> results = new ArrayList<>();
-   for (var item : root.path("results")) {
-    String url = item.path("url").asText("");
-    if (safeUrl(url)) results.add(new Result(item.path("title").asText("未命名網頁"), url, item.path("content").asText("沒有摘要")));
-   }
-   return results;
+   return root;
   } catch (SearchException e) { throw e;
   } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new SearchException("搜尋已中斷，請重試。");
   } catch (Exception e) { throw new SearchException("搜尋連線逾時或回應異常，請檢查網路後重試。"); }

@@ -1,0 +1,42 @@
+package tw.edu.nccu.memedetective.image;
+
+import java.net.URI;
+import java.util.Locale;
+
+/**
+ * 一張候選圖片與它的來源頁（Proposal 的 ImageCandidate）。
+ *
+ * @param imageUrl      圖片網址
+ * @param sourcePageUrl 圖片所在的網頁（Tavily 該筆搜尋結果的 url）
+ * @param sourceTitle   來源頁標題（Tavily 回傳）
+ * @param apiDescription Tavily 產生的圖片描述；不是網頁上的 Alt 或 Caption，不能當作圖片原文證據
+ * @param apiRank       在這次查詢中依 API 回傳順序攤平後的順位（1 起算）
+ * @param resultRank    來源頁在搜尋結果中的順位（1 起算）
+ * @param queryId       產生這個候選的查詢字串
+ */
+public record ImageCandidate(String imageUrl, String sourcePageUrl, String sourceTitle, String apiDescription,
+                             int apiRank, int resultRank, String queryId) {
+
+    /** 候選配對鍵：正規化後的 (imageUrl, sourcePageUrl)。同一張圖出現在不同來源頁會保留成不同候選。 */
+    public static String pairKey(String imageUrl, String sourcePageUrl) {
+        return normalize(imageUrl) + "\n" + normalize(sourcePageUrl);
+    }
+
+    public String pairKey() {
+        return pairKey(imageUrl, sourcePageUrl);
+    }
+
+    static String normalize(String url) {
+        try {
+            URI u = URI.create(url.strip());
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            String path = u.getRawPath() == null || u.getRawPath().isEmpty() ? "/" : u.getRawPath();
+            String query = u.getRawQuery() == null ? "" : "?" + u.getRawQuery();
+            String port = u.getPort() == -1 ? "" : ":" + u.getPort();
+            return scheme + "://" + host + port + path + query;
+        } catch (IllegalArgumentException e) {
+            return url.strip();
+        }
+    }
+}
