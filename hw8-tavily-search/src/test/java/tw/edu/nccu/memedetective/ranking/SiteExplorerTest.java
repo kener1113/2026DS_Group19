@@ -128,4 +128,42 @@ class SiteExplorerTest {
         assertEquals("https://a.test/", SiteExplorer.normalize("https://a.test"));
         assertEquals("http://a.test:8080/x?q=1", SiteExplorer.normalize("http://a.test:8080/x?q=1"));
     }
+
+    @Test
+    void siteWideGenericKeywordCannotInflateSiteScore() {
+        // 模擬 imgflip：每頁都有 meme；無關梗圖子頁 meme 很多，只有一頁真的提到 fire
+        List<Keyword> ks = List.of(new Keyword("dog", 2), new Keyword("fire", 2), new Keyword("meme", 1));
+        page("/", "dog fire this is fine meme meme", "/kid", "/pigeon", "/drake", "/cat", "/fine2");
+        page("/kid", "success kid meme meme meme meme meme meme meme meme meme meme");          // 10
+        page("/pigeon", "is this a pigeon meme meme meme meme meme meme meme meme");            // 8
+        page("/drake", "drake meme meme meme meme meme meme");                                  // 6
+        page("/cat", "cat meme");                                                               // 1
+        page("/fine2", "this is fine fire meme");                                               // 3
+
+        PageTree t = new SiteExplorer(handler(null)).explore(S + "/", ks, SiteExplorer.Limits.DEFAULT);
+        assertEquals(java.util.Set.of("meme"), t.getGenericTerms());
+        assertEquals(List.of(S + "/fine2"), t.getTopChildren().stream().map(PageNode::getUrl).toList());
+        assertEquals(4, t.getExcludedChildren());
+        // Root = 2 + 2 + 2 = 6；只有 /fine2 = 3 → 6 + 0.5 × 3 = 7.5（舊算法會是 6 + 0.5 × 8 = 10）
+        assertEquals(7.5, t.getSiteScore());
+        assertTrue(t.getNotes().stream().anyMatch(n -> n.contains("全站共通關鍵字") && n.contains("meme")));
+        assertEquals(10.0, t.getBfsOrder().get(1).getScore()); // 子頁自己的 PageScore 不變
+    }
+
+    @Test
+    void genericRuleNeedsEnoughPagesAndFallsBackWhenAllKeywordsGeneric() {
+        page("/", "meme", "/a");
+        page("/a", "meme meme");
+        PageTree small = new SiteExplorer(handler(null)).explore(S + "/", KS, SiteExplorer.Limits.DEFAULT);
+        assertTrue(small.getGenericTerms().isEmpty()); // 不到 5 頁不判定
+        assertEquals(1, small.getTopChildren().size());
+
+        pages.clear();
+        page("/", "meme", "/a", "/b", "/c", "/d");
+        for (String p : List.of("/a", "/b", "/c", "/d")) page(p, "meme meme");
+        PageTree all = new SiteExplorer(handler(null)).explore(S + "/", List.of(new Keyword("meme", 1)), SiteExplorer.Limits.DEFAULT);
+        assertEquals(java.util.Set.of("meme"), all.getGenericTerms());
+        assertEquals(3, all.getTopChildren().size());
+        assertEquals(1 + 0.5 * 2, all.getSiteScore());
+    }
 }

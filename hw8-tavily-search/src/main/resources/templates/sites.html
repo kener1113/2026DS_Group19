@@ -26,7 +26,7 @@
 <div class="table-wrap"><table class="rank tree"><thead><tr><th>深度</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="${k.term()}"></th><th>PageScore</th></tr></thead>
 <tbody><tr th:each="p : ${t.preorder()}" th:classappend="${p.fetchStatus != null and p.fetchStatus.name() == 'OK'} ? '' : 'failed'">
 <td th:text="${p.depth}"></td>
-<td th:style="'padding-left:' + (8 + ${p.depth} * 22) + 'px'"><span th:if="${p.depth > 0}">└ </span><a th:href="${p.url}" th:text="${p.title != null and !p.title.isEmpty()} ? ${p.title} : ${p.url}" target="_blank" rel="noopener noreferrer"></a><div class="url" th:text="${p.url}"></div>
+<td th:style="'padding-left:' + (8 + ${p.depth} * 22) + 'px'"><span th:if="${p.depth > 0}">└ </span><a th:href="${p.url}" th:text="${p.title != null and !p.title.isEmpty()} ? ${p.title} : ${p.url}" target="_blank" rel="noopener noreferrer"></a><span class="badge" th:if="${t.isTopChild(p)}" th:text="|★ Top-${topN}|"></span><span class="badge muted" th:if="${p.depth > 0 and p.fetchStatus != null and p.fetchStatus.name() == 'OK' and p.score > 0 and !t.isRelatedChild(p)}">只命中全站共通字，不列入 Top-N</span><div class="url" th:text="${p.url}"></div>
 <div class="status" th:if="${p.fetchStatus != null and p.fetchStatus.name() != 'OK'}" th:text="|${p.fetchStatus.label()}${p.message.isEmpty() ? '' : '（' + p.message + '）'}|"></div></td>
 <td th:each="m : ${p.matches}" th:text="${m.count()}"></td>
 <td th:if="${p.matches.isEmpty()}" th:each="k : ${parsedKeywords}">—</td>
