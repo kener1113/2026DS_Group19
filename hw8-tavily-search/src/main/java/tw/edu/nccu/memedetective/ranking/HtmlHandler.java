@@ -52,6 +52,27 @@ public class HtmlHandler {
         this.hostAllowed = hostAllowed;
     }
 
+    private final ThreadLocal<String> lastHtml = new ThreadLocal<>();
+
+    /** 抓取並同時回傳原始 HTML（評估實驗存檔用）；失敗時 html 為 null。 */
+    public record PageWithHtml(FetchedPage page, String html) {}
+
+    public PageWithHtml fetchWithHtml(String url) {
+        lastHtml.remove();
+        FetchedPage page = fetch(url);
+        String html = page.ok() ? lastHtml.get() : null;
+        lastHtml.remove();
+        return new PageWithHtml(page, html);
+    }
+
+    /** 由已取得的 HTML 建立抓取結果（即時抓取與存檔重播共用）。 */
+    public static FetchedPage fromHtml(String requestedUrl, String finalUrl, int httpStatus, String html) {
+        Document doc = Jsoup.parse(html, finalUrl);
+        List<String> links = extractLinks(doc);
+        List<ImageContext> images = extractImages(doc);
+        return new FetchedPage(requestedUrl, finalUrl, FetchStatus.OK, httpStatus, doc.title(), visibleText(doc), "", links, images);
+    }
+
     public FetchedPage fetch(String url) {
         URI uri;
         try {
@@ -107,10 +128,8 @@ public class HtmlHandler {
             }
             if (bytes == null) return FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB");
             String html = new String(bytes, charsetOf(contentType));
-            Document doc = Jsoup.parse(html, uri.toString());
-            List<String> links = extractLinks(doc);
-            List<ImageContext> images = extractImages(doc);
-            return new FetchedPage(url, uri.toString(), FetchStatus.OK, status, doc.title(), visibleText(doc), "", links, images);
+            lastHtml.set(html);
+            return fromHtml(url, uri.toString(), status, html);
         }
         return FetchedPage.failure(url, FetchStatus.TOO_MANY_REDIRECTS, 0, "超過 " + MAX_REDIRECTS + " 次重新導向");
     }

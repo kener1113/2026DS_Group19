@@ -1,0 +1,12 @@
+[
+  {"id": "c01", "query": "白貓 蛤 七彩背景 梗圖", "target": "原版蛤貓：白貓（頭頂黑毛）在七彩/彩虹閃光背景前，畫面上有「蛤」字。只有白貓、沒有七彩背景或沒有「蛤」字的算 TEMPLATE。"},
+  {"id": "c02", "query": "this is fine dog meme", "target": "原版兩格漫畫：戴帽子的狗坐在著火房間裡拿著杯子，對話框寫 This is fine。只有狗或改圖算 TEMPLATE；網站 logo、頭像算 NO。"},
+  {"id": "c03", "query": "distracted boyfriend meme", "target": "原版照片：男友回頭看紅衣女子，女友不滿瞪他（可有或沒有文字標籤）。換臉或重繪版本算 TEMPLATE。"},
+  {"id": "c04", "query": "woman yelling at cat meme", "target": "左邊女生指著大吼、右邊白貓坐在餐桌前沙拉旁的兩格拼圖。只有其中一格算 TEMPLATE。"},
+  {"id": "c05", "query": "drake hotline bling meme", "target": "Drake 兩格（上格手擋拒絕、下格指著贊成）的模板圖。只有一格或其他 Drake 照片算 TEMPLATE。"},
+  {"id": "c06", "query": "黑人問號 梗圖", "target": "黑人問號原圖：籃球員 Nick Young 疑惑表情，臉旁有問號。只有表情沒有問號算 TEMPLATE。"},
+  {"id": "c07", "query": "柴犬 doge 梗圖", "target": "Doge 原圖：柴犬（Kabosu）側眼看鏡頭的照片，可有彩色 Comic Sans 文字。其他柴犬照片算 NO。"},
+  {"id": "c08", "query": "success kid meme", "target": "海灘上小男孩握拳、手裡抓著沙的原照片（可有上下文字）。"},
+  {"id": "c09", "query": "two buttons meme sweating", "target": "冒汗的人面對兩個紅色按鈕猶豫的兩格漫畫。只有冒汗那格算 TEMPLATE。"},
+  {"id": "c10", "query": "厭世 熊貓 人臉 梗圖", "target": "熊貓人臉梗圖：黑白熊貓頭中間貼上人臉（暴漫風）。其他熊貓照片算 NO。"}
+]
