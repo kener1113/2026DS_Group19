@@ -36,15 +36,21 @@ public class TavilySearchService {
  }
 
  /**
-  * 圖片搜尋：開啟 include_images，只採用「每筆結果自己的 images」，因為它們有來源頁（該筆結果的 url）。
-  * 頂層 images 沒有來源頁，無法形成 (imageUrl, sourcePageUrl) 配對，只回報數量。
+  * 圖片搜尋（include_images + 描述）。候選來源有兩種，順位依序為：
+  * <ol>
+  *   <li>頂層 images：Tavily 的圖片搜尋結果，與查詢最相關，但沒有來源頁。若同一張圖也出現在某筆結果網頁的 images，
+  *       就用那筆結果當來源頁；否則來源頁記為 Missing。</li>
+  *   <li>每筆結果網頁的 images：有來源頁，但常含 logo、頭像等雜訊，由後續 Ranking 處理，不在這裡猜測刪除。</li>
+  * </ol>
+  * 實測（2026/12/02）：「白貓 蛤 七彩背景 梗圖」只有頂層圖片，社群網站結果的 images 全為空。
   */
  public ImageSearchResult searchImages(String query, int maxResults) {
   var root = post(Map.of("query", query, "search_depth", "basic", "max_results", maxResults,
       "include_answer", false, "include_raw_content", false,
       "include_images", true, "include_image_descriptions", true));
-  List<ImageCandidate> candidates = new ArrayList<>();
-  Set<String> seen = new HashSet<>();
+  record PageImage(String imageUrl, String description, String pageUrl, String pageTitle, int resultRank) {}
+  List<PageImage> pageImages = new ArrayList<>();
+  Map<String, PageImage> firstPageOf = new HashMap<>();
   int resultRank = 0;
   int skippedUnsafe = 0;
   int resultsWithImages = 0;
@@ -58,13 +64,32 @@ public class TavilySearchService {
     String imageUrl = img.isTextual() ? img.asText() : img.path("url").asText("");
     String description = img.isTextual() ? "" : img.path("description").asText("");
     if (!safeUrl(imageUrl)) { skippedUnsafe++; continue; }
-    if (!seen.add(ImageCandidate.pairKey(imageUrl, pageUrl))) continue;
+    PageImage pi = new PageImage(imageUrl, description, pageUrl, pageTitle, resultRank);
+    pageImages.add(pi);
+    firstPageOf.putIfAbsent(ImageCandidate.pairKey(imageUrl, ""), pi);
     any = true;
-    candidates.add(new ImageCandidate(imageUrl, pageUrl, pageTitle, description, candidates.size() + 1, resultRank, query));
    }
    if (any) resultsWithImages++;
   }
-  int topLevel = root.path("images").isArray() ? root.path("images").size() : 0;
+  List<ImageCandidate> candidates = new ArrayList<>();
+  Set<String> seen = new HashSet<>();
+  int topLevel = 0;
+  for (var img : root.path("images")) {
+   String imageUrl = img.isTextual() ? img.asText() : img.path("url").asText("");
+   String description = img.isTextual() ? "" : img.path("description").asText("");
+   if (!safeUrl(imageUrl)) { skippedUnsafe++; continue; }
+   topLevel++;
+   PageImage onPage = firstPageOf.get(ImageCandidate.pairKey(imageUrl, ""));
+   String src = onPage == null ? "" : onPage.pageUrl();
+   if (!seen.add(ImageCandidate.pairKey(imageUrl, src))) continue;
+   candidates.add(new ImageCandidate(imageUrl, src, onPage == null ? "" : onPage.pageTitle(), description,
+       candidates.size() + 1, onPage == null ? 0 : onPage.resultRank(), query, ImageCandidate.Origin.TOP_LEVEL));
+  }
+  for (PageImage pi : pageImages) {
+   if (!seen.add(ImageCandidate.pairKey(pi.imageUrl(), pi.pageUrl()))) continue;
+   candidates.add(new ImageCandidate(pi.imageUrl(), pi.pageUrl(), pi.pageTitle(), pi.description(),
+       candidates.size() + 1, pi.resultRank(), query, ImageCandidate.Origin.RESULT_PAGE));
+  }
   return new ImageSearchResult(query, List.copyOf(candidates), resultRank, resultsWithImages, topLevel, skippedUnsafe);
  }
 

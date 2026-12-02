@@ -3,18 +3,20 @@
 <body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">IMAGE CANDIDATES</span></header>
 <main>
 <section><p class="eyebrow">CANDIDATE RETRIEVAL</p><h1>描述一張梗圖，<span>找出候選。</span></h1>
-<p class="intro">即時呼叫 Tavily（include_images），只顯示能對應到來源網頁的圖片。目前依 API 原始順位排列，尚未用 Java 重排。</p>
+<p class="intro">即時呼叫 Tavily（include_images）。先列 Tavily 圖片搜尋的頂層圖片，再列從搜尋結果網頁擷取的圖片。目前依 API 原始順位排列，尚未用 Java 重排。頂層圖片若找不到對應的結果網頁，來源頁標為 Missing。</p>
 <form action="/images" method="get"><div class="search"><input name="q" type="search" th:value="${q}" maxlength="300" required placeholder="例如：this is fine meme、白貓 蛤 七彩背景 梗圖"><button type="submit">找圖片 ↗</button></div></form></section>
 <section class="notice" th:if="${error != null}" role="alert"><h2>暫時無法搜尋</h2><p th:text="${error}"></p></section>
 <section class="results" th:if="${result != null}">
-<div class="result-head"><h2>圖片候選</h2><span th:text="|${result.candidates().size()} 張 · ${result.resultsWithImages()}/${result.resultCount()} 筆結果有附圖 · 另有 ${result.topLevelImagesWithoutSource()} 張無來源頁的圖片未採用|"></span></div>
-<div class="notice" th:if="${result.candidates().isEmpty()}"><h3>沒有可對應來源頁的圖片</h3><p>換個描述，或加上「梗圖」、「meme」再試一次。</p></div>
+<div class="result-head"><h2>圖片候選</h2><span th:text="|${result.candidates().size()} 張 · 頂層 ${result.topLevelImages()} 張 · ${result.resultsWithImages()}/${result.resultCount()} 筆結果網頁有附圖 · ${result.withSource()} 張有來源頁|"></span></div>
+<div class="notice" th:if="${result.candidates().isEmpty()}"><h3>沒有找到圖片</h3><p>換個描述，或加上「梗圖」、「meme」再試一次。</p></div>
 <div class="grid">
 <figure th:each="c : ${result.candidates()}" class="card">
 <a th:href="${c.imageUrl()}" target="_blank" rel="noopener noreferrer"><img th:src="${c.imageUrl()}" loading="lazy" referrerpolicy="no-referrer" th:alt="${c.apiDescription()}"></a>
 <figcaption><span class="rankno" th:text="|#${c.apiRank()}|"></span>
-<a th:href="${c.sourcePageUrl()}" th:text="${c.sourceTitle()}" target="_blank" rel="noopener noreferrer"></a>
-<div class="url" th:text="${c.sourcePageUrl()}"></div>
+<span class="badge muted" th:text="${c.origin().name() == 'TOP_LEVEL'} ? 'Tavily 圖片搜尋' : '結果網頁擷取'"></span>
+<th:block th:if="${c.hasSource()}"><br><a th:href="${c.sourcePageUrl()}" th:text="${c.sourceTitle()}" target="_blank" rel="noopener noreferrer"></a>
+<div class="url" th:text="${c.sourcePageUrl()}"></div></th:block>
+<div class="status" th:unless="${c.hasSource()}">來源頁：Missing（Tavily 未提供）</div>
 <p class="desc" th:if="${!c.apiDescription().isEmpty()}" th:text="|Tavily 描述（非網頁原文）：${c.apiDescription()}|"></p></figcaption></figure>
 </div></section>
 </main><footer><span>MemeDetective / Images</span><span><a href="/pages">Page Ranking</a> · <a href="/sites">Site Ranking</a> · <a href="/">搜尋</a></span></footer></body></html>

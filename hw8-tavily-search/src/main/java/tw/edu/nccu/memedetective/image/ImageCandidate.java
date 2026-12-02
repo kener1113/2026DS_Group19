@@ -7,19 +7,26 @@ import java.util.Locale;
  * 一張候選圖片與它的來源頁（Proposal 的 ImageCandidate）。
  *
  * @param imageUrl      圖片網址
- * @param sourcePageUrl 圖片所在的網頁（Tavily 該筆搜尋結果的 url）
+ * @param sourcePageUrl 圖片所在的網頁；Tavily 頂層圖片沒有提供來源時為空字串（Missing，不代表沒有來源）
  * @param sourceTitle   來源頁標題（Tavily 回傳）
  * @param apiDescription Tavily 產生的圖片描述；不是網頁上的 Alt 或 Caption，不能當作圖片原文證據
  * @param apiRank       在這次查詢中依 API 回傳順序攤平後的順位（1 起算）
- * @param resultRank    來源頁在搜尋結果中的順位（1 起算）
+ * @param resultRank    來源頁在搜尋結果中的順位（1 起算）；沒有來源頁時為 0
  * @param queryId       產生這個候選的查詢字串
  */
 public record ImageCandidate(String imageUrl, String sourcePageUrl, String sourceTitle, String apiDescription,
-                             int apiRank, int resultRank, String queryId) {
+                             int apiRank, int resultRank, String queryId, Origin origin) {
+
+    /** 候選從哪裡來：Tavily 頂層圖片搜尋，或某一筆搜尋結果網頁裡擷取的圖片。 */
+    public enum Origin { TOP_LEVEL, RESULT_PAGE }
+
+    public boolean hasSource() {
+        return sourcePageUrl != null && !sourcePageUrl.isEmpty();
+    }
 
     /** 候選配對鍵：正規化後的 (imageUrl, sourcePageUrl)。同一張圖出現在不同來源頁會保留成不同候選。 */
     public static String pairKey(String imageUrl, String sourcePageUrl) {
-        return normalize(imageUrl) + "\n" + normalize(sourcePageUrl);
+        return normalize(imageUrl) + "\n" + (sourcePageUrl == null || sourcePageUrl.isEmpty() ? "" : normalize(sourcePageUrl));
     }
 
     public String pairKey() {

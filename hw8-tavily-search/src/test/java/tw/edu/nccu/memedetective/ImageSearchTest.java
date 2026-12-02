@@ -37,7 +37,9 @@ class ImageSearchTest {
     private TavilySearchService mocked;
 
     static final String JSON = """
-            {"images":[{"url":"https://cdn.test/top.jpg","description":"no source"}],
+            {"images":[{"url":"https://cdn.test/top.jpg","description":"白貓 蛤 七彩背景"},
+                       {"url":"https://i.imgflip.test/fine.jpg","description":"dog in fire"},
+                       {"url":"data:image/png;base64,xx"}],
              "results":[
               {"title":"This Is Fine | KYM","url":"https://kym.test/this-is-fine",
                "images":[{"url":"https://i.kym.test/fine.jpg","description":"A dog in a burning room"},
@@ -76,18 +78,24 @@ class ImageSearchTest {
         HttpClient c = client(JSON);
         ImageSearchResult r = new TavilySearchService("test-placeholder", true, c).searchImages("this is fine", 10);
 
-        assertEquals(List.of("https://i.kym.test/fine.jpg", "https://i.imgflip.test/fine.jpg", "https://i.kym.test/fine.jpg"),
+        // 頂層圖片先列；第 2 張同時出現在 imgflip 結果網頁，所以補上來源頁；之後才是結果網頁擷取的圖片（去重）
+        assertEquals(List.of("https://cdn.test/top.jpg", "https://i.imgflip.test/fine.jpg", "https://i.kym.test/fine.jpg",
+                        "https://i.kym.test/fine.jpg"),
                 r.candidates().stream().map(ImageCandidate::imageUrl).toList());
-        assertEquals(List.of("https://kym.test/this-is-fine", "https://imgflip.test/fine", "https://imgflip.test/fine"),
+        assertEquals(List.of("", "https://imgflip.test/fine", "https://kym.test/this-is-fine", "https://imgflip.test/fine"),
                 r.candidates().stream().map(ImageCandidate::sourcePageUrl).toList());
-        assertEquals(List.of(1, 2, 3), r.candidates().stream().map(ImageCandidate::apiRank).toList());
-        assertEquals(List.of(1, 3, 3), r.candidates().stream().map(ImageCandidate::resultRank).toList());
-        assertEquals("A dog in a burning room", r.candidates().get(0).apiDescription());
-        assertEquals("", r.candidates().get(1).apiDescription()); // 字串格式沒有描述
+        assertEquals(List.of(ImageCandidate.Origin.TOP_LEVEL, ImageCandidate.Origin.TOP_LEVEL,
+                        ImageCandidate.Origin.RESULT_PAGE, ImageCandidate.Origin.RESULT_PAGE),
+                r.candidates().stream().map(ImageCandidate::origin).toList());
+        assertEquals(List.of(1, 2, 3, 4), r.candidates().stream().map(ImageCandidate::apiRank).toList());
+        assertEquals(List.of(0, 3, 1, 3), r.candidates().stream().map(ImageCandidate::resultRank).toList());
+        assertEquals("白貓 蛤 七彩背景", r.candidates().get(0).apiDescription());
+        assertEquals(false, r.candidates().get(0).hasSource());
         assertEquals(3, r.resultCount());
         assertEquals(2, r.resultsWithImages());
-        assertEquals(1, r.topLevelImagesWithoutSource());
-        assertEquals(1, r.skippedUnsafeUrls());
+        assertEquals(2, r.topLevelImages());
+        assertEquals(3, r.withSource());
+        assertEquals(2, r.skippedUnsafeUrls()); // javascript: 與 data:
 
         var req = ArgumentCaptor.forClass(HttpRequest.class);
         verify(c).send(req.capture(), any(HttpResponse.BodyHandler.class));
@@ -115,14 +123,18 @@ class ImageSearchTest {
     void pageShowsImagesSourcesAndHonestCounts() throws Exception {
         when(mocked.searchImages("this is fine", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("this is fine",
                 List.of(new ImageCandidate("https://i.kym.test/fine.jpg", "https://kym.test/this-is-fine", "This Is Fine | KYM",
-                        "A dog <b>in</b> fire", 1, 1, "this is fine")), 3, 1, 4, 0));
+                        "A dog <b>in</b> fire", 1, 1, "this is fine", ImageCandidate.Origin.RESULT_PAGE),
+                new ImageCandidate("https://cdn.test/cat.jpg", "", "", "白貓", 2, 0, "this is fine", ImageCandidate.Origin.TOP_LEVEL)),
+                3, 1, 4, 0));
         MockMvcBuilders.webAppContextSetup(context).build()
                 .perform(get("/images").param("q", "this is fine"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("src=\"https://i.kym.test/fine.jpg\"")))
                 .andExpect(content().string(containsString("href=\"https://kym.test/this-is-fine\"")))
-                .andExpect(content().string(containsString("1/3 筆結果有附圖")))
-                .andExpect(content().string(containsString("另有 4 張無來源頁的圖片未採用")))
+                .andExpect(content().string(containsString("1/3 筆結果網頁有附圖")))
+                .andExpect(content().string(containsString("頂層 4 張")))
+                .andExpect(content().string(containsString("1 張有來源頁")))
+                .andExpect(content().string(containsString("來源頁：Missing（Tavily 未提供）")))
                 .andExpect(content().string(containsString("Tavily 描述（非網頁原文）")))
                 .andExpect(content().string(not(containsString("<b>in</b>"))));
     }
@@ -134,6 +146,6 @@ class ImageSearchTest {
         MockMvcBuilders.webAppContextSetup(context).build()
                 .perform(get("/images").param("q", "nothing"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("沒有可對應來源頁的圖片")));
+                .andExpect(content().string(containsString("沒有找到圖片")));
     }
 }

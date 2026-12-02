@@ -58,7 +58,15 @@ class PageRankingPageTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Tavily 搜尋「this is fine」")))
                 .andExpect(content().string(containsString("fine ×1.0")))
-                .andExpect(content().string(containsString("4.00")));
+                .andExpect(content().string(not(containsString("this ×1.0"))))
+                .andExpect(content().string(containsString("2.00")));
+    }
+
+    @Test
+    void queryKeywordsDropEnglishStopwordsButNotWhenNothingIsLeft() {
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("fine", "meme"), PageRankingController.keywordsFromQuery("this is fine meme"));
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("白貓", "蛤"), PageRankingController.keywordsFromQuery("白貓 蛤"));
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("To", "be"), PageRankingController.keywordsFromQuery("To be"));
     }
 
     @Test
