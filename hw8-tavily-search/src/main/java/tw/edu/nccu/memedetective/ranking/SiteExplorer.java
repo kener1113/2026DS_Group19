@@ -133,8 +133,25 @@ public class SiteExplorer {
         if (unique.isEmpty()) throw new IllegalArgumentException("請至少輸入一個網站起始網址");
         if (unique.size() > 5) throw new IllegalArgumentException("網站最多 5 個（每站最多抓 " + limits.maxPages() + " 頁）");
         if (keywords.isEmpty()) throw new IllegalArgumentException("請至少輸入一個關鍵字");
+        // 各網站互不相干，平行探索（每站內部仍是單執行緒 BFS）；結果依輸入順序收集，排序時同分保留輸入順序。
         List<PageTree> trees = new ArrayList<>();
-        for (String u : unique) trees.add(explore(u, keywords, limits));
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(unique.size());
+        try {
+            List<java.util.concurrent.Future<PageTree>> futures = new ArrayList<>();
+            for (String u : unique) futures.add(pool.submit(() -> explore(u, keywords, limits)));
+            for (int i = 0; i < unique.size(); i++) {
+                try {
+                    trees.add(futures.get(i).get());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("探索被中斷", e);
+                } catch (java.util.concurrent.ExecutionException e) {
+                    throw new IllegalStateException("探索 " + unique.get(i) + " 時發生錯誤", e.getCause());
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
         List<PageTree> scored = new ArrayList<>(trees.stream().filter(PageTree::hasSiteScore).toList());
         scored.sort(Comparator.comparingDouble(PageTree::getSiteScore).reversed());
         int r = 1;
@@ -145,7 +162,7 @@ public class SiteExplorer {
     }
 
     /** 去重用的網址鍵：scheme 與 host 小寫、去掉預設 port、#fragment 與結尾斜線。 */
-    static String normalize(String url) {
+    public static String normalize(String url) {
         try {
             URI u = URI.create(url);
             String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
@@ -161,7 +178,7 @@ public class SiteExplorer {
         }
     }
 
-    private static String hostOf(String url) {
+    public static String hostOf(String url) {
         try {
             String h = URI.create(url).getHost();
             return h == null ? null : h.toLowerCase(Locale.ROOT);
