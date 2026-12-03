@@ -45,6 +45,22 @@ $env:TAVILY_API_KEY = [System.Net.NetworkCredential]::new('', $secret).Password
 
 官方文件（2026-11-06 核對）：https://docs.tavily.com/documentation/api-reference/endpoint/search
 
+## Demo 保險：錄製與離線重播
+
+現場網路或 Tavily 掛掉時，改用彩排時錄下的存檔。
+
+```bash
+# 彩排：照常連網，把 Demo 會用到的查詢都點一次，回應會存到 demo-cache/
+java -jar target/memedetective-hw8-1.0.0.jar --demo.mode=record
+# 現場備援：不連網、不需要 API Key，只能用錄過的查詢
+java -jar target/memedetective-hw8-1.0.0.jar --demo.mode=replay
+```
+
+- 頁面右上會顯示「● 錄製中」或「● 離線重播模式」，不會把存檔誤當成即時結果。
+- 沒錄過的查詢會明確顯示「沒有存檔」。網頁抓取若沒錄到，會顯示為抓取失敗。
+- `demo-cache/` 只放 Tavily 回應與第三方網頁 HTML，不含 API Key，已列入 `.gitignore`，不要上傳。
+- 錄製時要用跟 Demo 完全相同的查詢字串與 λ、μ 設定。
+
 ## 測試與打包
 
 ```sh

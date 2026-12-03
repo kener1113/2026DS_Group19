@@ -23,6 +23,9 @@ public class TavilySearchService {
  TavilySearchService(String key, boolean enabled, HttpClient client) {
   this.key = key; this.enabled = enabled; this.client = client;
  }
+ private DemoCache demo = DemoCache.off();
+ @org.springframework.beans.factory.annotation.Autowired(required = false)
+ public void setDemoCache(DemoCache demo) { this.demo = demo; }
  public record Result(String title, String url, String content) {}
  public List<Result> search(String query) {
   var root = post(Map.of("query", query, "search_depth", "basic", "max_results", 8,
@@ -134,6 +137,19 @@ public class TavilySearchService {
  }
 
  private tools.jackson.databind.JsonNode post(Map<String, Object> payload) {
+  // 快取鍵用排序後的參數，確保同一個查詢每次都對到同一個檔案；Key 不在 payload 裡
+  String cacheKey = new java.util.TreeMap<>(payload).toString();
+  if (demo.replay()) {
+   var cached = demo.get("tavily", cacheKey);
+   if (cached.isEmpty()) throw new SearchException("Demo 重播模式：這個查詢沒有存檔（只能用彩排時跑過的查詢）。");
+   return mapper.readTree(cached.get());
+  }
+  var root = postLive(payload);
+  if (demo.record()) demo.put("tavily", cacheKey, root.toString());
+  return root;
+ }
+
+ private tools.jackson.databind.JsonNode postLive(Map<String, Object> payload) {
   if (!enabled) throw new SearchException("搜尋服務目前未啟用。");
   if (key.isBlank()) throw new SearchException("尚未設定 API 金鑰。請在啟動前設定 TAVILY_API_KEY 環境變數。");
   try {

@@ -7,3 +7,4 @@ application-local.properties
 .vscode/
 *.log
 .DS_Store
+demo-cache/
