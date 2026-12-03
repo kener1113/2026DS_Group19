@@ -1,11 +1,13 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · 搜尋線索</title><link rel="stylesheet" href="/style.css"></head>
-<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">NCCU · JAVA HW8</span></header>
+<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">NCCU DS · GROUP 19</span></header>
+<div th:replace="~{fragments :: modes('search', ${q})}"></div>
 <main><section class="hero"><p class="eyebrow">FOLLOW YOUR CURIOSITY</p><h1>每個關鍵字，<br>都是一條<span>新線索。</span></h1><p class="intro">從梗圖靈感到 Java 知識，搜尋你想知道的事。<br>由 Tavily Search API 尋找真實網頁。</p>
 <form action="/" method="get" id="search-form"><label for="q" class="sr-only">搜尋關鍵字</label><div class="search"><input id="q" name="q" type="search" placeholder="輸入關鍵字，開始找線索…" th:value="${q}" required maxlength="300"><button type="submit">搜尋 ↗</button></div><p class="hint">試試看：Java 資料結構、貓咪梗圖、國立政治大學</p></form></section>
 <section class="notice" th:if="${error != null}" role="alert"><h2>暫時無法搜尋</h2><p th:text="${error}"></p></section>
 <section class="results" th:if="${results != null}" aria-live="polite"><div class="result-head"><h2>搜尋結果</h2><span th:text="|${results.size()} 筆 · Tavily 即時回傳|"></span></div>
 <a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/pages(q=${q})}">用 Java 抓取這些網頁並依關鍵字重新排名 →</a>
+<a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/sites(q=${q})}">探索前 5 個網站並依 SiteScore 重新排名 →</a>
 <a class="rank-link" th:href="@{/images(q=${q})}">用同樣的描述找圖片候選 →</a>
 <div class="notice" th:if="${results.isEmpty()}"><h3>沒有找到結果</h3><p>換個關鍵字或縮短搜尋內容，再試一次吧。</p></div>
 <article th:each="result : ${results}"><p class="url" th:text="${result.url}"></p><h3><a th:href="${result.url}" th:text="${result.title}" target="_blank" rel="noopener noreferrer"></a></h3><p class="summary" th:text="${result.content}"></p></article></section>

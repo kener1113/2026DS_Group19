@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · Site Ranking</title><link rel="stylesheet" href="/style.css"></head>
 <body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">STAGE 2–3 — BFS SITE RANKING</span></header>
+<div th:replace="~{fragments :: modes('sites', ${q})}"></div>
 <main>
 <section><p class="eyebrow">PAGENODE · PAGETREE · BFS</p><h1>從一頁出發，<span>逐層探索。</span></h1>
 <p class="intro" th:text="|SiteScore = RootScore + ${alpha} × 平均(Top-${topN} 相關子頁 PageScore)。同 host、深度 ≤ ${limits.maxDepth()}、每站 ≤ ${limits.maxPages()} 頁、每頁 ≤ ${limits.maxLinksPerPage()} 個新連結，並遵守 robots.txt。|"></p>
@@ -13,7 +14,7 @@
 <section class="notice" th:if="${error != null}" role="alert"><h2>無法探索</h2><p th:text="${error}"></p></section>
 <section class="results" th:if="${trees != null}">
 <div class="result-head"><h2>Site Ranking</h2><span th:text="|${trees.size()} 個網站 · ${source}|"></span></div>
-<p class="hint" th:if="${apiRanks != null}">箭頭比較的是這 5 個網站之間的先後：搜尋引擎排在第幾個網站 → SiteScore 排第幾。</p>
+<p class="hint" th:if="${apiRanks != null}">箭頭比較的是這幾個網站之間的先後：搜尋引擎排在第幾個網站 → SiteScore 排第幾。</p>
 <p class="hint" th:if="${skipped != null and !skipped.isEmpty()}" th:text="|未列入：${#strings.listJoin(skipped, '、')}|"></p>
 <div class="table-wrap"><table class="rank"><thead><tr><th>Rank</th><th th:if="${apiRanks != null}">搜尋引擎名次</th><th>網站</th><th>RootScore</th><th th:text="|Top-${topN} 子頁平均|"></th><th>SiteScore</th><th>成功／探索頁數</th></tr></thead>
 <tbody><tr th:each="t : ${trees}" th:classappend="${t.scored} ? '' : 'failed'">

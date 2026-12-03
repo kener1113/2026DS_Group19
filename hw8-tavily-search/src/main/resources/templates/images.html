@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · 圖片搜尋</title><link rel="stylesheet" href="/style.css"></head>
 <body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">IMAGE SEARCH · RE-RANKING</span></header>
+<div th:replace="~{fragments :: modes('images', ${q})}"></div>
 <main>
 <section><p class="eyebrow">CANDIDATE RETRIEVAL → EXACT-VERSION RANKING</p><h1>描述一張梗圖，<span>找出那一版。</span></h1>
 <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據重排：<br>FinalScore = (P + λ·K + μ·V) × 雜訊懲罰。P 是原始順位，K 是來源頁標題／alt／caption／附近文字／檔名，V 是 Tavily 的圖片描述。缺少的證據記為 Missing，不加分。</p>
