@@ -24,31 +24,42 @@ public class ImageSearchController {
 
     @GetMapping("/images")
     public String images(@RequestParam(defaultValue = "") String q,
-                         @RequestParam(defaultValue = "true") boolean rerank,
-                         @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_LAMBDA) double lambda,
-                         @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_MU) double mu,
+                         @RequestParam(defaultValue = "true") String rerank,
+                         @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_LAMBDA) String lambda,
+                         @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_MU) String mu,
                          Model model) {
-        String query = q.strip();
+        // 參數用字串接收再自己解析：網址被亂改（lambda=abc）時顯示友善訊息，而不是 400 錯誤頁
+        String query = QueryText.clean(q);
+        boolean doRerank = !"false".equalsIgnoreCase(rerank.strip());
+        double l = parseOr(lambda, Double.NaN), m = parseOr(mu, Double.NaN);
         model.addAttribute("q", query);
-        model.addAttribute("rerank", rerank);
-        model.addAttribute("lambda", lambda);
-        model.addAttribute("mu", mu);
+        model.addAttribute("rerank", doRerank);
+        model.addAttribute("lambda", Double.isFinite(l) ? l : ImageRanker.DEFAULT_LAMBDA);
+        model.addAttribute("mu", Double.isFinite(m) ? m : ImageRanker.DEFAULT_MU);
         if (query.isEmpty()) return "images";
         if (query.length() > 300) {
             model.addAttribute("error", "關鍵字請勿超過 300 個字。");
             return "images";
         }
-        if (!Double.isFinite(lambda) || !Double.isFinite(mu) || lambda < 0 || mu < 0 || lambda > 10 || mu > 10) {
+        if (!Double.isFinite(l) || !Double.isFinite(m) || l < 0 || m < 0 || l > 10 || m > 10) {
             model.addAttribute("error", "λ、μ 必須介於 0 到 10。");
             return "images";
         }
         try {
             ImageSearchResult result = service.searchImages(query, MAX_RESULTS);
             model.addAttribute("result", result);
-            if (rerank) model.addAttribute("ranking", ranker.rank(result, lambda, mu));
+            if (doRerank) model.addAttribute("ranking", ranker.rank(result, l, m));
         } catch (TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
         }
         return "images";
+    }
+
+    static double parseOr(String s, double fallback) {
+        try {
+            return s == null || s.isBlank() ? fallback : Double.parseDouble(s.strip());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 }

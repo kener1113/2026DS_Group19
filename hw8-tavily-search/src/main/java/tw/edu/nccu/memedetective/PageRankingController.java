@@ -34,7 +34,7 @@ public class PageRankingController {
                         @RequestParam(defaultValue = "") String urls,
                         @RequestParam(defaultValue = "") String keywords,
                         Model model) {
-        String query = q.strip();
+        String query = QueryText.clean(q);
         model.addAttribute("q", query);
         model.addAttribute("urls", urls);
         model.addAttribute("keywords", keywords);

@@ -25,6 +25,9 @@ import tw.edu.nccu.memedetective.ranking.SiteExplorer;
 @Controller
 public class SiteRankingController {
     public static final int MAX_SITES = 5;
+    /** 網站排名最耗資源（每次最多抓 5 × 20 頁），同時最多跑 2 個，其餘等 20 秒仍排不到就請使用者稍後再試。 */
+    static final int MAX_CONCURRENT = 2;
+    private final java.util.concurrent.Semaphore slots = new java.util.concurrent.Semaphore(MAX_CONCURRENT, true);
     private final SiteExplorer explorer;
     private final TavilySearchService search;
 
@@ -65,7 +68,7 @@ public class SiteRankingController {
                         @RequestParam(defaultValue = "") String urls,
                         @RequestParam(defaultValue = "") String keywords,
                         Model model) {
-        String query = q.strip();
+        String query = QueryText.clean(q);
         model.addAttribute("q", query);
         model.addAttribute("urls", urls);
         model.addAttribute("keywords", keywords);
@@ -96,14 +99,26 @@ public class SiteRankingController {
                 model.addAttribute("source", "Tavily 搜尋「" + query + "」的前 " + list.size() + " 個不同網站");
                 model.addAttribute("urls", String.join("\n", list));
             }
-            List<PageTree> trees = explorer.rankSites(list, parsed, SiteExplorer.Limits.DEFAULT);
+            List<PageTree> trees;
+            if (!slots.tryAcquire(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                model.addAttribute("error", "目前有其他人正在跑網站排名，系統忙碌中，請稍後再試。");
+                return "sites";
+            }
+            try {
+                trees = explorer.rankSites(list, parsed, SiteExplorer.Limits.DEFAULT);
+            } finally {
+                slots.release();
+            }
             model.addAttribute("keywords", parsed.stream()
                     .map(k -> k.term() + ":" + PageRankingController.formatWeight(k.weight())).collect(Collectors.joining(", ")));
             model.addAttribute("parsedKeywords", parsed);
             model.addAttribute("trees", trees);
             RelatedTerms.fromSites(model, query, parsed, trees);
-        } catch (IllegalArgumentException | IllegalStateException | TavilySearchService.SearchException e) {
+        } catch (IllegalArgumentException | TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            model.addAttribute("error", "請求被中斷，請重試。");
         }
         return "sites";
     }

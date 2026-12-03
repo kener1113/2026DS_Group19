@@ -144,10 +144,37 @@ public class TavilySearchService {
    if (cached.isEmpty()) throw new SearchException("Demo 重播模式：這個查詢沒有存檔（只能用彩排時跑過的查詢）。");
    return mapper.readTree(cached.get());
   }
+  var hit = recent.get(cacheKey);
+  if (hit != null) return hit;
   var root = postLive(payload);
+  recent.put(cacheKey, root);
   if (demo.record()) demo.put("tavily", cacheKey, root.toString());
   return root;
  }
+
+ /**
+  * 最近查詢的快取（LRU，最多 200 筆、15 分鐘）：同學連按、重新整理或很多人搜同一個詞時，
+  * 不重複呼叫 Tavily，省額度也比較快。只快取成功的回應。
+  */
+ static final class RecentCache {
+  private record Cached(tools.jackson.databind.JsonNode value, long at) {}
+  private final int max;
+  private final long ttlMillis;
+  private final java.util.function.LongSupplier clock;
+  private final java.util.LinkedHashMap<String, Cached> map = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+   @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Cached> e) { return size() > max; }
+  };
+  RecentCache(int max, long ttlMillis, java.util.function.LongSupplier clock) { this.max = max; this.ttlMillis = ttlMillis; this.clock = clock; }
+  synchronized tools.jackson.databind.JsonNode get(String key) {
+   Cached e = map.get(key);
+   if (e == null) return null;
+   if (clock.getAsLong() - e.at() > ttlMillis) { map.remove(key); return null; }
+   return e.value();
+  }
+  synchronized void put(String key, tools.jackson.databind.JsonNode value) { map.put(key, new Cached(value, clock.getAsLong())); }
+  synchronized int size() { return map.size(); }
+ }
+ private final RecentCache recent = new RecentCache(200, 15 * 60 * 1000L, System::currentTimeMillis);
 
  private tools.jackson.databind.JsonNode postLive(Map<String, Object> payload) {
   if (!enabled) throw new SearchException("搜尋服務目前未啟用。");
