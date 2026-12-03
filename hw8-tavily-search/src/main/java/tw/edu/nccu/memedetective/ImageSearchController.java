@@ -14,23 +14,26 @@ import tw.edu.nccu.memedetective.image.ImageSearchResult;
 @Controller
 public class ImageSearchController {
     static final int MAX_RESULTS = 10;
-    private final TavilySearchService service;
+    private final MultiQueryImageSearch search;
     private final ImageRanker ranker;
 
-    public ImageSearchController(TavilySearchService service, ImageRanker ranker) {
-        this.service = service;
+    public ImageSearchController(MultiQueryImageSearch search, ImageRanker ranker) {
+        this.search = search;
         this.ranker = ranker;
     }
 
     @GetMapping("/images")
     public String images(@RequestParam(defaultValue = "") String q,
                          @RequestParam(defaultValue = "true") String rerank,
+                         @RequestParam(defaultValue = "true") String multi,
                          @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_LAMBDA) String lambda,
                          @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_MU) String mu,
                          Model model) {
         // 參數用字串接收再自己解析：網址被亂改（lambda=abc）時顯示友善訊息，而不是 400 錯誤頁
         String query = QueryText.clean(q);
         boolean doRerank = !"false".equalsIgnoreCase(rerank.strip());
+        boolean doMulti = !"false".equalsIgnoreCase(multi.strip());
+        model.addAttribute("multi", doMulti);
         double l = parseOr(lambda, Double.NaN), m = parseOr(mu, Double.NaN);
         model.addAttribute("q", query);
         model.addAttribute("rerank", doRerank);
@@ -46,8 +49,12 @@ public class ImageSearchController {
             return "images";
         }
         try {
-            ImageSearchResult result = service.searchImages(query, MAX_RESULTS);
+            MultiQueryImageSearch.Outcome out = search.search(query, MAX_RESULTS, doMulti);
+            ImageSearchResult result = out.fused().result();
             model.addAttribute("result", result);
+            model.addAttribute("queries", out.queries());
+            model.addAttribute("warnings", out.warnings());
+            model.addAttribute("foundIn", out.fused().foundIn());
             if (doRerank) model.addAttribute("ranking", ranker.rank(result, l, m));
         } catch (TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
