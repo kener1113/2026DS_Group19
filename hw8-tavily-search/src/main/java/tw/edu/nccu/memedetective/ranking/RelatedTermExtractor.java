@@ -58,6 +58,19 @@ public final class RelatedTermExtractor {
             "take", "takes", "look", "looks", "come", "comes", "going", "using", "include", "includes", "including"));
 
     /**
+     * 中文網站介面常用字。以網站為單位計數只能排除「單一網站」的選單；
+     * 這些詞多個中文網站都有（實測：使用、搜尋、內容、標籤、聯絡、更多、資源、素材、專門），所以直接列為停用詞。
+     */
+    static final Set<String> CJK_STOPWORDS = Set.copyOf(List.of(
+            "使用", "搜尋", "搜索", "內容", "標籤", "聯絡", "聯繫", "更多", "資源", "素材", "專門", "遊戲", "創作", "網友",
+            "部落", "首頁", "登入", "登出", "註冊", "分享", "留言", "會員", "關於", "隱私", "政策", "版權", "所有", "相關",
+            "文章", "熱門", "最新", "推薦", "分類", "全部", "取消", "升級", "下載", "上傳", "影片", "圖片", "新聞", "服務",
+            "條款", "訂閱", "追蹤", "廣告", "線上", "免費", "作者", "網站", "頁面", "閱讀", "點擊", "查看", "編輯", "回覆",
+            "設定", "帳號", "密碼", "客服", "時間", "今天", "日期", "活動", "專區", "排行", "社群", "粉絲", "官方", "介紹",
+            "提供", "工具", "製作", "產生", "產生器", "生成", "網路", "平台", "討論", "看板", "收藏", "喜歡", "按讚", "通知",
+            "目前", "可以", "如果", "因為", "所以", "但是", "這個", "那個", "什麼", "怎麼", "大家", "自己", "已經", "就是"));
+
+    /**
      * @param top        排名前面的網頁
      * @param rest       其餘（排名較後）的網頁，可為空
      * @param queryTerms 查詢本身的詞，結果中不會出現（也不會出現包含它們的詞）
@@ -91,7 +104,7 @@ public final class RelatedTermExtractor {
         for (var e : topStats.entrySet()) {
             String term = e.getKey();
             int df = e.getValue()[0];
-            if (df < minDf || overlapsQuery(term, query)) continue;
+            if (df < minDf || overlapsQuery(term, query) || CJK_STOPWORDS.contains(term)) continue;
             if (coveredDf.getOrDefault(term, 0) == df) continue;
             int restDf = restStats.containsKey(term) ? restStats.get(term)[0] : 0;
             double score = (double) df / topHosts.size() - (restHosts.isEmpty() ? 0 : (double) restDf / restHosts.size());

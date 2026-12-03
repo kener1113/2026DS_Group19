@@ -22,13 +22,13 @@
 <td th:if="${apiRanks != null}" th:with="api=${apiRanks.get(t.root.url)},before=${pickOrder.get(t.root.url)}"><span th:text="|#${api}|" title="Tavily 結果中的原始名次"></span>
 <span class="badge" th:if="${t.scored and before != null and t.rank < before}" th:text="|↑ ${before - t.rank}|"></span>
 <span class="badge muted" th:if="${t.scored and before != null and t.rank > before}" th:text="|↓ ${t.rank - before}|"></span></td>
-<td class="site-cell"><a th:href="'#site-' + ${tStat.index}" th:text="${t.host.isEmpty()} ? ${#strings.abbreviate(t.root.url, 40)} : ${t.host}"></a></td>
+<td class="site-cell"><a th:href="'#site-' + ${tStat.index}" th:text="${t.host.isEmpty()} ? ${T(tw.edu.nccu.memedetective.ranking.SiteExplorer).hostOf(t.root.url) ?: #strings.abbreviate(t.root.url, 40)} : ${t.host}"></a></td>
 <td><strong th:text="${t.scored} ? ${#numbers.formatDecimal(t.siteScore, 1, 2)} : 'Missing'"></strong></td>
 <td th:text="${t.scored} ? ${#numbers.formatDecimal(t.root.score, 1, 2)} : 'Missing'"></td>
 <td th:text="${t.scored} ? ${#numbers.formatDecimal(t.childAverage, 1, 2)} : 'Missing'"></td>
 <td th:text="|${t.okCount()} / ${t.bfsOrder.size()}|"></td></tr></tbody></table></div>
 <details class="site-tree" th:each="t : ${trees}" th:id="'site-' + ${tStat.index}" th:open="${trees.size() == 1}">
-<summary><h3 th:text="${t.host.isEmpty()} ? ${#strings.abbreviate(t.root.url, 48)} : ${t.host}"></h3><span class="hint">展開 BFS 樹與各頁計數</span></summary>
+<summary><h3 th:text="${t.host.isEmpty()} ? ${T(tw.edu.nccu.memedetective.ranking.SiteExplorer).hostOf(t.root.url) ?: #strings.abbreviate(t.root.url, 40)} : ${t.host}"></h3><span class="hint">展開 BFS 樹與各頁計數</span></summary>
 <ul class="notes"><li th:each="n : ${t.notes}" th:text="${n}"></li></ul>
 <div class="table-wrap"><table class="rank tree"><thead><tr><th>深度</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="${k.term()}"></th><th>PageScore</th></tr></thead>
 <tbody><tr th:each="p : ${t.preorder()}" th:classappend="${p.fetchStatus != null and p.fetchStatus.name() == 'OK'} ? '' : 'failed'">

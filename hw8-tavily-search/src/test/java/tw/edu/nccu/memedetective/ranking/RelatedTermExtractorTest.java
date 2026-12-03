@@ -42,6 +42,14 @@ class RelatedTermExtractorTest {
     }
 
     @Test
+    void chineseSiteUiWordsSharedByManySitesAreStopped() {
+        List<Doc> top = List.of(new Doc("a", "黑人問號 使用 搜尋 內容 標籤 迷因"), new Doc("b", "黑人問號 使用 搜尋 內容 標籤 迷因 籃球"));
+        List<String> t = terms(RelatedTermExtractor.extract(top, List.of(), List.of("黑人問號"), 10));
+        assertTrue(t.contains("迷因"), t.toString());
+        assertFalse(t.contains("使用") || t.contains("搜尋") || t.contains("內容") || t.contains("標籤"), t.toString());
+    }
+
+    @Test
     void oneSiteIsNotEnough() {
         List<Doc> top = List.of(new Doc("memes.tw", "蛤貓 素材 創作"), new Doc("memes.tw", "蛤貓 素材 創作"));
         assertTrue(RelatedTermExtractor.extract(top, List.of(), List.of("梗圖"), 5).isEmpty());
@@ -54,7 +62,6 @@ class RelatedTermExtractorTest {
         List<String> t = terms(RelatedTermExtractor.extract(top, List.of(), List.of("白貓", "梗圖"), 10));
         assertTrue(t.get(0).equals("蛤貓"), t.toString());
         assertTrue(t.contains("七彩背景"), t.toString());
-        assertTrue(t.contains("產生器"), t.toString());
         assertFalse(t.contains("圖產生器"), "查詢詞「梗圖」處要斷開：" + t);
         assertFalse(t.contains("七彩"), "被「七彩背景」涵蓋");
         assertFalse(t.stream().anyMatch(s -> s.endsWith("的") || s.startsWith("的")), t.toString());
