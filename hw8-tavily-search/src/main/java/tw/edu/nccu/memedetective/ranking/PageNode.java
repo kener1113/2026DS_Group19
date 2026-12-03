@@ -48,6 +48,14 @@ public class PageNode {
     public void addChild(PageNode child) { children.add(child); }
 
     public String getUrl() { return url; }
+    /** 只允許 http/https 網址在頁面上渲染成可點擊超連結，避免手動輸入 javascript: 等不安全協議。 */
+    public boolean hasSafeUrl() {
+        try {
+            return HtmlHandler.isHttpUrl(java.net.URI.create(url));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
     public int getInputOrder() { return inputOrder; }
     public int getDepth() { return depth; }
     public PageNode getParent() { return parent; }

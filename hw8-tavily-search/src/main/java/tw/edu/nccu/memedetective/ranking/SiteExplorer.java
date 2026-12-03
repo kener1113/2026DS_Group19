@@ -24,8 +24,13 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class SiteExplorer {
-    public record Limits(int maxDepth, int maxPages, int maxLinksPerPage) {
-        public static final Limits DEFAULT = new Limits(2, 20, 10);
+    public record Limits(int maxDepth, int maxPages, int maxLinksPerPage, long maxDurationMillis) {
+        public static final long DEFAULT_MAX_DURATION_MS = 25_000L;
+        public static final Limits DEFAULT = new Limits(2, 20, 10, DEFAULT_MAX_DURATION_MS);
+
+        public Limits(int maxDepth, int maxPages, int maxLinksPerPage) {
+            this(maxDepth, maxPages, maxLinksPerPage, DEFAULT_MAX_DURATION_MS);
+        }
     }
 
     private static final Pattern NON_HTML = Pattern.compile(
@@ -52,9 +57,18 @@ public class SiteExplorer {
         int skippedByDepth = 0;
         int skippedByPageLimit = 0;
         int skippedByLinkLimit = 0;
+        int skippedByTimeout = 0;
+        long deadlineNanos = limits.maxDurationMillis() > 0
+                ? System.nanoTime() + limits.maxDurationMillis() * 1_000_000L : Long.MAX_VALUE;
 
         while (!queue.isEmpty()) {
             PageNode node = queue.poll();
+            if (node != root && System.nanoTime() > deadlineNanos) {
+                node.applyFetch(FetchedPage.failure(node.getUrl(), FetchStatus.TIMEOUT, 0, "超過單站探索時間上限"));
+                tree.addVisited(node);
+                skippedByTimeout++;
+                continue;
+            }
             URI uri;
             try {
                 uri = URI.create(node.getUrl());
@@ -123,6 +137,7 @@ public class SiteExplorer {
         if (skippedByDepth > 0) tree.addNote("達到深度上限 " + limits.maxDepth() + "，未展開 " + skippedByDepth + " 個同站連結");
         if (skippedByLinkLimit > 0) tree.addNote("每頁最多 " + limits.maxLinksPerPage() + " 個新連結，略過 " + skippedByLinkLimit + " 個");
         if (skippedByPageLimit > 0) tree.addNote("達到每站 " + limits.maxPages() + " 頁上限，略過 " + skippedByPageLimit + " 個連結");
+        if (skippedByTimeout > 0) tree.addNote("達到單站探索時間上限（" + Math.max(1, Math.round(limits.maxDurationMillis() / 1000.0)) + " 秒），略過 " + skippedByTimeout + " 頁");
         tree.computeSiteScore(PageTree.DEFAULT_ALPHA, PageTree.DEFAULT_TOP_N);
         return tree;
     }
@@ -146,7 +161,13 @@ public class SiteExplorer {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("探索被中斷", e);
                 } catch (java.util.concurrent.ExecutionException e) {
-                    throw new IllegalStateException("探索 " + unique.get(i) + " 時發生錯誤", e.getCause());
+                    // 單一網站發生未預期錯誤時隔離處理，不影響其他網站的探索結果
+                    PageNode failedRoot = new PageNode(unique.get(i), 1, 0, null);
+                    failedRoot.applyFetch(FetchedPage.failure(unique.get(i), FetchStatus.NETWORK_ERROR, 0, "探索時發生未預期錯誤"));
+                    PageTree failedTree = new PageTree(failedRoot);
+                    failedTree.addVisited(failedRoot);
+                    failedTree.computeSiteScore(PageTree.DEFAULT_ALPHA, PageTree.DEFAULT_TOP_N);
+                    trees.add(failedTree);
                 }
             }
         } finally {

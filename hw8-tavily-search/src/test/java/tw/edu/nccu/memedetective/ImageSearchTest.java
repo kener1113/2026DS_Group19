@@ -179,6 +179,11 @@ class ImageSearchTest {
                 .andExpect(content().string(containsString("Missing（來源頁抓取失敗：網站回傳錯誤狀態碼）")))
                 .andExpect(content().string(containsString("疑似 logo")));
         MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/images").param("q", "白貓 蛤").param("lambda", "0.4").param("mu", "0.6"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("0.4×K")))
+                .andExpect(content().string(containsString("0.6×V")));
+        MockMvcBuilders.webAppContextSetup(context).build()
                 .perform(get("/images").param("q", "白貓 蛤").param("lambda", "-1"))
                 .andExpect(content().string(containsString("λ、μ 必須介於 0 到 10")));
     }

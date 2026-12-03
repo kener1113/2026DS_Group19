@@ -144,4 +144,20 @@ class HtmlHandlerTest {
         assertEquals("這張是 的說明", imgs.get(1).nearby());
         assertEquals("https://site.test/c-1x.jpg", imgs.get(2).src());
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void recentPageCacheReusesSuccessfulFetchesUntilExpired() throws Exception {
+        HttpClient c = mock(HttpClient.class);
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                .thenAnswer(inv -> response(200, "text/html", "<html><title>T</title><body>hi</body></html>".getBytes(), null));
+        long[] now = {1000L};
+        HtmlHandler h = new HtmlHandler(c, u -> true, new HtmlHandler.RecentPageCache(10, 5000L, () -> now[0]));
+        assertEquals("T", h.fetch("https://cache.test/").title());
+        assertEquals("T", h.fetch("https://cache.test/").title());
+        verify(c, org.mockito.Mockito.times(1)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+        now[0] += 6000L;
+        assertEquals("T", h.fetch("https://cache.test/").title());
+        verify(c, org.mockito.Mockito.times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
+    }
 }

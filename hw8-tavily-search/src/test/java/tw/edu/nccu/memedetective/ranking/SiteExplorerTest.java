@@ -166,4 +166,22 @@ class SiteExplorerTest {
         assertEquals(3, all.getTopChildren().size());
         assertEquals(1 + 0.5 * 2, all.getSiteScore());
     }
+
+    @Test
+    void rankSitesIsolatesUnexpectedSiteErrors() {
+        HtmlHandler flaky = new HtmlHandler() {
+            @Override public String fetchRobotsTxt(URI siteRoot) { return null; }
+            @Override public FetchedPage fetch(String url) {
+                if (url.contains("boom.test")) throw new RuntimeException("unexpected");
+                return new FetchedPage(url, url, FetchStatus.OK, 200, "OK", "cat meme", "", List.of());
+            }
+        };
+        List<PageTree> trees = new SiteExplorer(flaky).rankSites(
+                List.of("https://boom.test/", "https://ok.test/"), KS, SiteExplorer.Limits.DEFAULT);
+        assertEquals(2, trees.size());
+        assertEquals("ok.test", trees.get(0).getHost());
+        assertEquals(1, trees.get(0).getRank());
+        assertFalse(trees.get(1).hasSiteScore());
+        assertEquals(FetchStatus.NETWORK_ERROR, trees.get(1).getRoot().getFetchStatus());
+    }
 }

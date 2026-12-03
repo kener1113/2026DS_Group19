@@ -6,7 +6,7 @@
 <section><p class="eyebrow">PAGENODE · PAGETREE · BFS</p><h1>從一頁出發，<span>逐層探索。</span></h1>
 <p class="intro" th:text="|SiteScore = RootScore + ${alpha} × 平均(Top-${topN} 相關子頁 PageScore)。同 host、深度 ≤ ${limits.maxDepth()}、每站 ≤ ${limits.maxPages()} 頁、每頁 ≤ ${limits.maxLinksPerPage()} 個新連結，並遵守 robots.txt。|"></p>
 <p class="hint">樹是 BFS「第一次發現」的關係，不是網站完整結構；有限深度的探索不代表涵蓋整個網站。</p>
-<form action="/sites" method="get" class="rank-form">
+<form action="/sites" method="get" id="site-form" class="rank-form">
 <label>搜尋（Stage 3：取搜尋引擎前 5 個不同網站重新排名）<input name="q" th:value="${q}" placeholder="this is fine meme"></label>
 <label>或手動輸入網站起始網址（每行一個，最多 5 個；有填就不搜尋）<textarea name="urls" rows="4" th:text="${q.isEmpty()} ? ${urls} : ''" placeholder="https://imgflip.com/memetemplate/This-Is-Fine"></textarea></label>
 <label>關鍵字:權重（空白時用搜尋詞，各權重 1）<input name="keywords" th:value="${keywords}" placeholder="dog:2, fire:2, meme:1"></label>
@@ -33,7 +33,7 @@
 <div class="table-wrap"><table class="rank tree"><thead><tr><th>深度</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="${k.term()}"></th><th>PageScore</th></tr></thead>
 <tbody><tr th:each="p : ${t.preorder()}" th:classappend="${p.fetchStatus != null and p.fetchStatus.name() == 'OK'} ? '' : 'failed'">
 <td th:text="${p.depth}"></td>
-<td th:style="'padding-left:' + (8 + ${p.depth} * 22) + 'px'"><span th:if="${p.depth > 0}">└ </span><a th:href="${p.url}" th:text="${p.title != null and !p.title.isEmpty()} ? ${p.title} : ${p.url}" target="_blank" rel="noopener noreferrer"></a><span class="badge" th:if="${t.isTopChild(p)}" th:text="|★ Top-${topN}|"></span><span class="badge muted" th:if="${p.depth > 0 and p.fetchStatus != null and p.fetchStatus.name() == 'OK' and p.score > 0 and !t.isRelatedChild(p)}">只命中全站共通字，不列入 Top-N</span><div class="url" th:text="${p.url}"></div>
+<td th:style="'padding-left:' + (8 + ${p.depth} * 22) + 'px'"><span th:if="${p.depth > 0}">└ </span><a th:if="${p.hasSafeUrl()}" th:href="${p.url}" th:text="${p.title != null and !p.title.isEmpty()} ? ${p.title} : ${p.url}" target="_blank" rel="noopener noreferrer"></a><span th:unless="${p.hasSafeUrl()}" th:text="${p.url}"></span><span class="badge" th:if="${t.isTopChild(p)}" th:text="|★ Top-${topN}|"></span><span class="badge muted" th:if="${p.depth > 0 and p.fetchStatus != null and p.fetchStatus.name() == 'OK' and p.score > 0 and !t.isRelatedChild(p)}">只命中全站共通字，不列入 Top-N</span><div class="url" th:text="${p.url}"></div>
 <div class="status" th:if="${p.fetchStatus != null and p.fetchStatus.name() != 'OK'}" th:text="|${p.fetchStatus.label()}${p.message.isEmpty() ? '' : '（' + p.message + '）'}|"></div></td>
 <td th:each="m : ${p.matches}" th:text="${m.count()}"></td>
 <td th:if="${p.matches.isEmpty()}" th:each="k : ${parsedKeywords}">—</td>
@@ -52,4 +52,4 @@
 </section>
 
 </main><footer><span>MemeDetective / Site Ranking</span><span><a href="/pages">Page Ranking</a> · <a href="/images">Image Search</a> · <a href="/">搜尋</a></span></footer>
-<script>document.querySelectorAll('a[href^="#site-"]').forEach(a=>a.addEventListener('click',()=>{const d=document.querySelector(a.getAttribute('href'));if(d)d.open=true;}));</script></body></html>
+<script>document.querySelectorAll('a[href^="#site-"]').forEach(a=>a.addEventListener('click',()=>{const d=document.querySelector(a.getAttribute('href'));if(d)d.open=true;}));const sf=document.getElementById('site-form');if(sf){sf.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='BFS 探索中…';});window.addEventListener('pageshow',()=>{const b=sf.querySelector('button');b.disabled=false;b.textContent='BFS 探索並排名 ↗';});}</script></body></html>

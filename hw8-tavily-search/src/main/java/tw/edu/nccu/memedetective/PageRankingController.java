@@ -55,11 +55,13 @@ public class PageRankingController {
                     model.addAttribute("error", "Tavily 沒有回傳任何網址，無法排名。");
                     return "pages";
                 }
-                model.addAttribute("urls", String.join("\n", urlList));
             }
             List<PageNode> ranked = engine.rankPages(urlList, parsed);
-            model.addAttribute("keywords", parsed.stream()
-                    .map(k -> k.term() + ":" + formatWeight(k.weight())).collect(Collectors.joining(", ")));
+            // 僅在使用者手動填寫 keywords 時回填正規化結果；留空自動拆詞時保持空白，避免下次改搜新 q 時沿用舊關鍵字
+            if (!keywords.isBlank()) {
+                model.addAttribute("keywords", parsed.stream()
+                        .map(k -> k.term() + ":" + formatWeight(k.weight())).collect(Collectors.joining(", ")));
+            }
             model.addAttribute("parsedKeywords", parsed);
             model.addAttribute("pages", ranked);
             model.addAttribute("source", source);

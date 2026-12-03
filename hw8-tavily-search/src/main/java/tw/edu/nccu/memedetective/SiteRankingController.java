@@ -97,7 +97,6 @@ public class SiteRankingController {
                 for (int i = 0; i < list.size(); i++) order.put(list.get(i), i + 1);
                 model.addAttribute("pickOrder", order);
                 model.addAttribute("source", "Tavily 搜尋「" + query + "」的前 " + list.size() + " 個不同網站");
-                model.addAttribute("urls", String.join("\n", list));
             }
             List<PageTree> trees;
             if (!slots.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
@@ -109,8 +108,11 @@ public class SiteRankingController {
             } finally {
                 slots.release();
             }
-            model.addAttribute("keywords", parsed.stream()
-                    .map(k -> k.term() + ":" + PageRankingController.formatWeight(k.weight())).collect(Collectors.joining(", ")));
+            // 僅在使用者手動填寫 keywords 時回填正規化結果；留空自動拆詞時保持空白，避免下次改搜新 q 時沿用舊關鍵字
+            if (!keywords.isBlank()) {
+                model.addAttribute("keywords", parsed.stream()
+                        .map(k -> k.term() + ":" + PageRankingController.formatWeight(k.weight())).collect(Collectors.joining(", ")));
+            }
             model.addAttribute("parsedKeywords", parsed);
             model.addAttribute("trees", trees);
             RelatedTerms.fromSites(model, query, parsed, trees);

@@ -77,22 +77,34 @@ public final class RobotsRules {
     static boolean matches(String pattern, String path) {
         boolean anchored = pattern.endsWith("$");
         String p = anchored ? pattern.substring(0, pattern.length() - 1) : pattern;
-        return match(p, 0, path, 0, anchored);
+        return match(p, path, anchored);
     }
 
-    private static boolean match(String p, int pi, String s, int si, boolean anchored) {
-        while (pi < p.length()) {
-            char c = p.charAt(pi);
-            if (c == '*') {
-                for (int k = si; k <= s.length(); k++) {
-                    if (match(p, pi + 1, s, k, anchored)) return true;
+    /** 迭代雙指標萬用字元比對（O(|p|·|s|)），避免多個 * 時遞迴回溯造成指數時間。 */
+    private static boolean match(String p, String s, boolean anchored) {
+        int pi = 0, si = 0, starPi = -1, starSi = 0;
+        while (true) {
+            if (pi == p.length()) {
+                if (!anchored || si == s.length()) return true;
+                if (starPi != -1 && starSi < s.length()) {
+                    pi = starPi + 1;
+                    si = ++starSi;
+                    continue;
                 }
                 return false;
             }
-            if (si >= s.length() || s.charAt(si) != c) return false;
-            pi++;
-            si++;
+            if (p.charAt(pi) == '*') {
+                starPi = pi++;
+                starSi = si;
+            } else if (si < s.length() && p.charAt(pi) == s.charAt(si)) {
+                pi++;
+                si++;
+            } else if (starPi != -1 && starSi < s.length()) {
+                pi = starPi + 1;
+                si = ++starSi;
+            } else {
+                return false;
+            }
         }
-        return !anchored || si == s.length();
     }
 }

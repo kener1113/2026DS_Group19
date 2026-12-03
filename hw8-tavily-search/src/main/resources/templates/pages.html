@@ -7,7 +7,7 @@
 <p class="intro">PageScore(p) = Σ count(k,p) × weight(k)。抓取失敗的網頁會保留原因，不給分、不排名。<br>只填「搜尋詞」時，會先用 Tavily 取得真實網址，再用 Java 重新排序。</p>
 <form action="/pages" method="get" id="rank-form" class="rank-form">
 <label>搜尋詞（用 Tavily 取得網址，可留空）<input name="q" th:value="${q}" maxlength="300" placeholder="例如：this is fine meme"></label>
-<label>網址（每行一個，最多 10 個；有填就不呼叫 Tavily）<textarea name="urls" rows="4" th:text="${urls}" placeholder="https://knowyourmeme.com/memes/this-is-fine"></textarea></label>
+<label>網址（每行一個，最多 10 個；有填就不呼叫 Tavily）<textarea name="urls" rows="4" th:text="${q.isEmpty()} ? ${urls} : ''" placeholder="https://knowyourmeme.com/memes/this-is-fine"></textarea></label>
 <label>關鍵字:權重（逗號分隔，未寫權重為 1；留空則用搜尋詞拆字）<input name="keywords" th:value="${keywords}" placeholder="dog:2, fire:2, meme:1"></label>
 <button type="submit">抓取並排名 ↗</button></form></section>
 <section class="notice" th:if="${error != null}" role="alert"><h2>無法排名</h2><p th:text="${error}"></p></section>
@@ -18,7 +18,7 @@
 <thead><tr><th>Rank</th><th>原始順位</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="|${k.term()} ×${k.weight()}|"></th><th>PageScore</th></tr></thead>
 <tbody><tr th:each="p : ${pages}" th:classappend="${p.ranked} ? '' : 'failed'">
 <td th:text="${p.ranked} ? ${p.rank} : '—'"></td><td th:text="${p.inputOrder}"></td>
-<td><a th:href="${p.url}" th:text="${p.title != null and !p.title.isEmpty()} ? ${p.title} : ${p.url}" target="_blank" rel="noopener noreferrer"></a><div class="url" th:text="${p.url}"></div>
+<td><a th:if="${p.hasSafeUrl()}" th:href="${p.url}" th:text="${p.title != null and !p.title.isEmpty()} ? ${p.title} : ${p.url}" target="_blank" rel="noopener noreferrer"></a><span th:unless="${p.hasSafeUrl()}" th:text="${p.url}"></span><div class="url" th:text="${p.url}"></div>
 <div class="status" th:unless="${p.ranked}" th:text="|抓取失敗：${p.fetchStatus.label()}${p.message.isEmpty() ? '' : '（' + p.message + '）'}|"></div></td>
 <td th:each="m : ${p.matches}" th:text="|${m.count()} → ${m.contribution()}|"></td>
 <td th:unless="${p.ranked}" th:each="k : ${parsedKeywords}">Missing</td>
@@ -37,4 +37,5 @@
 <a class="button ghost" th:href="@{/images(q=${expandedQuery})}">用這組詞搜圖片 ↗</a></p>
 </section>
 
-</main><footer><span>MemeDetective / Page Ranking</span><span><a href="/sites">Site Ranking</a> · <a href="/">← 回到搜尋</a></span></footer></body></html>
+</main><footer><span>MemeDetective / Page Ranking</span><span><a href="/sites">Site Ranking</a> · <a href="/">← 回到搜尋</a></span></footer>
+<script>const f=document.getElementById('rank-form');if(f){f.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='抓取排名中…';});window.addEventListener('pageshow',()=>{const b=f.querySelector('button');b.disabled=false;b.textContent='抓取並排名 ↗';});}</script></body></html>

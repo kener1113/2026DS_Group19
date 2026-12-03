@@ -90,4 +90,21 @@ class SiteRankingPageTest {
         org.junit.jupiter.api.Assertions.assertEquals(3, p.apiRanks().get("https://h2.test/p"));
         org.junit.jupiter.api.Assertions.assertEquals(3, p.skipped().size());
     }
+
+    @Test
+    void unsafeManualUrlIsNotRenderedAsLinkAndQueryModeKeepsKeywordsBlank() throws Exception {
+        when(html.fetch("javascript:alert(1)")).thenReturn(FetchedPage.failure("javascript:alert(1)", FetchStatus.INVALID_URL, 0, "只接受 http/https 網址"));
+        String manual = MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/sites").param("urls", "javascript:alert(1)").param("keywords", "cat"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertFalse(manual.contains("href=\"javascript:alert(1)\""));
+
+        when(search.search("doge meme")).thenReturn(List.of(new TavilySearchService.Result("Doge", "https://d.test/", "")));
+        when(html.fetchRobotsTxt(any(URI.class))).thenReturn("");
+        when(html.fetch("https://d.test/")).thenReturn(new FetchedPage("https://d.test/", "https://d.test/", FetchStatus.OK, 200, "Doge", "doge meme", "", List.of()));
+        String qMode = MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/sites").param("q", "doge meme"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertFalse(qMode.contains("value=\"doge:1"), "自動拆詞不應回填 keywords 欄");
+    }
 }

@@ -39,30 +39,83 @@ public class HtmlHandler {
 
     private final HttpClient client;
     private final Predicate<URI> hostAllowed;
+    private final RecentPageCache recentCache;
 
     public HtmlHandler() {
         this(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NEVER)
-                .build(), HtmlHandler::isPublicHost);
+                .build(), HtmlHandler::isPublicHost, new RecentPageCache(100, 5 * 60 * 1000L, System::currentTimeMillis));
     }
 
     HtmlHandler(HttpClient client, Predicate<URI> hostAllowed) {
-        this.client = client;
-        this.hostAllowed = hostAllowed;
+        this(client, hostAllowed, null);
     }
 
-    private final ThreadLocal<String> lastHtml = new ThreadLocal<>();
+    HtmlHandler(HttpClient client, Predicate<URI> hostAllowed, RecentPageCache recentCache) {
+        this.client = client;
+        this.hostAllowed = hostAllowed;
+        this.recentCache = recentCache;
+    }
 
-    /** 抓取並同時回傳原始 HTML（評估實驗存檔用）；失敗時 html 為 null。 */
+    /** 抓取並同時回傳原始 HTML（評估實驗存檔與 Demo 錄製共用）；失敗時 html 為 null。 */
     public record PageWithHtml(FetchedPage page, String html) {}
 
+    /** 最近抓取成功網頁的短期 LRU 快取（預設 100 頁、5 分鐘），調整 λ/μ 重排時不必重抓所有來源頁。 */
+    static final class RecentPageCache {
+        private record Cached(PageWithHtml value, long at) {}
+        private final int max;
+        private final long ttlMillis;
+        private final java.util.function.LongSupplier clock;
+        private final java.util.LinkedHashMap<String, Cached> map = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Cached> e) { return size() > max; }
+        };
+
+        RecentPageCache(int max, long ttlMillis, java.util.function.LongSupplier clock) {
+            this.max = max;
+            this.ttlMillis = ttlMillis;
+            this.clock = clock;
+        }
+
+        synchronized PageWithHtml get(String key) {
+            Cached e = map.get(key);
+            if (e == null) return null;
+            if (clock.getAsLong() - e.at() > ttlMillis) { map.remove(key); return null; }
+            return e.value();
+        }
+
+        synchronized void put(String key, PageWithHtml value) { map.put(key, new Cached(value, clock.getAsLong())); }
+    }
+
     public PageWithHtml fetchWithHtml(String url) {
-        lastHtml.remove();
-        FetchedPage page = fetch(url);
-        String html = page.ok() ? lastHtml.get() : null;
-        lastHtml.remove();
-        return new PageWithHtml(page, html);
+        if (demo.replay()) {
+            var cached = demo.get("page", url);
+            if (cached.isEmpty()) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "Demo 重播模式：沒有這個網頁的存檔"), null);
+            var n = mapper.readTree(cached.get());
+            FetchStatus status = FetchStatus.valueOf(n.path("status").asText());
+            if (status == FetchStatus.OK) {
+                String html = n.path("html").asText();
+                return new PageWithHtml(fromHtml(url, n.path("finalUrl").asText(url), n.path("httpStatus").asInt(200), html), html);
+            }
+            return new PageWithHtml(FetchedPage.failure(url, status, n.path("httpStatus").asInt(0), n.path("message").asText("")), null);
+        }
+        if (recentCache != null && !demo.record()) {
+            PageWithHtml hit = recentCache.get(url);
+            if (hit != null) return hit;
+        }
+        PageWithHtml result = fetchLive(url);
+        if (recentCache != null && result.page().ok()) recentCache.put(url, result);
+        if (demo.record()) {
+            FetchedPage page = result.page();
+            var n = mapper.createObjectNode();
+            n.put("status", page.status().name());
+            n.put("httpStatus", page.httpStatus());
+            n.put("finalUrl", page.finalUrl());
+            n.put("message", page.message());
+            if (page.ok() && result.html() != null) n.put("html", result.html());
+            demo.put("page", url, n.toString());
+        }
+        return result;
     }
 
     /** 由已取得的 HTML 建立抓取結果（即時抓取與存檔重播共用）。 */
@@ -81,41 +134,19 @@ public class HtmlHandler {
 
     /** 抓取網頁；Demo 存檔模式下改為錄製或重播（見 {@link tw.edu.nccu.memedetective.DemoCache}）。 */
     public FetchedPage fetch(String url) {
-        if (demo.replay()) {
-            var cached = demo.get("page", url);
-            if (cached.isEmpty()) return FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "Demo 重播模式：沒有這個網頁的存檔");
-            var n = mapper.readTree(cached.get());
-            FetchStatus status = FetchStatus.valueOf(n.path("status").asText());
-            if (status == FetchStatus.OK) {
-                String html = n.path("html").asText();
-                lastHtml.set(html);
-                return fromHtml(url, n.path("finalUrl").asText(url), n.path("httpStatus").asInt(200), html);
-            }
-            return FetchedPage.failure(url, status, n.path("httpStatus").asInt(0), n.path("message").asText(""));
-        }
-        FetchedPage page = fetchLive(url);
-        if (demo.record()) {
-            var n = mapper.createObjectNode();
-            n.put("status", page.status().name());
-            n.put("httpStatus", page.httpStatus());
-            n.put("finalUrl", page.finalUrl());
-            n.put("message", page.message());
-            if (page.ok() && lastHtml.get() != null) n.put("html", lastHtml.get());
-            demo.put("page", url, n.toString());
-        }
-        return page;
+        return fetchWithHtml(url).page();
     }
 
-    private FetchedPage fetchLive(String url) {
+    private PageWithHtml fetchLive(String url) {
         URI uri;
         try {
             uri = URI.create(url.strip());
         } catch (IllegalArgumentException e) {
-            return FetchedPage.failure(url, FetchStatus.INVALID_URL, 0, "無法解析網址");
+            return new PageWithHtml(FetchedPage.failure(url, FetchStatus.INVALID_URL, 0, "無法解析網址"), null);
         }
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            if (!isHttpUrl(uri)) return FetchedPage.failure(url, FetchStatus.INVALID_URL, 0, "只接受 http/https 網址");
-            if (!hostAllowed.test(uri)) return FetchedPage.failure(url, FetchStatus.BLOCKED_HOST, 0, "主機為本機或內網位址");
+            if (!isHttpUrl(uri)) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.INVALID_URL, 0, "只接受 http/https 網址"), null);
+            if (!hostAllowed.test(uri)) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.BLOCKED_HOST, 0, "主機為本機或內網位址"), null);
             HttpResponse<InputStream> response;
             try {
                 HttpRequest request = HttpRequest.newBuilder(uri)
@@ -125,46 +156,45 @@ public class HtmlHandler {
                         .GET().build();
                 response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
             } catch (HttpTimeoutException e) {
-                return FetchedPage.failure(url, FetchStatus.TIMEOUT, 0, "連線逾時");
+                return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TIMEOUT, 0, "連線逾時"), null);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "抓取被中斷");
+                return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "抓取被中斷"), null);
             } catch (IOException | IllegalArgumentException e) {
-                return FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, e.getClass().getSimpleName());
+                return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, e.getClass().getSimpleName()), null);
             }
             int status = response.statusCode();
             if (status >= 300 && status < 400) {
                 closeQuietly(response.body());
                 String location = response.headers().firstValue("Location").orElse(null);
-                if (location == null) return FetchedPage.failure(url, FetchStatus.HTTP_ERROR, status, "重新導向缺少 Location");
+                if (location == null) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.HTTP_ERROR, status, "重新導向缺少 Location"), null);
                 try {
                     uri = uri.resolve(location);
                 } catch (IllegalArgumentException e) {
-                    return FetchedPage.failure(url, FetchStatus.INVALID_URL, status, "重新導向網址不合法");
+                    return new PageWithHtml(FetchedPage.failure(url, FetchStatus.INVALID_URL, status, "重新導向網址不合法"), null);
                 }
                 continue;
             }
             if (status != 200) {
                 closeQuietly(response.body());
-                return FetchedPage.failure(url, FetchStatus.HTTP_ERROR, status, "HTTP " + status);
+                return new PageWithHtml(FetchedPage.failure(url, FetchStatus.HTTP_ERROR, status, "HTTP " + status), null);
             }
             String contentType = response.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT);
             if (!contentType.isEmpty() && !contentType.contains("html")) {
                 closeQuietly(response.body());
-                return FetchedPage.failure(url, FetchStatus.NOT_HTML, status, contentType);
+                return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NOT_HTML, status, contentType), null);
             }
             byte[] bytes;
             try (InputStream in = response.body()) {
                 bytes = readLimited(in);
             } catch (IOException e) {
-                return FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, status, "讀取內容失敗");
+                return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, status, "讀取內容失敗"), null);
             }
-            if (bytes == null) return FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB");
+            if (bytes == null) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB"), null);
             String html = new String(bytes, charsetOf(contentType));
-            lastHtml.set(html);
-            return fromHtml(url, uri.toString(), status, html);
+            return new PageWithHtml(fromHtml(url, uri.toString(), status, html), html);
         }
-        return FetchedPage.failure(url, FetchStatus.TOO_MANY_REDIRECTS, 0, "超過 " + MAX_REDIRECTS + " 次重新導向");
+        return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TOO_MANY_REDIRECTS, 0, "超過 " + MAX_REDIRECTS + " 次重新導向"), null);
     }
 
     /** 取出每個 img 的文字證據；同一張圖出現多次時保留第一次。 */

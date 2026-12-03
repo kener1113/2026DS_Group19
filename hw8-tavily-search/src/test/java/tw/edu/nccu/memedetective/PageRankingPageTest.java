@@ -100,4 +100,19 @@ class PageRankingPageTest {
         mvc().perform(get("/pages").param("urls", "https://a.test/").param("keywords", "cat:abc"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("無法讀取權重")));
     }
+
+    @Test
+    void unsafeManualUrlIsNotRenderedAsLinkAndQueryModeKeepsFormClean() throws Exception {
+        when(html.fetch("javascript:alert(1)")).thenReturn(FetchedPage.failure("javascript:alert(1)", FetchStatus.INVALID_URL, 0, "只接受 http/https 網址"));
+        mvc().perform(get("/pages").param("urls", "javascript:alert(1)").param("keywords", "cat"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("href=\"javascript:alert(1)\""))));
+
+        when(search.search("doge meme")).thenReturn(List.of(new TavilySearchService.Result("Doge", "https://d.test/", "s")));
+        when(html.fetch("https://d.test/")).thenReturn(new FetchedPage("https://d.test/", "https://d.test/", FetchStatus.OK, 200, "Doge", "doge meme", ""));
+        String body = mvc().perform(get("/pages").param("q", "doge meme"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertFalse(body.contains("value=\"doge:1"), "自動拆詞不應回填 keywords 欄");
+        org.junit.jupiter.api.Assertions.assertTrue(body.contains("></textarea>"), "q 模式不應把抓到的網址塞進 urls 框");
+    }
 }

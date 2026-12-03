@@ -50,4 +50,11 @@ class RobotsRulesTest {
         assertTrue(allows(RobotsRules.parse(null), "/anything"));
         assertTrue(allows(RobotsRules.parse("User-agent: *\nDisallow:\n"), "/anything"));
     }
+
+    @Test
+    void manyWildcardsDoNotBacktrackExponentially() {
+        RobotsRules r = RobotsRules.parse("User-agent: *\nDisallow: /*a*a*a*a*a*a*a*a*a*a*b$\n");
+        assertTrue(allows(r, "/" + "a".repeat(60) + "c"));
+        assertFalse(allows(r, "/" + "a".repeat(60) + "b"));
+    }
 }
