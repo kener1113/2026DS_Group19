@@ -14,5 +14,7 @@ class QueryTextTest {
         assertEquals("a b", QueryText.clean("a\u0000b"));
         assertEquals("👨‍👩‍👧", QueryText.clean(" 👨‍👩‍👧 "));   // emoji 內的 ZWJ 保留
         assertEquals("猫 ミーム", QueryText.clean("猫 ミーム\n"));
+        assertEquals("Doge", QueryText.clean("Ｄｏｇｅ"));
+        assertEquals(java.util.List.of("梗".repeat(30)), PageRankingController.keywordsFromQuery("梗".repeat(300)));
     }
 }

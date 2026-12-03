@@ -12,6 +12,7 @@
 <button type="submit">抓取並排名 ↗</button></form></section>
 <section class="notice" th:if="${error != null}" role="alert"><h2>無法排名</h2><p th:text="${error}"></p></section>
 <section class="results" th:if="${pages != null}">
+<div class="notice" th:if="${allZero}"><p>抓到的網頁都沒有出現這些關鍵字（分數全為 0）。搜尋引擎總會回傳「差不多」的網頁，這代表可能沒有真正相關的結果，請換個關鍵字。</p></div>
 <div class="result-head"><h2>Page Ranking 結果</h2><span th:text="|${source} · 成功 ${okCount}/${pages.size()} 頁|"></span></div>
 <div class="table-wrap"><table class="rank">
 <thead><tr><th>Rank</th><th>原始順位</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="|${k.term()} ×${k.weight()}|"></th><th>PageScore</th></tr></thead>

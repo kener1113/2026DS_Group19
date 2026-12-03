@@ -25,7 +25,7 @@ import tw.edu.nccu.memedetective.ranking.SiteExplorer;
 @Controller
 public class SiteRankingController {
     public static final int MAX_SITES = 5;
-    /** 網站排名最耗資源（每次最多抓 5 × 20 頁），同時最多跑 2 個，其餘等 20 秒仍排不到就請使用者稍後再試。 */
+    /** 網站排名最耗資源（每次最多抓 5 × 20 頁），同時最多跑 2 個，其餘等 5 秒仍排不到就請使用者稍後再試。 */
     static final int MAX_CONCURRENT = 2;
     private final java.util.concurrent.Semaphore slots = new java.util.concurrent.Semaphore(MAX_CONCURRENT, true);
     private final SiteExplorer explorer;
@@ -100,7 +100,7 @@ public class SiteRankingController {
                 model.addAttribute("urls", String.join("\n", list));
             }
             List<PageTree> trees;
-            if (!slots.tryAcquire(20, java.util.concurrent.TimeUnit.SECONDS)) {
+            if (!slots.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
                 model.addAttribute("error", "目前有其他人正在跑網站排名，系統忙碌中，請稍後再試。");
                 return "sites";
             }
