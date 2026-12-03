@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · 發生問題</title><link rel="stylesheet" href="/style.css"></head>
+<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">NCCU DS · GROUP 19</span></header>
+<div th:replace="~{fragments :: modes('none', '')}"></div>
+<main><section class="notice" role="alert"><h2 th:text="${status != null and status == 404} ? '找不到這個頁面' : '暫時無法處理'">暫時無法處理</h2>
+<p th:text="${friendlyMessage != null} ? ${friendlyMessage} : (${status != null and status == 404} ? '網址可能打錯了，請從上方選單回到功能頁。' : '系統暫時無法處理這個請求，請換個關鍵字或稍後再試。')"></p>
+<p><a class="rank-link" href="/">← 回到搜尋</a></p></section></main>
+<footer><span>MemeDetective</span><span>NCCU DS · Group 19</span></footer></body></html>

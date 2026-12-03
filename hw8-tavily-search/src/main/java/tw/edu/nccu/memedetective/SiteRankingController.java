@@ -1,7 +1,12 @@
 package tw.edu.nccu.memedetective;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -12,35 +17,108 @@ import tw.edu.nccu.memedetective.ranking.KeywordParser;
 import tw.edu.nccu.memedetective.ranking.PageTree;
 import tw.edu.nccu.memedetective.ranking.SiteExplorer;
 
-/** Stage 2 頁面：輸入網站起始網址與關鍵字，BFS 探索子網頁並依 SiteScore 排名。 */
+/**
+ * Stage 2：輸入網站起始網址與關鍵字，BFS 探索子網頁並依 SiteScore 排名。
+ * Stage 3：只輸入查詢時，取搜尋引擎（Tavily）結果的前 5 個不同網站，用同一套 SiteScore 重新排名，
+ * 並列出搜尋引擎原本的名次以便比較。
+ */
 @Controller
 public class SiteRankingController {
+    public static final int MAX_SITES = 5;
+    /** 網站排名最耗資源（每次最多抓 5 × 20 頁），同時最多跑 2 個，其餘等 5 秒仍排不到就請使用者稍後再試。 */
+    static final int MAX_CONCURRENT = 2;
+    private final java.util.concurrent.Semaphore slots = new java.util.concurrent.Semaphore(MAX_CONCURRENT, true);
     private final SiteExplorer explorer;
+    private final TavilySearchService search;
 
-    public SiteRankingController(SiteExplorer explorer) {
+    public SiteRankingController(SiteExplorer explorer, TavilySearchService search) {
         this.explorer = explorer;
+        this.search = search;
+    }
+
+    /** 從搜尋結果挑出前 n 個不同 host 的網址；同一個 host 只留名次最前的那一筆。 */
+    record Pick(List<String> urls, Map<String, Integer> apiRanks, List<String> skipped) {}
+
+    static Pick pickSites(List<TavilySearchService.Result> results, int n) {
+        List<String> urls = new ArrayList<>();
+        Map<String, Integer> ranks = new HashMap<>();
+        List<String> skipped = new ArrayList<>();
+        Set<String> hosts = new HashSet<>();
+        int rank = 0;
+        for (TavilySearchService.Result r : results) {
+            rank++;
+            String host = SiteExplorer.hostOf(r.url());
+            if (host == null) continue;
+            if (!hosts.add(host)) {
+                skipped.add("#" + rank + " " + host + "（同網站已列入）");
+                continue;
+            }
+            if (urls.size() >= n) {
+                skipped.add("#" + rank + " " + host + "（超過 " + n + " 個網站上限）");
+                continue;
+            }
+            urls.add(r.url().strip());
+            ranks.put(r.url().strip(), rank);
+        }
+        return new Pick(urls, ranks, skipped);
     }
 
     @GetMapping("/sites")
-    public String sites(@RequestParam(defaultValue = "") String urls,
+    public String sites(@RequestParam(defaultValue = "") String q,
+                        @RequestParam(defaultValue = "") String urls,
                         @RequestParam(defaultValue = "") String keywords,
                         Model model) {
+        String query = QueryText.clean(q);
+        model.addAttribute("q", query);
         model.addAttribute("urls", urls);
         model.addAttribute("keywords", keywords);
         model.addAttribute("limits", SiteExplorer.Limits.DEFAULT);
         model.addAttribute("alpha", PageTree.DEFAULT_ALPHA);
         model.addAttribute("topN", PageTree.DEFAULT_TOP_N);
-        if (urls.isBlank()) return "sites";
+        if (urls.isBlank() && query.isEmpty()) return "sites";
         try {
-            List<Keyword> parsed = KeywordParser.parse(keywords);
-            List<String> list = Arrays.stream(urls.split("\\s+")).filter(s -> !s.isBlank()).toList();
-            List<PageTree> trees = explorer.rankSites(list, parsed, SiteExplorer.Limits.DEFAULT);
+            String keywordInput = keywords.isBlank() ? String.join(",", PageRankingController.keywordsFromQuery(query)) : keywords;
+            List<Keyword> parsed = KeywordParser.parse(keywordInput);
+            List<String> list;
+            if (!urls.isBlank()) {
+                list = Arrays.stream(urls.split("\\s+")).filter(s -> !s.isBlank()).toList();
+                model.addAttribute("source", "手動輸入網址");
+            } else {
+                if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
+                Pick pick = pickSites(search.search(query), MAX_SITES);
+                if (pick.urls().isEmpty()) {
+                    model.addAttribute("error", "搜尋引擎沒有回傳可探索的網址。");
+                    return "sites";
+                }
+                list = pick.urls();
+                model.addAttribute("apiRanks", pick.apiRanks());
+                model.addAttribute("skipped", pick.skipped());
+                Map<String, Integer> order = new HashMap<>();
+                for (int i = 0; i < list.size(); i++) order.put(list.get(i), i + 1);
+                model.addAttribute("pickOrder", order);
+                model.addAttribute("source", "Tavily 搜尋「" + query + "」的前 " + list.size() + " 個不同網站");
+                model.addAttribute("urls", String.join("\n", list));
+            }
+            List<PageTree> trees;
+            if (!slots.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                model.addAttribute("error", "目前有其他人正在跑網站排名，系統忙碌中，請稍後再試。");
+                return "sites";
+            }
+            try {
+                trees = explorer.rankSites(list, parsed, SiteExplorer.Limits.DEFAULT);
+            } finally {
+                slots.release();
+            }
             model.addAttribute("keywords", parsed.stream()
                     .map(k -> k.term() + ":" + PageRankingController.formatWeight(k.weight())).collect(Collectors.joining(", ")));
             model.addAttribute("parsedKeywords", parsed);
             model.addAttribute("trees", trees);
-        } catch (IllegalArgumentException e) {
+            RelatedTerms.fromSites(model, query, parsed, trees);
+        } catch (IllegalArgumentException | TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            model.addAttribute("error", "請求被中斷，請重試。");
         }
         return "sites";
     }

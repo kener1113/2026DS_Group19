@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · Page Ranking</title><link rel="stylesheet" href="/style.css"></head>
 <body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">STAGE 0 · 1 · 3 — PAGE RANKING</span></header>
+<div th:replace="~{fragments :: modes('pages', ${q})}"></div>
 <main>
 <section><p class="eyebrow">KEYWORD COUNTING · PAGE RANKING</p><h1>真實網頁，<span>實際計數。</span></h1>
 <p class="intro">PageScore(p) = Σ count(k,p) × weight(k)。抓取失敗的網頁會保留原因，不給分、不排名。<br>只填「搜尋詞」時，會先用 Tavily 取得真實網址，再用 Java 重新排序。</p>
@@ -11,6 +12,7 @@
 <button type="submit">抓取並排名 ↗</button></form></section>
 <section class="notice" th:if="${error != null}" role="alert"><h2>無法排名</h2><p th:text="${error}"></p></section>
 <section class="results" th:if="${pages != null}">
+<div class="notice" th:if="${allZero}"><p>抓到的網頁都沒有出現這些關鍵字（分數全為 0）。搜尋引擎總會回傳「差不多」的網頁，這代表可能沒有真正相關的結果，請換個關鍵字。</p></div>
 <div class="result-head"><h2>Page Ranking 結果</h2><span th:text="|${source} · 成功 ${okCount}/${pages.size()} 頁|"></span></div>
 <div class="table-wrap"><table class="rank">
 <thead><tr><th>Rank</th><th>原始順位</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="|${k.term()} ×${k.weight()}|"></th><th>PageScore</th></tr></thead>
@@ -23,4 +25,16 @@
 <td th:text="${p.ranked} ? ${#numbers.formatDecimal(p.score, 1, 2)} : 'Missing'"></td></tr></tbody></table></div>
 <p class="hint">每格為「count → count×weight」。英文關鍵字比對完整字詞（cat 不會算到 cats、category）；中文使用不重疊子字串計數。</p>
 </section>
+<section class="related" th:if="${related != null}">
+<div class="result-head"><h2>Stage 4 · 相關關鍵字</h2><span th:text="${relatedFrom}"></span></div>
+<p class="hint">在前段多個網站都出現、在其餘網站較少出現的詞（分數 = 前段網站出現比例 − 其餘網站出現比例；只在一個網站出現的選單文字不算）。點一下用「原查詢＋該詞」再搜尋。</p>
+<p class="hint" th:if="${related.isEmpty()}">前段至少要有 2 個不同網站且有共同的詞，才推導得出相關關鍵字。</p>
+<div class="chips" th:unless="${related.isEmpty()}">
+<a class="chip" th:each="r : ${related}" th:href="@{/pages(q=${relatedBase + ' ' + r.term()})}" th:title="|前段 ${r.topDf()} 個網站、其餘 ${r.restDf()} 個網站出現，共 ${r.topCount()} 次|"><span th:text="${r.term()}"></span> <small th:text="${#numbers.formatDecimal(r.score(), 1, 2)}"></small></a>
+</div>
+<p th:if="${expandedQuery != null}">
+<a class="button" th:href="@{/pages(q=${expandedQuery})}" th:text="|加入前 2 個相關詞再搜一次：${expandedQuery}|"></a>
+<a class="button ghost" th:href="@{/images(q=${expandedQuery})}">用這組詞搜圖片 ↗</a></p>
+</section>
+
 </main><footer><span>MemeDetective / Page Ranking</span><span><a href="/sites">Site Ranking</a> · <a href="/">← 回到搜尋</a></span></footer></body></html>

@@ -8,7 +8,7 @@ public class SearchController {
  public SearchController(TavilySearchService service) { this.service = service; }
  @GetMapping("/")
  public String index(@RequestParam(defaultValue="") String q, Model model) {
-  String query = q.strip(); model.addAttribute("q", query);
+  String query = QueryText.clean(q); model.addAttribute("q", query);
   if (!q.isEmpty() && query.isEmpty()) model.addAttribute("error", "請輸入搜尋關鍵字。");
   else if (query.length() > 300) model.addAttribute("error", "關鍵字請勿超過 300 個字。");
   else if (!query.isEmpty()) {

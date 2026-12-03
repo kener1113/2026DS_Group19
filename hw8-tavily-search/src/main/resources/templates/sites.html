@@ -1,27 +1,34 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · Site Ranking</title><link rel="stylesheet" href="/style.css"></head>
-<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">STAGE 2 — BFS SITE RANKING</span></header>
+<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">STAGE 2–3 — BFS SITE RANKING</span></header>
+<div th:replace="~{fragments :: modes('sites', ${q})}"></div>
 <main>
 <section><p class="eyebrow">PAGENODE · PAGETREE · BFS</p><h1>從一頁出發，<span>逐層探索。</span></h1>
 <p class="intro" th:text="|SiteScore = RootScore + ${alpha} × 平均(Top-${topN} 相關子頁 PageScore)。同 host、深度 ≤ ${limits.maxDepth()}、每站 ≤ ${limits.maxPages()} 頁、每頁 ≤ ${limits.maxLinksPerPage()} 個新連結，並遵守 robots.txt。|"></p>
 <p class="hint">樹是 BFS「第一次發現」的關係，不是網站完整結構；有限深度的探索不代表涵蓋整個網站。</p>
 <form action="/sites" method="get" class="rank-form">
-<label>網站起始網址（每行一個，最多 5 個）<textarea name="urls" rows="4" th:text="${urls}" placeholder="https://imgflip.com/memetemplate/This-Is-Fine"></textarea></label>
-<label>關鍵字:權重<input name="keywords" th:value="${keywords}" placeholder="dog:2, fire:2, meme:1" required></label>
+<label>搜尋（Stage 3：取搜尋引擎前 5 個不同網站重新排名）<input name="q" th:value="${q}" placeholder="this is fine meme"></label>
+<label>或手動輸入網站起始網址（每行一個，最多 5 個；有填就不搜尋）<textarea name="urls" rows="4" th:text="${q.isEmpty()} ? ${urls} : ''" placeholder="https://imgflip.com/memetemplate/This-Is-Fine"></textarea></label>
+<label>關鍵字:權重（空白時用搜尋詞，各權重 1）<input name="keywords" th:value="${keywords}" placeholder="dog:2, fire:2, meme:1"></label>
 <button type="submit">BFS 探索並排名 ↗</button></form></section>
 <section class="notice" th:if="${error != null}" role="alert"><h2>無法探索</h2><p th:text="${error}"></p></section>
 <section class="results" th:if="${trees != null}">
-<div class="result-head"><h2>Site Ranking</h2><span th:text="|${trees.size()} 個網站|"></span></div>
-<div class="table-wrap"><table class="rank"><thead><tr><th>Rank</th><th>網站</th><th>RootScore</th><th th:text="|Top-${topN} 子頁平均|"></th><th>SiteScore</th><th>成功／探索頁數</th></tr></thead>
+<div class="result-head"><h2>Site Ranking</h2><span th:text="|${trees.size()} 個網站 · ${source}|"></span></div>
+<p class="hint" th:if="${apiRanks != null}">箭頭比較的是這幾個網站之間的先後：搜尋引擎排在第幾個網站 → SiteScore 排第幾。</p>
+<p class="hint" th:if="${skipped != null and !skipped.isEmpty()}" th:text="|未列入：${#strings.listJoin(skipped, '、')}|"></p>
+<div class="table-wrap"><table class="rank"><thead><tr><th>Rank</th><th th:if="${apiRanks != null}">搜尋引擎名次</th><th>網站</th><th>SiteScore</th><th>RootScore</th><th th:text="|Top-${topN} 子頁平均|"></th><th>成功／探索</th></tr></thead>
 <tbody><tr th:each="t : ${trees}" th:classappend="${t.scored} ? '' : 'failed'">
 <td th:text="${t.scored} ? ${t.rank} : '—'"></td>
-<td><a th:href="'#site-' + ${tStat.index}" th:text="${t.host.isEmpty()} ? ${t.root.url} : ${t.host}"></a></td>
+<td th:if="${apiRanks != null}" th:with="api=${apiRanks.get(t.root.url)},before=${pickOrder.get(t.root.url)}"><span th:text="|#${api}|" title="Tavily 結果中的原始名次"></span>
+<span class="badge" th:if="${t.scored and before != null and t.rank < before}" th:text="|↑ ${before - t.rank}|"></span>
+<span class="badge muted" th:if="${t.scored and before != null and t.rank > before}" th:text="|↓ ${t.rank - before}|"></span></td>
+<td class="site-cell"><a th:href="'#site-' + ${tStat.index}" th:text="${t.host.isEmpty()} ? ${T(tw.edu.nccu.memedetective.ranking.SiteExplorer).hostOf(t.root.url) ?: #strings.abbreviate(t.root.url, 40)} : ${t.host}"></a></td>
+<td><strong th:text="${t.scored} ? ${#numbers.formatDecimal(t.siteScore, 1, 2)} : 'Missing'"></strong></td>
 <td th:text="${t.scored} ? ${#numbers.formatDecimal(t.root.score, 1, 2)} : 'Missing'"></td>
 <td th:text="${t.scored} ? ${#numbers.formatDecimal(t.childAverage, 1, 2)} : 'Missing'"></td>
-<td th:text="${t.scored} ? ${#numbers.formatDecimal(t.siteScore, 1, 2)} : 'Missing'"></td>
 <td th:text="|${t.okCount()} / ${t.bfsOrder.size()}|"></td></tr></tbody></table></div>
-<article th:each="t : ${trees}" th:id="'site-' + ${tStat.index}">
-<h3 th:text="${t.host.isEmpty()} ? ${t.root.url} : ${t.host}"></h3>
+<details class="site-tree" th:each="t : ${trees}" th:id="'site-' + ${tStat.index}" th:open="${trees.size() == 1}">
+<summary><h3 th:text="${t.host.isEmpty()} ? ${T(tw.edu.nccu.memedetective.ranking.SiteExplorer).hostOf(t.root.url) ?: #strings.abbreviate(t.root.url, 40)} : ${t.host}"></h3><span class="hint">展開 BFS 樹與各頁計數</span></summary>
 <ul class="notes"><li th:each="n : ${t.notes}" th:text="${n}"></li></ul>
 <div class="table-wrap"><table class="rank tree"><thead><tr><th>深度</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="${k.term()}"></th><th>PageScore</th></tr></thead>
 <tbody><tr th:each="p : ${t.preorder()}" th:classappend="${p.fetchStatus != null and p.fetchStatus.name() == 'OK'} ? '' : 'failed'">
@@ -31,5 +38,18 @@
 <td th:each="m : ${p.matches}" th:text="${m.count()}"></td>
 <td th:if="${p.matches.isEmpty()}" th:each="k : ${parsedKeywords}">—</td>
 <td th:text="${p.fetchStatus != null and p.fetchStatus.name() == 'OK'} ? ${#numbers.formatDecimal(p.score, 1, 2)} : 'Missing'"></td></tr></tbody></table></div>
-</article></section>
-</main><footer><span>MemeDetective / Site Ranking</span><span><a href="/pages">Page Ranking</a> · <a href="/">搜尋</a></span></footer></body></html>
+</details></section>
+<section class="related" th:if="${related != null}">
+<div class="result-head"><h2>Stage 4 · 相關關鍵字</h2><span th:text="${relatedFrom}"></span></div>
+<p class="hint">在前段多個網站都出現、在其餘網站較少出現的詞（分數 = 前段網站出現比例 − 其餘網站出現比例；只在一個網站出現的選單文字不算）。點一下用「原查詢＋該詞」再搜尋。</p>
+<p class="hint" th:if="${related.isEmpty()}">前段至少要有 2 個不同網站且有共同的詞，才推導得出相關關鍵字。</p>
+<div class="chips" th:unless="${related.isEmpty()}">
+<a class="chip" th:each="r : ${related}" th:href="@{/sites(q=${relatedBase + ' ' + r.term()})}" th:title="|前段 ${r.topDf()} 個網站、其餘 ${r.restDf()} 個網站出現，共 ${r.topCount()} 次|"><span th:text="${r.term()}"></span> <small th:text="${#numbers.formatDecimal(r.score(), 1, 2)}"></small></a>
+</div>
+<p th:if="${expandedQuery != null}">
+<a class="button" th:href="@{/sites(q=${expandedQuery})}" th:text="|加入前 2 個相關詞再搜一次：${expandedQuery}|"></a>
+<a class="button ghost" th:href="@{/images(q=${expandedQuery})}">用這組詞搜圖片 ↗</a></p>
+</section>
+
+</main><footer><span>MemeDetective / Site Ranking</span><span><a href="/pages">Page Ranking</a> · <a href="/images">Image Search</a> · <a href="/">搜尋</a></span></footer>
+<script>document.querySelectorAll('a[href^="#site-"]').forEach(a=>a.addEventListener('click',()=>{const d=document.querySelector(a.getAttribute('href'));if(d)d.open=true;}));</script></body></html>

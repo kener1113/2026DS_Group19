@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><body>
+<!-- Stage 5：每一頁共用的導覽列，切換功能時保留目前的查詢字串 -->
+<nav class="modes" th:fragment="modes(active, q)" aria-label="功能切換">
+<a th:href="${q == null or q.isEmpty()} ? @{/} : @{/(q=${q})}" th:classappend="${active == 'search'} ? 'on'">搜尋</a>
+<a th:href="${q == null or q.isEmpty()} ? @{/pages} : @{/pages(q=${q})}" th:classappend="${active == 'pages'} ? 'on'">網頁排名 <small>S1·3</small></a>
+<a th:href="${q == null or q.isEmpty()} ? @{/sites} : @{/sites(q=${q})}" th:classappend="${active == 'sites'} ? 'on'">網站排名 <small>S2·3</small></a>
+<a th:href="${q == null or q.isEmpty()} ? @{/images} : @{/images(q=${q})}" th:classappend="${active == 'images'} ? 'on'">圖片重排 <small>S3</small></a>
+<span class="demo-flag" th:if="${demoMode == 'REPLAY'}" title="不連網，使用彩排時錄下的存檔">● 離線重播模式</span>
+<span class="demo-flag rec" th:if="${demoMode == 'RECORD'}" title="即時連網，並把結果存檔供離線重播">● 錄製中</span>
+</nav>
+</body></html>

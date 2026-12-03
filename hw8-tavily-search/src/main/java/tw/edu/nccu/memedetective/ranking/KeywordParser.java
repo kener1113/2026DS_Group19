@@ -11,6 +11,7 @@ import java.util.Map;
  */
 public final class KeywordParser {
     public static final int MAX_KEYWORDS = 10;
+    public static final int MAX_TERM_LENGTH = 50;
 
     private KeywordParser() {}
 
@@ -30,6 +31,9 @@ public final class KeywordParser {
                 } catch (NumberFormatException e) {
                     throw new IllegalArgumentException("無法讀取權重：" + p);
                 }
+            }
+            if (term.codePointCount(0, term.length()) > MAX_TERM_LENGTH) {
+                throw new IllegalArgumentException("單一關鍵字請勿超過 " + MAX_TERM_LENGTH + " 個字");
             }
             Keyword k = new Keyword(term, weight);
             map.put(KeywordCounter.normalize(k.term()), k);

@@ -34,7 +34,7 @@ public class PageRankingController {
                         @RequestParam(defaultValue = "") String urls,
                         @RequestParam(defaultValue = "") String keywords,
                         Model model) {
-        String query = q.strip();
+        String query = QueryText.clean(q);
         model.addAttribute("q", query);
         model.addAttribute("urls", urls);
         model.addAttribute("keywords", keywords);
@@ -64,6 +64,10 @@ public class PageRankingController {
             model.addAttribute("pages", ranked);
             model.addAttribute("source", source);
             model.addAttribute("okCount", ranked.stream().filter(PageNode::isRanked).count());
+            RelatedTerms.fromPages(model, query, parsed, ranked);
+            // 搜尋引擎總會回傳「差不多」的網頁（實測：亂打的查詢也有結果），全部 0 分時要明講
+            model.addAttribute("allZero", ranked.stream().filter(PageNode::isRanked).allMatch(p -> p.getScore() == 0)
+                    && ranked.stream().anyMatch(PageNode::isRanked));
         } catch (IllegalArgumentException | TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
         }
@@ -75,10 +79,14 @@ public class PageRankingController {
             "a", "an", "the", "is", "are", "was", "be", "this", "that", "it", "its", "of", "in", "on", "at",
             "to", "for", "and", "or", "with", "by", "from", "as", "what", "how", "why");
 
+    static final int MAX_AUTO_TERM = 30;
+
     static List<String> keywordsFromQuery(String query) {
         List<String> all = Arrays.stream(query.split("\\s+")).filter(s -> !s.isBlank()).toList();
         List<String> kept = all.stream().filter(s -> !STOPWORDS.contains(s.toLowerCase(java.util.Locale.ROOT))).toList();
-        return kept.isEmpty() ? all : kept;
+        // 一長串沒有空白的輸入（實測：300 個「梗」）整串變成一個關鍵字只會讓表格爆寬、分數全 0，截到 30 字
+        return (kept.isEmpty() ? all : kept).stream().map(t -> t.codePointCount(0, t.length()) > MAX_AUTO_TERM ? t.substring(0, t.offsetByCodePoints(0, MAX_AUTO_TERM)) : t)
+                .distinct().limit(tw.edu.nccu.memedetective.ranking.KeywordParser.MAX_KEYWORDS).toList();
     }
 
     static String formatWeight(double w) {

@@ -52,4 +52,42 @@ class SiteRankingPageTest {
                 .andExpect(content().string(containsString("2 / 3")))
                 .andExpect(content().string(containsString("0 / 1")));
     }
+
+    @Test
+    void stage3ReranksSearchEngineSitesAndShowsOriginalRank() throws Exception {
+        when(search.search("cat meme")).thenReturn(List.of(
+                new TavilySearchService.Result("Weak", "https://weak.test/", ""),
+                new TavilySearchService.Result("Weak again", "https://weak.test/other", ""),
+                new TavilySearchService.Result("Strong", "https://strong.test/", "")));
+        when(html.fetchRobotsTxt(any(URI.class))).thenReturn("");
+        when(html.fetch(anyString())).thenAnswer(inv -> {
+            String u = inv.getArgument(0);
+            return switch (u) {
+                case "https://weak.test/" -> new FetchedPage(u, u, FetchStatus.OK, 200, "Weak site", "meme", "", List.of());
+                case "https://strong.test/" -> new FetchedPage(u, u, FetchStatus.OK, 200, "Strong site", "cat cat meme meme", "", List.of());
+                default -> FetchedPage.failure(u, FetchStatus.HTTP_ERROR, 404, "HTTP 404");
+            };
+        });
+        String body = MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/sites").param("q", "cat meme"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("搜尋引擎名次")))
+                .andExpect(content().string(containsString("#3")))      // strong.test 原本是第 3 筆
+                .andExpect(content().string(containsString("↑ 1")))
+                .andExpect(content().string(containsString("同網站已列入")))
+                .andExpect(content().string(containsString("Stage 4 · 相關關鍵字")))
+                .andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertTrue(body.indexOf("strong.test", body.indexOf("<tbody>")) < body.indexOf("weak.test", body.indexOf("<tbody>")), "strong.test 應排在前面");
+    }
+
+    @Test
+    void pickSitesKeepsFirstResultPerHostAndCapsCount() {
+        List<TavilySearchService.Result> rs = new java.util.ArrayList<>();
+        for (int i = 1; i <= 7; i++) rs.add(new TavilySearchService.Result("t", "https://h" + i + ".test/p", ""));
+        rs.add(1, new TavilySearchService.Result("dup", "https://h1.test/q", ""));
+        SiteRankingController.Pick p = SiteRankingController.pickSites(rs, 5);
+        org.junit.jupiter.api.Assertions.assertEquals(5, p.urls().size());
+        org.junit.jupiter.api.Assertions.assertEquals(3, p.apiRanks().get("https://h2.test/p"));
+        org.junit.jupiter.api.Assertions.assertEquals(3, p.skipped().size());
+    }
 }

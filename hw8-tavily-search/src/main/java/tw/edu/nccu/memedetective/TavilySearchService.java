@@ -23,14 +23,20 @@ public class TavilySearchService {
  TavilySearchService(String key, boolean enabled, HttpClient client) {
   this.key = key; this.enabled = enabled; this.client = client;
  }
+ private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(TavilySearchService.class);
+ private DemoCache demo = DemoCache.off();
+ @org.springframework.beans.factory.annotation.Autowired(required = false)
+ public void setDemoCache(DemoCache demo) { this.demo = demo; }
  public record Result(String title, String url, String content) {}
  public List<Result> search(String query) {
   var root = post(Map.of("query", query, "search_depth", "basic", "max_results", 8,
       "include_answer", false, "include_raw_content", false));
   List<Result> results = new ArrayList<>();
+  Set<String> seenUrls = new HashSet<>();
   for (var item : root.path("results")) {
    String url = item.path("url").asText("");
-   if (safeUrl(url)) results.add(new Result(item.path("title").asText("未命名網頁"), url, item.path("content").asText("沒有摘要")));
+   // Tavily 偶爾回傳同一個網址多次（實測：萌娘百科 ×3），只留第一筆
+   if (safeUrl(url) && seenUrls.add(tw.edu.nccu.memedetective.ranking.SiteExplorer.normalize(url))) results.add(new Result(item.path("title").asText("未命名網頁"), url, item.path("content").asText("沒有摘要")));
   }
   return results;
  }
@@ -134,6 +140,65 @@ public class TavilySearchService {
  }
 
  private tools.jackson.databind.JsonNode post(Map<String, Object> payload) {
+  // 快取鍵用排序後的參數，確保同一個查詢每次都對到同一個檔案；Key 不在 payload 裡
+  String cacheKey = new java.util.TreeMap<>(payload).toString();
+  if (demo.replay()) {
+   var cached = demo.get("tavily", cacheKey);
+   if (cached.isEmpty()) throw new SearchException("Demo 重播模式：這個查詢沒有存檔（只能用彩排時跑過的查詢）。");
+   return mapper.readTree(cached.get());
+  }
+  var hit = recent.get(cacheKey);
+  if (hit != null) return hit;
+  // 同一個查詢同時有多個請求時只呼叫 Tavily 一次，其他請求等同一個結果（實測：30 個同時的 doge 各呼叫一次）
+  var mine = new java.util.concurrent.CompletableFuture<tools.jackson.databind.JsonNode>();
+  var running = inFlight.putIfAbsent(cacheKey, mine);
+  if (running != null) {
+   try { return running.join(); }
+   catch (java.util.concurrent.CompletionException e) {
+    if (e.getCause() instanceof SearchException se) throw se;
+    throw new SearchException("搜尋連線逾時或回應異常，請檢查網路後重試。");
+   }
+  }
+  try {
+   var root = postLive(payload);
+   recent.put(cacheKey, root);
+   if (demo.record()) demo.put("tavily", cacheKey, root.toString());
+   mine.complete(root);
+   return root;
+  } catch (RuntimeException e) {
+   mine.completeExceptionally(e);
+   throw e;
+  } finally {
+   inFlight.remove(cacheKey, mine);
+  }
+ }
+ private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<tools.jackson.databind.JsonNode>> inFlight = new java.util.concurrent.ConcurrentHashMap<>();
+
+ /**
+  * 最近查詢的快取（LRU，最多 200 筆、15 分鐘）：同學連按、重新整理或很多人搜同一個詞時，
+  * 不重複呼叫 Tavily，省額度也比較快。只快取成功的回應。
+  */
+ static final class RecentCache {
+  private record Cached(tools.jackson.databind.JsonNode value, long at) {}
+  private final int max;
+  private final long ttlMillis;
+  private final java.util.function.LongSupplier clock;
+  private final java.util.LinkedHashMap<String, Cached> map = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+   @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Cached> e) { return size() > max; }
+  };
+  RecentCache(int max, long ttlMillis, java.util.function.LongSupplier clock) { this.max = max; this.ttlMillis = ttlMillis; this.clock = clock; }
+  synchronized tools.jackson.databind.JsonNode get(String key) {
+   Cached e = map.get(key);
+   if (e == null) return null;
+   if (clock.getAsLong() - e.at() > ttlMillis) { map.remove(key); return null; }
+   return e.value();
+  }
+  synchronized void put(String key, tools.jackson.databind.JsonNode value) { map.put(key, new Cached(value, clock.getAsLong())); }
+  synchronized int size() { return map.size(); }
+ }
+ private final RecentCache recent = new RecentCache(200, 15 * 60 * 1000L, System::currentTimeMillis);
+
+ private tools.jackson.databind.JsonNode postLive(Map<String, Object> payload) {
   if (!enabled) throw new SearchException("搜尋服務目前未啟用。");
   if (key.isBlank()) throw new SearchException("尚未設定 API 金鑰。請在啟動前設定 TAVILY_API_KEY 環境變數。");
   try {
@@ -145,7 +210,14 @@ public class TavilySearchService {
    int status = response.statusCode();
    if (status == 401 || status == 403) throw new SearchException("API 金鑰無效或無權限，請檢查 Tavily Dashboard。");
    if (status == 429 || status == 432 || status == 433) throw new SearchException("搜尋次數或額度已達限制，請稍後重試或檢查 Tavily 額度。");
-   if (status != 200) throw new SearchException("搜尋服務暫時無法使用，請稍後重試。");
+   if (status == 400 || status == 422) {
+    log.warn("Tavily 拒絕這個查詢（HTTP {}）", status);
+    throw new SearchException("搜尋引擎無法處理這個查詢（例如只有符號或表情符號），請換個關鍵字。");
+   }
+   if (status != 200) {
+    log.warn("Tavily 回應 HTTP {}", status);
+    throw new SearchException("搜尋服務暫時無法使用，請稍後重試。");
+   }
    var root = mapper.readTree(response.body());
    if (!root.path("results").isArray()) throw new SearchException("搜尋服務回傳格式異常，請稍後重試。");
    return root;

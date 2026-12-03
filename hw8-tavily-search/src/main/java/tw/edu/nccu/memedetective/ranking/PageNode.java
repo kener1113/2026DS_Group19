@@ -18,6 +18,7 @@ public class PageNode {
     private int httpStatus;
     private String title = "";
     private String message = "";
+    private String text = ""; // 可見文字，Stage 4 推導相關關鍵字用；頁面上不顯示
     private List<KeywordMatch> matches = List.of();
     private double score;
     private int rank; // 0 = 未排名（抓取失敗）
@@ -34,6 +35,7 @@ public class PageNode {
         this.httpStatus = page.httpStatus();
         this.title = page.title();
         this.message = page.message();
+        this.text = page.text() == null ? "" : page.text();
     }
 
     void applyMatches(List<KeywordMatch> matches) {
@@ -54,6 +56,7 @@ public class PageNode {
     public int getHttpStatus() { return httpStatus; }
     public String getTitle() { return title; }
     public String getMessage() { return message; }
+    public String text() { return text; }
     public List<KeywordMatch> getMatches() { return matches; }
     public double getScore() { return score; }
     public int getRank() { return rank; }

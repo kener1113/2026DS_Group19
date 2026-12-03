@@ -73,7 +73,40 @@ public class HtmlHandler {
         return new FetchedPage(requestedUrl, finalUrl, FetchStatus.OK, httpStatus, doc.title(), visibleText(doc), "", links, images);
     }
 
+    private tw.edu.nccu.memedetective.DemoCache demo = tw.edu.nccu.memedetective.DemoCache.off();
+    private final tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDemoCache(tw.edu.nccu.memedetective.DemoCache demo) { this.demo = demo; }
+
+    /** 抓取網頁；Demo 存檔模式下改為錄製或重播（見 {@link tw.edu.nccu.memedetective.DemoCache}）。 */
     public FetchedPage fetch(String url) {
+        if (demo.replay()) {
+            var cached = demo.get("page", url);
+            if (cached.isEmpty()) return FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "Demo 重播模式：沒有這個網頁的存檔");
+            var n = mapper.readTree(cached.get());
+            FetchStatus status = FetchStatus.valueOf(n.path("status").asText());
+            if (status == FetchStatus.OK) {
+                String html = n.path("html").asText();
+                lastHtml.set(html);
+                return fromHtml(url, n.path("finalUrl").asText(url), n.path("httpStatus").asInt(200), html);
+            }
+            return FetchedPage.failure(url, status, n.path("httpStatus").asInt(0), n.path("message").asText(""));
+        }
+        FetchedPage page = fetchLive(url);
+        if (demo.record()) {
+            var n = mapper.createObjectNode();
+            n.put("status", page.status().name());
+            n.put("httpStatus", page.httpStatus());
+            n.put("finalUrl", page.finalUrl());
+            n.put("message", page.message());
+            if (page.ok() && lastHtml.get() != null) n.put("html", lastHtml.get());
+            demo.put("page", url, n.toString());
+        }
+        return page;
+    }
+
+    private FetchedPage fetchLive(String url) {
         URI uri;
         try {
             uri = URI.create(url.strip());
@@ -188,6 +221,14 @@ public class HtmlHandler {
      * 呼叫端依 {@link RobotsRules#allowAll()} 處理並記錄原因。
      */
     public String fetchRobotsTxt(URI siteRoot) {
+        String key = siteRoot.resolve("/robots.txt").toString();
+        if (demo.replay()) return demo.get("robots", key).filter(s -> !s.isEmpty()).orElse(null);
+        String txt = fetchRobotsLive(siteRoot);
+        if (demo.record()) demo.put("robots", key, txt == null ? "" : txt);
+        return txt;
+    }
+
+    private String fetchRobotsLive(URI siteRoot) {
         URI robots = siteRoot.resolve("/robots.txt");
         if (!isHttpUrl(robots) || !hostAllowed.test(robots)) return null;
         try {
