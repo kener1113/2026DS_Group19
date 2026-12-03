@@ -15,9 +15,9 @@ import java.util.regex.Pattern;
  * Stage 4：從排名前面的網頁推導相關關鍵字。
  *
  * <p>想法：真正相關的詞會「在多個高分網頁都出現，但在低分網頁比較少出現」。
- * 對每個候選詞算 df（出現在幾個網頁），用 HashMap 統計：
- * <pre>score = df_top / |top| − df_rest / |rest|</pre>
- * 同分再比在高分網頁出現的總次數。只在一個高分網頁出現的詞不列入（避免單一網頁的雜訊）。
+ * 對每個候選詞算 df（出現在幾個「網站」），用 HashMap 統計：
+ * <pre>score = df_top / |前段網站| − df_rest / |其餘網站|</pre>
+ * 同分再比在前段出現的總次數。只在一個網站出現的詞不列入（避免網站選單、按鈕等樣板文字）。
  *
  * <p>候選詞：英文單字（非停用詞）與相鄰兩個英文單字；
  * 中文取連續漢字的 2～4 字片段，再去掉「被更長片段完全涵蓋」的短片段（df 相同時留長的）。
@@ -25,13 +25,17 @@ import java.util.regex.Pattern;
 public final class RelatedTermExtractor {
     private RelatedTermExtractor() {}
 
+    /** topDf／restDf 是「網站數」：同一個網站的多個網頁只算一次。 */
     public record RelatedTerm(String term, int topDf, int restDf, int topCount, double score) {}
+
+    /** 一個網頁：所屬網站（host）與可見文字。 */
+    public record Doc(String host, String text) {}
 
     private static final Pattern WORD = Pattern.compile("[a-z][a-z0-9'\\-]+");
     private static final Pattern HAN = Pattern.compile("\\p{IsHan}{2,}");
     /** 中文片段開頭或結尾若是這些虛字，多半跨了詞的邊界。 */
     private static final String CJK_EDGE = "的了是在和與也就都而及或之這那一不有我你他她它們個為到被把讓給從對很又再還要會能可以於其此";
-    static final Set<String> STOPWORDS = Set.of(
+    static final Set<String> STOPWORDS = Set.copyOf(List.of(
             "is", "in", "on", "at", "to", "of", "by", "an", "as", "it", "be", "or", "if", "we", "he", "me", "my", "no",
             "so", "up", "do", "us", "am", "go", "ok", "vs", "id", "re", "ll", "ve", "s", "t", "a", "i",
             "the", "and", "for", "are", "was", "were", "but", "not", "you", "your", "with", "this", "that", "these", "those",
@@ -42,27 +46,41 @@ public final class RelatedTermExtractor {
             "many", "much", "may", "might", "use", "used", "new", "via", "per", "www", "com", "http", "https", "html",
             "login", "sign", "log", "menu", "home", "search", "share", "cookie", "cookies", "privacy", "policy", "terms",
             "copyright", "rights", "reserved", "click", "read", "view", "next", "previous", "page", "post", "posts",
-            "comment", "comments", "reply", "follow", "subscribe", "download", "upload", "account", "advertisement");
+            "comment", "comments", "reply", "follow", "subscribe", "download", "upload", "account", "advertisement",
+            // 實測（this is fine meme）出現的一般用字：描述性很弱，換成任何主題都會出現
+            "perfectly", "captures", "capture", "became", "become", "becomes", "life", "simple", "while", "core", "everyday",
+            "people", "time", "times", "way", "ways", "thing", "things", "something", "anything", "everything", "really",
+            "even", "still", "well", "make", "makes", "made", "know", "known", "see", "seen", "say", "says", "said",
+            "first", "last", "best", "good", "great", "often", "always", "never", "every", "around", "through", "after",
+            "before", "because", "though", "although", "without", "within", "between", "under", "again", "back", "now",
+            "today", "year", "years", "day", "days", "online", "internet", "video", "videos", "image", "images", "photo",
+            "photos", "close", "open", "pro", "free", "more", "less", "show", "shows", "find", "help", "need", "want",
+            "take", "takes", "look", "looks", "come", "comes", "going", "using", "include", "includes", "including"));
 
     /**
-     * @param top       排名前面的網頁文字
-     * @param rest      其餘（排名較後）的網頁文字，可為空
+     * @param top        排名前面的網頁
+     * @param rest       其餘（排名較後）的網頁，可為空
      * @param queryTerms 查詢本身的詞，結果中不會出現（也不會出現包含它們的詞）
+     *
+     * <p>以「網站」而不是「網頁」計數：實測時前段網頁常來自同一個網站，
+     * 網站的選單、按鈕文字（取消、全部、升級…）會在每一頁都出現而被誤認為相關詞。
+     * 改成至少要在 2 個不同網站出現，這類網站樣板文字就會自然消失。
      */
-    public static List<RelatedTerm> extract(List<String> top, List<String> rest, Collection<String> queryTerms, int limit) {
-        if (top.isEmpty()) return List.of();
+    public static List<RelatedTerm> extract(List<Doc> top, List<Doc> rest, Collection<String> queryTerms, int limit) {
         Set<String> query = new HashSet<>();
         for (String q : queryTerms) {
             String n = KeywordCounter.normalize(q).strip();
             if (!n.isEmpty()) query.add(n);
         }
-        Map<String, int[]> topStats = new HashMap<>(); // term → [df, 總次數]
-        for (String t : top) count(t, topStats);
-        Map<String, int[]> restStats = new HashMap<>();
-        for (String t : rest) count(t, restStats);
+        Map<String, Map<String, Integer>> topHosts = byHost(top, query);
+        Map<String, Map<String, Integer>> restHosts = byHost(rest, query);
+        restHosts.keySet().removeAll(topHosts.keySet());
+        if (topHosts.size() < MIN_HOSTS) return List.of();
+        Map<String, int[]> topStats = stats(topHosts);   // term → [網站數, 總次數]
+        Map<String, int[]> restStats = stats(restHosts);
 
-        int minDf = top.size() >= 2 ? 2 : 1;
-        // 較短的詞若被更長的候選詞包含、而且出現的網頁數一樣，代表它只是長詞的一部分（「蛤貓」vs「蛤貓梗」）。
+        int minDf = MIN_HOSTS;
+        // 較短的詞若被更長的候選詞包含、而且出現的網站數一樣，代表它只是長詞的一部分（「七彩」vs「七彩背景」）。
         // 先把每個候選詞的所有子詞登記「被包含時的最大 df」，避免兩兩比對。
         Map<String, Integer> coveredDf = new HashMap<>();
         for (var e : topStats.entrySet()) {
@@ -76,7 +94,7 @@ public final class RelatedTermExtractor {
             if (df < minDf || overlapsQuery(term, query)) continue;
             if (coveredDf.getOrDefault(term, 0) == df) continue;
             int restDf = restStats.containsKey(term) ? restStats.get(term)[0] : 0;
-            double score = (double) df / top.size() - (rest.isEmpty() ? 0 : (double) restDf / rest.size());
+            double score = (double) df / topHosts.size() - (restHosts.isEmpty() ? 0 : (double) restDf / restHosts.size());
             if (score <= 0) continue;
             out.add(new RelatedTerm(term, df, restDf, e.getValue()[1], score));
         }
@@ -86,10 +104,38 @@ public final class RelatedTermExtractor {
         return out.size() > limit ? List.copyOf(out.subList(0, limit)) : List.copyOf(out);
     }
 
-    /** 一個網頁裡出現的候選詞：每個詞 df 只加 1，次數照實累加。 */
-    static void count(String text, Map<String, int[]> stats) {
+    /** 至少要有幾個不同網站在前段，才推導相關詞。 */
+    public static final int MIN_HOSTS = 2;
+
+    /** host → (詞 → 該網站所有網頁的總次數)。 */
+    private static Map<String, Map<String, Integer>> byHost(List<Doc> docs, Set<String> query) {
+        Map<String, Map<String, Integer>> out = new HashMap<>();
+        for (Doc d : docs) {
+            Map<String, Integer> m = out.computeIfAbsent(d.host() == null ? "" : d.host(), h -> new HashMap<>());
+            count(d.text(), query).forEach((k, v) -> m.merge(k, v, Integer::sum));
+        }
+        return out;
+    }
+
+    private static Map<String, int[]> stats(Map<String, Map<String, Integer>> hosts) {
+        Map<String, int[]> out = new HashMap<>();
+        for (Map<String, Integer> m : hosts.values()) {
+            for (var e : m.entrySet()) {
+                int[] s = out.computeIfAbsent(e.getKey(), k -> new int[2]);
+                s[0]++;
+                s[1] += e.getValue();
+            }
+        }
+        return out;
+    }
+
+    /** 一個網頁裡出現的候選詞與次數。 */
+    static Map<String, Integer> count(String text, Set<String> query) {
         Map<String, Integer> local = new HashMap<>();
         String norm = KeywordCounter.normalize(text == null ? "" : text);
+        // 中文查詢詞（2 字以上）先換成空白，讓連續漢字在查詢詞處斷開：
+        // 「梗圖產生器」→「 產生器」，才不會留下「圖產生器」這種被切斷的片段。
+        for (String q : query) if (q.length() >= 2 && isHan(q)) norm = norm.replace(q, " ");
         String prev = null;
         Matcher w = WORD.matcher(norm);
         int prevEnd = -1;
@@ -117,11 +163,7 @@ public final class RelatedTermExtractor {
                 }
             }
         }
-        for (var e : local.entrySet()) {
-            int[] s = stats.computeIfAbsent(e.getKey(), k -> new int[2]);
-            s[0]++;
-            s[1] += e.getValue();
-        }
+        return local;
     }
 
     /**

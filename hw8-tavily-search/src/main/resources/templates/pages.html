@@ -26,10 +26,10 @@
 </section>
 <section class="related" th:if="${related != null}">
 <div class="result-head"><h2>Stage 4 · 相關關鍵字</h2><span th:text="${relatedFrom}"></span></div>
-<p class="hint">在高分網頁中多數都出現、在其餘網頁較少出現的詞（分數 = 前段出現比例 − 其餘出現比例）。點一下用「原查詢＋該詞」再搜尋。</p>
-<p class="hint" th:if="${related.isEmpty()}">前段網頁太少或沒有共同的詞，推導不出相關關鍵字。</p>
+<p class="hint">在前段多個網站都出現、在其餘網站較少出現的詞（分數 = 前段網站出現比例 − 其餘網站出現比例；只在一個網站出現的選單文字不算）。點一下用「原查詢＋該詞」再搜尋。</p>
+<p class="hint" th:if="${related.isEmpty()}">前段至少要有 2 個不同網站且有共同的詞，才推導得出相關關鍵字。</p>
 <div class="chips" th:unless="${related.isEmpty()}">
-<a class="chip" th:each="r : ${related}" th:href="@{/pages(q=${relatedBase + ' ' + r.term()})}" th:title="|前段 ${r.topDf()} 頁、其餘 ${r.restDf()} 頁出現，共 ${r.topCount()} 次|"><span th:text="${r.term()}"></span> <small th:text="${#numbers.formatDecimal(r.score(), 1, 2)}"></small></a>
+<a class="chip" th:each="r : ${related}" th:href="@{/pages(q=${relatedBase + ' ' + r.term()})}" th:title="|前段 ${r.topDf()} 個網站、其餘 ${r.restDf()} 個網站出現，共 ${r.topCount()} 次|"><span th:text="${r.term()}"></span> <small th:text="${#numbers.formatDecimal(r.score(), 1, 2)}"></small></a>
 </div>
 <p th:if="${expandedQuery != null}">
 <a class="button" th:href="@{/pages(q=${expandedQuery})}" th:text="|加入前 2 個相關詞再搜一次：${expandedQuery}|"></a>
