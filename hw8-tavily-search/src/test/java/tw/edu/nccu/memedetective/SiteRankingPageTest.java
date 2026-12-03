@@ -75,6 +75,7 @@ class SiteRankingPageTest {
                 .andExpect(content().string(containsString("#3")))      // strong.test 原本是第 3 筆
                 .andExpect(content().string(containsString("↑ 1")))
                 .andExpect(content().string(containsString("同網站已列入")))
+                .andExpect(content().string(containsString("Stage 4 · 相關關鍵字")))
                 .andReturn().getResponse().getContentAsString();
         org.junit.jupiter.api.Assertions.assertTrue(body.indexOf("strong.test", body.indexOf("<tbody>")) < body.indexOf("weak.test", body.indexOf("<tbody>")), "strong.test 應排在前面");
     }

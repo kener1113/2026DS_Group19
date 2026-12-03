@@ -63,6 +63,31 @@ class PageRankingPageTest {
     }
 
     @Test
+    void stage4DerivesRelatedTermsFromTopPages() throws Exception {
+        List<TavilySearchService.Result> rs = List.of(
+                new TavilySearchService.Result("1", "https://p1.test/", ""), new TavilySearchService.Result("2", "https://p2.test/", ""),
+                new TavilySearchService.Result("3", "https://p3.test/", ""), new TavilySearchService.Result("4", "https://p4.test/", ""));
+        when(search.search("this is fine")).thenReturn(rs);
+        when(html.fetch(ArgumentMatchers.anyString())).thenAnswer(inv -> {
+            String u = inv.getArgument(0);
+            String text = switch (u) {
+                case "https://p1.test/" -> "fine fine fine dog burning room kc green";
+                case "https://p2.test/" -> "fine fine dog burning room gunshow";
+                case "https://p3.test/" -> "fine burning room kc green";
+                default -> "fine weather today";
+            };
+            return new FetchedPage(u, u, FetchStatus.OK, 200, u, text, "");
+        });
+        mvc().perform(get("/pages").param("q", "this is fine"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Stage 4 · 相關關鍵字")))
+                .andExpect(content().string(containsString("burning room")))
+                .andExpect(content().string(containsString("q=this%20is%20fine%20burning%20room")))
+                .andExpect(content().string(containsString("加入前 2 個相關詞再搜一次")))
+                .andExpect(content().string(not(containsString(">weather<"))));
+    }
+
+    @Test
     void queryKeywordsDropEnglishStopwordsButNotWhenNothingIsLeft() {
         org.junit.jupiter.api.Assertions.assertEquals(List.of("fine", "meme"), PageRankingController.keywordsFromQuery("this is fine meme"));
         org.junit.jupiter.api.Assertions.assertEquals(List.of("白貓", "蛤"), PageRankingController.keywordsFromQuery("白貓 蛤"));

@@ -101,6 +101,7 @@ public class SiteRankingController {
                     .map(k -> k.term() + ":" + PageRankingController.formatWeight(k.weight())).collect(Collectors.joining(", ")));
             model.addAttribute("parsedKeywords", parsed);
             model.addAttribute("trees", trees);
+            RelatedTerms.fromSites(model, query, parsed, trees);
         } catch (IllegalArgumentException | IllegalStateException | TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
         }

@@ -23,4 +23,16 @@
 <td th:text="${p.ranked} ? ${#numbers.formatDecimal(p.score, 1, 2)} : 'Missing'"></td></tr></tbody></table></div>
 <p class="hint">每格為「count → count×weight」。英文關鍵字比對完整字詞（cat 不會算到 cats、category）；中文使用不重疊子字串計數。</p>
 </section>
+<section class="related" th:if="${related != null}">
+<div class="result-head"><h2>Stage 4 · 相關關鍵字</h2><span th:text="${relatedFrom}"></span></div>
+<p class="hint">在高分網頁中多數都出現、在其餘網頁較少出現的詞（分數 = 前段出現比例 − 其餘出現比例）。點一下用「原查詢＋該詞」再搜尋。</p>
+<p class="hint" th:if="${related.isEmpty()}">前段網頁太少或沒有共同的詞，推導不出相關關鍵字。</p>
+<div class="chips" th:unless="${related.isEmpty()}">
+<a class="chip" th:each="r : ${related}" th:href="@{/pages(q=${relatedBase + ' ' + r.term()})}" th:title="|前段 ${r.topDf()} 頁、其餘 ${r.restDf()} 頁出現，共 ${r.topCount()} 次|"><span th:text="${r.term()}"></span> <small th:text="${#numbers.formatDecimal(r.score(), 1, 2)}"></small></a>
+</div>
+<p th:if="${expandedQuery != null}">
+<a class="button" th:href="@{/pages(q=${expandedQuery})}" th:text="|加入前 2 個相關詞再搜一次：${expandedQuery}|"></a>
+<a class="button ghost" th:href="@{/images(q=${expandedQuery})}">用這組詞搜圖片 ↗</a></p>
+</section>
+
 </main><footer><span>MemeDetective / Page Ranking</span><span><a href="/sites">Site Ranking</a> · <a href="/">← 回到搜尋</a></span></footer></body></html>

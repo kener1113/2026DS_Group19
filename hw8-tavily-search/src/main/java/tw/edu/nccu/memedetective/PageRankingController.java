@@ -64,6 +64,7 @@ public class PageRankingController {
             model.addAttribute("pages", ranked);
             model.addAttribute("source", source);
             model.addAttribute("okCount", ranked.stream().filter(PageNode::isRanked).count());
+            RelatedTerms.fromPages(model, query, parsed, ranked);
         } catch (IllegalArgumentException | TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
         }
