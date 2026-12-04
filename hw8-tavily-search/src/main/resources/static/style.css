@@ -94,6 +94,107 @@ body[data-page="hub"] .planet-horizon-layer {
   display: block;
 }
 
+/* 子分頁底右地平線 3D 環繞衛星分頁切換座（免回主頁直接旋轉星海與跳轉任一分頁） */
+.horizon-dock {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  overflow: hidden;
+}
+body[data-page="hub"] .horizon-dock {
+  display: none;
+}
+body:not([data-page="hub"]) main {
+  padding-bottom: 175px;
+}
+.horizon-sat-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.horizon-sat-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 156px;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  text-decoration: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: linear-gradient(155deg, rgba(16, 28, 58, 0.88) 0%, rgba(7, 13, 30, 0.92) 100%);
+  border: 1px solid rgba(155, 208, 255, 0.28);
+  backdrop-filter: blur(14px) saturate(1.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 12px 28px rgba(0, 0, 0, 0.72),
+    0 0 18px rgba(92, 225, 230, 0.08);
+  color: #f4f8ff;
+  cursor: pointer;
+  transform-style: preserve-3d;
+  transition: border-color 0.2s, box-shadow 0.2s, filter 0.2s;
+  will-change: transform, opacity;
+}
+.horizon-sat-card.is-current {
+  border-color: var(--sat-color, var(--cyan));
+  background: linear-gradient(155deg, rgba(22, 38, 76, 0.94) 0%, rgba(9, 17, 40, 0.96) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 0 24px var(--sat-glow, rgba(92, 225, 230, 0.42)),
+    0 14px 32px rgba(0, 0, 0, 0.78);
+}
+.horizon-sat-card:hover {
+  border-color: var(--sat-color, var(--cyan));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 0 28px var(--sat-glow, rgba(92, 225, 230, 0.5)),
+    0 18px 38px rgba(0, 0, 0, 0.84);
+  filter: brightness(1.12) !important;
+  z-index: 62 !important;
+}
+.horizon-sat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.horizon-sat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sat-color, var(--cyan));
+  box-shadow: 0 0 9px var(--sat-color, var(--cyan));
+  flex: 0 0 auto;
+}
+.horizon-sat-route {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--sat-color, var(--cyan));
+  opacity: 0.92;
+  letter-spacing: 0.4px;
+}
+.horizon-sat-title {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #f8fbff;
+  white-space: nowrap;
+}
+.horizon-turn-controls {
+  position: fixed;
+  right: 20px;
+  bottom: 16px;
+  display: inline-flex;
+  gap: 7px;
+  pointer-events: auto;
+  z-index: 65;
+}
+
 /* 星軌躍遷閃光層 */
 #warp-transition {
   position: fixed;
@@ -1574,6 +1675,10 @@ body.portal-intro-active .hub-only-main {
   .modes { padding: 10px 16px 0; gap: 6px; }
   .modes a { padding: 7px 11px; font-size: 13px; }
   main { padding: 26px 18px 48px; }
+  body:not([data-page="hub"]) main { padding-bottom: 160px; }
+  .horizon-sat-card { width: 122px; padding: 7px 9px; }
+  .horizon-sat-title { font-size: 12px; }
+  .horizon-turn-controls { right: 12px; bottom: 10px; }
   .orbital-stage { height: 420px; }
   .sat-page-card { width: 174px; }
   .sat-page-title { font-size: 13.5px; }

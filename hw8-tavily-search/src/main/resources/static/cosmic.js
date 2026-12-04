@@ -1029,10 +1029,17 @@
     requestAnimationFrame(frame);
 
     return {
-      setAngles(rotY, rotX, spinSpeed) {
+      setAngles(rotY, rotX, spinSpeed, immediate) {
         targetRotY = rotY;
         targetRotX = rotX;
-        if (spinSpeed != null) targetSpin = Math.min(1.0, Math.max(targetSpin, spinSpeed));
+        if (immediate) {
+          curRotY = rotY;
+          curRotX = rotX;
+          curSpin = 0;
+          targetSpin = 0;
+        } else if (spinSpeed != null) {
+          targetSpin = Math.min(1.0, Math.max(targetSpin, spinSpeed));
+        }
       },
       stop() {
         running = false;
@@ -1069,20 +1076,21 @@
       this.labelCtx = this.labelCanvas ? this.labelCanvas.getContext('2d') : null;
       this.mini = !!opts.mini;
       this.horizon = !!opts.horizon;
+      this.activePage = opts.activePage || '';
       this.hasDynamicSky = !!opts.hasDynamicSky;
       this.dynamicTint = !!opts.dynamicTint;
       this.onRotate = typeof opts.onRotate === 'function' ? opts.onRotate : null;
       this.tint = opts.tint || [0.42, 0.90, 1.0];
-      this._prevRotY = 0;
-      this._prevRotX = 0.24;
       this.satLayer = opts.satLayer || null;
       this.stageEl = opts.stageEl || glCanvas.parentElement;
       this.dpr = Math.min(window.devicePixelRatio || 1, 2);
       this.w = 1;
       this.h = 1;
 
-      this.rotY = this.horizon ? 0.6 : 0.0;
-      this.rotX = this.horizon ? 0.34 : 0.24;
+      this.rotY = opts.initialRotY != null ? opts.initialRotY : (this.horizon ? 0.0 : 0.0);
+      this.rotX = opts.initialRotX != null ? opts.initialRotX : (this.horizon ? 0.34 : 0.24);
+      this._prevRotY = this.rotY;
+      this._prevRotX = this.rotX;
       this.velY = 0;
       this.velX = 0;
       this.targetRotY = null;
@@ -1273,26 +1281,50 @@
 
     _buildSatCards() {
       this.satLayer.innerHTML = '';
+      const HORIZON_ANGLE = {
+        search: 0,
+        images: Math.PI / 2,
+        sites: Math.PI,
+        pages: -Math.PI / 2
+      };
       this.satEls = SATELLITES_DEF.map(def => {
         const a = document.createElement('a');
-        a.className = 'sat-page-card';
+        const isCurrent = this.activePage && this.activePage === def.id;
+        a.className = this.horizon
+          ? ('horizon-sat-card' + (isCurrent ? ' is-current' : ''))
+          : 'sat-page-card';
         a.href = def.href;
         a.dataset.satId = def.id;
         a.style.setProperty('--sat-color', def.color);
         a.style.setProperty('--sat-glow', def.glow);
-        a.innerHTML = `
-          <div class="sat-page-bar">
-            <span class="sat-dots"><i></i><i></i><i></i></span>
-            <span class="sat-url-pill">${def.urlLabel}</span>
-          </div>
-          <div class="sat-page-body">
-            <div class="sat-page-head">
-              <span class="sat-page-title">${def.title}</span>
+        if (this.horizon) {
+          a.innerHTML = `
+            <div class="horizon-sat-top">
+              <span class="horizon-sat-dot"></span>
+              <span class="horizon-sat-route">${def.urlLabel}</span>
             </div>
-            <div class="sat-page-desc">${def.sub}</div>
-            <div class="sat-preview">${def.previewHtml}</div>
-          </div>`;
-        const item = { def, el: a, hoverTiltX: 0, hoverTiltY: 0 };
+            <div class="horizon-sat-title">${def.title}</div>`;
+        } else {
+          a.innerHTML = `
+            <div class="sat-page-bar">
+              <span class="sat-dots"><i></i><i></i><i></i></span>
+              <span class="sat-url-pill">${def.urlLabel}</span>
+            </div>
+            <div class="sat-page-body">
+              <div class="sat-page-head">
+                <span class="sat-page-title">${def.title}</span>
+              </div>
+              <div class="sat-page-desc">${def.sub}</div>
+              <div class="sat-preview">${def.previewHtml}</div>
+            </div>`;
+        }
+        const item = {
+          def,
+          el: a,
+          horizonAngle: HORIZON_ANGLE[def.id] != null ? HORIZON_ANGLE[def.id] : 0,
+          hoverTiltX: 0,
+          hoverTiltY: 0
+        };
         a.addEventListener('pointermove', (e) => {
           const r = a.getBoundingClientRect();
           const nx = ((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2;
@@ -1306,6 +1338,10 @@
         });
         a.addEventListener('click', (e) => {
           e.preventDefault();
+          if (isCurrent) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return;
+          }
           warpNavigate(def.href, def.id);
         });
         this.satLayer.appendChild(a);
@@ -1316,7 +1352,54 @@
     _bindEvents() {
       this._onResize = () => this.resize();
       window.addEventListener('resize', this._onResize);
-      if (this.mini || this.horizon || !this.stageEl) return;
+      if (this.mini) return;
+
+      if (this.horizon) {
+        // 子分頁：拖曳背景空白星空、Shift+滾輪或水平手勢即可連同底右星球、四張環繞子分頁與 360° 星海一同旋轉
+        document.addEventListener('pointerdown', (e) => {
+          const hubModal = document.getElementById('hub-modal');
+          const awake = document.getElementById('awakening-stage');
+          if ((hubModal && hubModal.classList.contains('open')) || (awake && awake.classList.contains('active'))) return;
+          if (e.target.closest('a, button, input, select, textarea, label, form, table, article, details, summary, .card, .sat-page-card, .horizon-sat-card, .chip, .modes, header, footer, h1, h2, h3, p')) return;
+          this.dragging = true;
+          this.dragMoved = 0;
+          this.targetRotY = null;
+          this.dragX = e.clientX;
+          this.dragY = e.clientY;
+          this.velY = 0;
+          this.velX = 0;
+        });
+        window.addEventListener('pointermove', (e) => {
+          if (!this.dragging) return;
+          const dx = e.clientX - this.dragX;
+          const dy = e.clientY - this.dragY;
+          this.dragMoved += Math.hypot(dx, dy);
+          this.rotY += dx * 0.0075;
+          this.rotX = Math.max(0.14, Math.min(0.56, this.rotX + dy * 0.003));
+          this.velY = dx * 0.0075;
+          this.velX = dy * 0.0022;
+          this.dragX = e.clientX;
+          this.dragY = e.clientY;
+        });
+        const endDrag = () => { this.dragging = false; };
+        window.addEventListener('pointerup', endDrag);
+        window.addEventListener('pointercancel', endDrag);
+
+        window.addEventListener('wheel', (e) => {
+          const hubModal = document.getElementById('hub-modal');
+          const awake = document.getElementById('awakening-stage');
+          if ((hubModal && hubModal.classList.contains('open')) || (awake && awake.classList.contains('active'))) return;
+          if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
+            e.preventDefault();
+            this.targetRotY = null;
+            const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            this.rotY += delta * 0.0028;
+          }
+        }, { passive: false });
+        return;
+      }
+
+      if (!this.stageEl) return;
 
       const stage = this.stageEl;
       stage.addEventListener('pointerdown', (e) => {
@@ -1419,10 +1502,7 @@
       this._last = now;
       const tSec = now * 0.001;
 
-      if (this.horizon) {
-        // 子分頁地平線：如國際太空站舷窗俯瞰般極致緩慢穩重自轉
-        this.rotY += dt * 0.085;
-      } else if (this.mini) {
+      if (this.mini) {
         this.rotY += dt * 0.65;
       } else if (!this.dragging) {
         if (this.targetRotY != null) {
@@ -1434,7 +1514,9 @@
           }
         } else {
           this.rotY += this.velY;
-          this.rotX = Math.max(-0.68, Math.min(0.75, this.rotX + this.velX));
+          const minRx = this.horizon ? 0.14 : -0.68;
+          const maxRx = this.horizon ? 0.56 : 0.75;
+          this.rotX = Math.max(minRx, Math.min(maxRx, this.rotX + this.velX));
           this.velY *= 0.91;
           this.velX *= 0.88;
           if (Math.abs(this.velY) < 0.0002) this.velY = 0;
@@ -1655,41 +1737,71 @@
         }
       }
 
-      // 同步層 B：四張真 3D 透視玻璃子分頁（完全使用同一組 3D MVP 矩陣，繞到球後時 z-index=2 真實被 WebGL 3D 地球遮擋！）
+      // 同步層 B：四張真 3D 透視玻璃子分頁（主頁繞 3D 地球前後物理遮擋；子分頁沿底右星球地平線 3D 環繞切換）
       if (!this.mini && this.satEls.length) {
-        const rOrb = 2.28;
-        for (const item of this.satEls) {
-          const def = item.def;
-          const x3 = Math.sin(def.baseAngle) * rOrb;
-          const y3 = def.elevY;
-          const z3 = Math.cos(def.baseAngle) * rOrb;
-          const p = this._projectToScreen(mvp, modelView, x3, y3, z3);
-          const relZ = p.vz + this.camDist; // > 0 在球體前方，< 0 在球體後方！
-          const depthNorm = Math.max(0, Math.min(1, (relZ + rOrb) / (rOrb * 2)));
+        if (this.horizon) {
+          const isNarrow = this.w < 780;
+          const rx = isNarrow ? Math.min(this.w * 0.31, 190) : Math.min(this.w * 0.21, 265);
+          const ry = isNarrow ? 34 : 44;
+          const orbitCx = isNarrow ? (this.w * 0.5) : (this.w - Math.min(this.w * 0.27, 345));
+          const orbitCy = this.h - (isNarrow ? 94 : 98);
+          const padX = isNarrow ? 68 : 88;
+          const padY = 44;
+          for (const item of this.satEls) {
+            const theta = item.horizonAngle - this.rotY + 0.36;
+            const sinT = Math.sin(theta);
+            const cosT = Math.cos(theta);
+            const depthNorm = (cosT + 1) * 0.5; // 1 = 前景最近, 0 = 地平線遠側
+            const rawX = orbitCx + sinT * rx;
+            const rawY = orbitCy + cosT * ry - sinT * 10;
+            const cxCard = Math.max(padX, Math.min(this.w - padX, rawX));
+            const cyCard = Math.max(padY, Math.min(this.h - padY, rawY));
+            const cardScale = 0.80 + depthNorm * 0.26;
+            const yaw = -sinT * 18 + item.hoverTiltY;
+            const pitch = item.hoverTiltX;
+            const bright = 0.78 + depthNorm * 0.26;
 
-          const padX = Math.min(162, this.w * 0.20);
-          const padY = Math.min(122, this.h * 0.22);
-          const cxCard = Math.max(padX, Math.min(this.w - padX, p.sx));
-          const cyCard = Math.max(padY, Math.min(this.h - padY, p.sy));
+            item.el.style.transform =
+              `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) perspective(900px) rotateY(${yaw.toFixed(1)}deg) rotateX(${pitch.toFixed(1)}deg) scale(${cardScale.toFixed(3)})`;
+            item.el.style.opacity = (0.72 + depthNorm * 0.28).toFixed(2);
+            item.el.style.filter = `brightness(${bright.toFixed(2)})`;
+            item.el.style.zIndex = String(42 + Math.round(depthNorm * 14));
+          }
+        } else {
+          const rOrb = 2.28;
+          for (const item of this.satEls) {
+            const def = item.def;
+            const x3 = Math.sin(def.baseAngle) * rOrb;
+            const y3 = def.elevY;
+            const z3 = Math.cos(def.baseAngle) * rOrb;
+            const p = this._projectToScreen(mvp, modelView, x3, y3, z3);
+            const relZ = p.vz + this.camDist; // > 0 在球體前方，< 0 在球體後方！
+            const depthNorm = Math.max(0, Math.min(1, (relZ + rOrb) / (rOrb * 2)));
 
-          const cardScale = 0.76 + depthNorm * 0.34;
-          const isFront = relZ >= -0.08;
-          // 依卡片在 3D 球體空間中的切面方向產生真實 3D 側傾角 + 滑鼠追蹤傾角
-          const baseYaw = -Math.max(-32, Math.min(32, (p.vx / rOrb) * 28));
-          const basePitch = Math.max(-14, Math.min(14, (p.vy / rOrb) * 14));
-          const finalYaw = baseYaw + item.hoverTiltY;
-          const finalPitch = basePitch + item.hoverTiltX;
-          const depthBlur = isFront ? 0 : ((1 - depthNorm) * 1.6);
-          const bright = 0.70 + depthNorm * 0.34;
+            const padX = Math.min(162, this.w * 0.20);
+            const padY = Math.min(122, this.h * 0.22);
+            const cxCard = Math.max(padX, Math.min(this.w - padX, p.sx));
+            const cyCard = Math.max(padY, Math.min(this.h - padY, p.sy));
 
-          item.el.style.transform =
-            `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) perspective(950px) rotateY(${finalYaw.toFixed(1)}deg) rotateX(${finalPitch.toFixed(1)}deg) scale(${cardScale.toFixed(3)})`;
-          item.el.style.opacity = (0.56 + depthNorm * 0.44).toFixed(2);
-          item.el.style.filter = depthBlur > 0.15
-            ? `blur(${depthBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`
-            : `brightness(${bright.toFixed(2)})`;
-          // 關鍵真 3D 遮擋：球體後方 z-index: 2~3（在 WebGL z:5 後面），球體前方 z-index: 12~19（在 WebGL z:5 前面）！
-          item.el.style.zIndex = isFront ? String(12 + Math.round(depthNorm * 7)) : String(2 + Math.round(depthNorm * 2));
+            const cardScale = 0.76 + depthNorm * 0.34;
+            const isFront = relZ >= -0.08;
+            // 依卡片在 3D 球體空間中的切面方向產生真實 3D 側傾角 + 滑鼠追蹤傾角
+            const baseYaw = -Math.max(-32, Math.min(32, (p.vx / rOrb) * 28));
+            const basePitch = Math.max(-14, Math.min(14, (p.vy / rOrb) * 14));
+            const finalYaw = baseYaw + item.hoverTiltY;
+            const finalPitch = basePitch + item.hoverTiltX;
+            const depthBlur = isFront ? 0 : ((1 - depthNorm) * 1.6);
+            const bright = 0.70 + depthNorm * 0.34;
+
+            item.el.style.transform =
+              `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) perspective(950px) rotateY(${finalYaw.toFixed(1)}deg) rotateX(${finalPitch.toFixed(1)}deg) scale(${cardScale.toFixed(3)})`;
+            item.el.style.opacity = (0.56 + depthNorm * 0.44).toFixed(2);
+            item.el.style.filter = depthBlur > 0.15
+              ? `blur(${depthBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`
+              : `brightness(${bright.toFixed(2)})`;
+            // 關鍵真 3D 遮擋：球體後方 z-index: 2~3（在 WebGL z:5 後面），球體前方 z-index: 12~19（在 WebGL z:5 前面）！
+            item.el.style.zIndex = isFront ? String(12 + Math.round(depthNorm * 7)) : String(2 + Math.round(depthNorm * 2));
+          }
         }
       }
 
@@ -2434,9 +2546,7 @@
     const bgCanvas = document.getElementById('starfield-canvas');
     let bgSky = null;
     if (bgCanvas) {
-      bgSky = activePageName === 'hub'
-        ? createCosmicPanorama(bgCanvas)
-        : createStarfield(bgCanvas, { count: 220 });
+      bgSky = createCosmicPanorama(bgCanvas);
     }
 
     // 進頁字體解碼揭幕（DSH 風格：眉標、主標、軌道識別牌與星圖 HUD 徽章快速收斂定格）
@@ -2450,20 +2560,45 @@
       setTimeout(() => cipherReveal(b, 380), i * 110);
     });
 
-    // 子分頁底右常駐：巨型 3D 神經網絡星球地平線（螢幕中間至右下方）
+    // 子分頁底右常駐：可轉動巨型 3D 神經網絡星球地平線 ＋ 四張環繞衛星分頁 ＋ 360° 全景星海聯動
     const SUB_ORB_TINTS = {
       search: [0.36, 0.90, 0.95],
       pages: [0.98, 0.75, 0.22],
       sites: [0.38, 0.68, 1.0],
       images: [0.78, 0.52, 1.0]
     };
+    const SUB_INITIAL_ROTY = {
+      search: 0,
+      images: Math.PI / 2,
+      sites: Math.PI,
+      pages: -Math.PI / 2
+    };
+    const hubModal = document.getElementById('hub-modal');
+    const isModalOpen = () => !!(hubModal && hubModal.classList.contains('open'));
+    const hasPanorama = !!(bgSky && typeof bgSky.setAngles === 'function');
     const horizonGl = document.getElementById('planet-horizon-gl');
     const horizonLabels = document.getElementById('planet-horizon-labels');
+    const horizonSats = document.getElementById('planet-horizon-sats');
+    let horizonCosmos = null;
     if (horizonGl && activePageName && activePageName !== 'hub') {
-      new OrbitalCosmos3D(horizonGl, {
+      const initRotY = SUB_INITIAL_ROTY[activePageName] != null ? SUB_INITIAL_ROTY[activePageName] : 0;
+      if (hasPanorama) bgSky.setAngles(initRotY, 0.34, 0, true);
+      horizonCosmos = new OrbitalCosmos3D(horizonGl, {
         horizon: true,
+        activePage: activePageName,
+        initialRotY: initRotY,
+        initialRotX: 0.34,
         labelCanvas: horizonLabels,
-        tint: SUB_ORB_TINTS[activePageName] || [0.42, 0.90, 1.0]
+        satLayer: horizonSats,
+        hasDynamicSky: hasPanorama,
+        dynamicTint: true,
+        tint: SUB_ORB_TINTS[activePageName] || [0.42, 0.90, 1.0],
+        onRotate: hasPanorama ? (ry, rx, spd) => { if (!isModalOpen()) bgSky.setAngles(ry, rx, spd); } : null
+      });
+      document.querySelectorAll('[data-turn-horizon]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          horizonCosmos.turnBy(Number(btn.dataset.turnHorizon) * (Math.PI / 2));
+        });
       });
     }
 
@@ -2485,14 +2620,13 @@
     const inlineSats = document.getElementById('orbital-sats-inline');
     let inlineCosmos = null;
     if (inlineCanvas && inlineSats) {
-      const hasPanorama = !!(bgSky && typeof bgSky.setAngles === 'function');
       inlineCosmos = new OrbitalCosmos3D(inlineCanvas, {
         labelCanvas: inlineLabels,
         satLayer: inlineSats,
         stageEl: document.querySelector('.hub-only-main') || inlineCanvas.parentElement,
         hasDynamicSky: hasPanorama,
         dynamicTint: true,
-        onRotate: hasPanorama ? (ry, rx, spd) => bgSky.setAngles(ry, rx, spd) : null
+        onRotate: hasPanorama ? (ry, rx, spd) => { if (!isModalOpen()) bgSky.setAngles(ry, rx, spd); } : null
       });
       document.querySelectorAll('[data-turn-inline]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -2501,7 +2635,6 @@
       });
     }
 
-    const hubModal = document.getElementById('hub-modal');
     let modalCosmos = null;
     function openHubModal() {
       if (!hubModal) return;
@@ -2510,7 +2643,13 @@
       const ml = document.getElementById('orbital-labels-modal');
       const ms = document.getElementById('orbital-sats-modal');
       if (mc && ms && !modalCosmos) {
-        modalCosmos = new OrbitalCosmos3D(mc, { labelCanvas: ml, satLayer: ms });
+        modalCosmos = new OrbitalCosmos3D(mc, {
+          labelCanvas: ml,
+          satLayer: ms,
+          hasDynamicSky: hasPanorama,
+          dynamicTint: true,
+          onRotate: hasPanorama ? (ry, rx, spd) => { if (isModalOpen()) bgSky.setAngles(ry, rx, spd); } : null
+        });
         document.querySelectorAll('[data-turn-modal]').forEach(btn => {
           btn.addEventListener('click', () => {
             modalCosmos.turnBy(Number(btn.dataset.turnModal) * (Math.PI / 2));
@@ -2531,7 +2670,7 @@
       window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeHubModal(); });
     }
 
-    const awakening = createAwakeningController({ getInlineCosmos: () => inlineCosmos });
+    const awakening = createAwakeningController({ getInlineCosmos: () => inlineCosmos || horizonCosmos });
     document.querySelectorAll('[data-replay-awakening]').forEach(btn => {
       btn.addEventListener('click', () => awakening.open({ forceSimulate: false }));
     });
