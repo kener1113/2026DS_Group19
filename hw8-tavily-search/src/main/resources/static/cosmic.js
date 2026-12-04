@@ -157,8 +157,8 @@
     return baseHref + sep + 'q=' + encodeURIComponent(q);
   }
 
-  function warpNavigate(baseHref, satId) {
-    const target = buildTargetHref(baseHref);
+  function warpNavigate(baseHref, satId, preserveQuery = true) {
+    const target = preserveQuery ? buildTargetHref(baseHref) : baseHref;
     const warp = document.getElementById('warp-transition');
     if (warp) {
       warp.classList.add('active');
@@ -1154,6 +1154,10 @@
       this.rotX = opts.initialRotX != null ? opts.initialRotX : (this.horizon ? 0.34 : 0.24);
       this._prevRotY = this.rotY;
       this._prevRotX = this.rotX;
+      this.globeAutoSpin = 0;   // 主頁神經球獨立自轉累積角
+      this.orbitPhase = 0;      // 主頁四張衛星分頁公轉累積角
+      this.orbitSpeedScale = 1; // 滑鼠停駐卡片時平滑降速方便點擊
+      this._planetPointerDown = false;
       this.velY = 0;
       this.velX = 0;
       this.targetRotY = null;
@@ -1350,7 +1354,7 @@
         sites: Math.PI,
         pages: -Math.PI / 2
       };
-      this.satEls = SATELLITES_DEF.map(def => {
+      this.satEls = SATELLITES_DEF.map((def, idx) => {
         const a = document.createElement('a');
         const isCurrent = this.activePage && this.activePage === def.id;
         a.className = this.horizon
@@ -1369,25 +1373,40 @@
             <div class="horizon-sat-title">${def.title}</div>`;
         } else {
           a.innerHTML = `
-            <div class="sat-page-bar">
-              <span class="sat-dots"><i></i><i></i><i></i></span>
-              <span class="sat-url-pill">${def.urlLabel}</span>
-            </div>
-            <div class="sat-page-body">
-              <div class="sat-page-head">
-                <span class="sat-page-title">${def.title}</span>
+            <div class="sat-card-spin">
+              <div class="sat-card-face sat-card-front">
+                <div class="sat-page-bar">
+                  <span class="sat-dots"><i></i><i></i><i></i></span>
+                  <span class="sat-url-pill">${def.urlLabel}</span>
+                </div>
+                <div class="sat-page-body">
+                  <div class="sat-page-head">
+                    <span class="sat-page-title">${def.title}</span>
+                  </div>
+                  <div class="sat-page-desc">${def.sub}</div>
+                  <div class="sat-preview">${def.previewHtml}</div>
+                </div>
               </div>
-              <div class="sat-page-desc">${def.sub}</div>
-              <div class="sat-preview">${def.previewHtml}</div>
+              <div class="sat-card-face sat-card-back" aria-hidden="true">
+                <div class="sat-back-ring"></div>
+                <div class="sat-back-title">${def.title}</div>
+                <div class="sat-back-route">${def.urlLabel}</div>
+              </div>
             </div>`;
         }
         const item = {
           def,
           el: a,
+          spinEl: a.querySelector('.sat-card-spin'),
           horizonAngle: HORIZON_ANGLE[def.id] != null ? HORIZON_ANGLE[def.id] : 0,
+          selfSpin: idx * (Math.PI * 0.48),
+          hovered: false,
           hoverTiltX: 0,
           hoverTiltY: 0
         };
+        a.addEventListener('pointerenter', () => {
+          item.hovered = true;
+        });
         a.addEventListener('pointermove', (e) => {
           const r = a.getBoundingClientRect();
           const nx = ((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2;
@@ -1396,6 +1415,7 @@
           item.hoverTiltX = -ny * 10;
         });
         a.addEventListener('pointerleave', () => {
+          item.hovered = false;
           item.hoverTiltX = 0;
           item.hoverTiltY = 0;
         });
@@ -1412,20 +1432,43 @@
       });
     }
 
+    _hitTestHorizonPlanet(clientX, clientY) {
+      const aspect = this.w / Math.max(1, this.h);
+      const hx = aspect < 1.1 ? 0.18 : this.offsetX;
+      const hy = this.offsetY;
+      const cz = -this.camDist;
+      const ndcX = (clientX / Math.max(1, this.w)) * 2 - 1;
+      const ndcY = 1 - (clientY / Math.max(1, this.h)) * 2;
+      const tanH = Math.tan(this.fovRad * 0.5);
+      const rx = ndcX * aspect * tanH;
+      const ry = ndcY * tanH;
+      const rz = -1.0;
+      const rLen = Math.hypot(rx, ry, rz) || 1;
+      const dx = rx / rLen, dy = ry / rLen, dz = rz / rLen;
+      const proj = hx * dx + hy * dy + cz * dz;
+      if (proj <= 0) return false;
+      const dist2 = (hx * hx + hy * hy + cz * cz) - proj * proj;
+      return dist2 <= 1.12 * 1.12;
+    }
+
     _bindEvents() {
       this._onResize = () => this.resize();
       window.addEventListener('resize', this._onResize);
       if (this.mini) return;
 
       if (this.horizon) {
-        // 子分頁：拖曳背景空白星空、Shift+滾輪或水平手勢即可連同底右星球、四張環繞子分頁與 360° 星海一同旋轉
+        const isInteractiveEl = (target) => !!(target && target.closest(
+          'a, button, input, select, textarea, label, form, table, article, details, summary, .card, .sat-page-card, .horizon-sat-card, .chip, .modes, header, footer, h1, h2, h3, p'
+        ));
+        // 子分頁：拖曳空白處可轉動地平線星球與 360° 星海；直接點擊底右星球本身則躍遷返回主頁 /
         document.addEventListener('pointerdown', (e) => {
           const hubModal = document.getElementById('hub-modal');
           const awake = document.getElementById('awakening-stage');
           if ((hubModal && hubModal.classList.contains('open')) || (awake && awake.classList.contains('active'))) return;
-          if (e.target.closest('a, button, input, select, textarea, label, form, table, article, details, summary, .card, .sat-page-card, .horizon-sat-card, .chip, .modes, header, footer, h1, h2, h3, p')) return;
+          if (isInteractiveEl(e.target)) return;
           this.dragging = true;
           this.dragMoved = 0;
+          this._planetPointerDown = this._hitTestHorizonPlanet(e.clientX, e.clientY);
           this.targetRotY = null;
           this.dragX = e.clientX;
           this.dragY = e.clientY;
@@ -1433,7 +1476,17 @@
           this.velX = 0;
         });
         window.addEventListener('pointermove', (e) => {
-          if (!this.dragging) return;
+          if (!this.dragging) {
+            const hubModal = document.getElementById('hub-modal');
+            const awake = document.getElementById('awakening-stage');
+            if ((hubModal && hubModal.classList.contains('open')) || (awake && awake.classList.contains('active'))) {
+              document.body.style.cursor = '';
+              return;
+            }
+            const onPlanet = !isInteractiveEl(e.target) && this._hitTestHorizonPlanet(e.clientX, e.clientY);
+            document.body.style.cursor = onPlanet ? 'pointer' : '';
+            return;
+          }
           const dx = e.clientX - this.dragX;
           const dy = e.clientY - this.dragY;
           this.dragMoved += Math.hypot(dx, dy);
@@ -1444,7 +1497,15 @@
           this.dragX = e.clientX;
           this.dragY = e.clientY;
         });
-        const endDrag = () => { this.dragging = false; };
+        const endDrag = (e) => {
+          const wasClickOnPlanet = this.dragging && this._planetPointerDown && this.dragMoved < 6;
+          this.dragging = false;
+          this._planetPointerDown = false;
+          if (wasClickOnPlanet && e && e.type === 'pointerup') {
+            document.body.style.cursor = '';
+            warpNavigate('/', 'hub', false);
+          }
+        };
         window.addEventListener('pointerup', endDrag);
         window.addEventListener('pointercancel', endDrag);
 
@@ -1611,15 +1672,28 @@
         ];
       }
 
+      const hoveredAny = !this.horizon && !this.mini && this.satEls.some(it => it.hovered);
+      if (!this.horizon && !this.mini) {
+        // 主頁中央神經網絡球持續優雅自轉；滑鼠未拖曳且未停駐卡片時四張衛星分頁同步公轉
+        if (!this.dragging) this.globeAutoSpin += dt * 0.24;
+        const targetOrbitScale = (this.dragging || hoveredAny) ? 0.0 : 1.0;
+        this.orbitSpeedScale += (targetOrbitScale - this.orbitSpeedScale) * Math.min(1, dt * 6.0);
+        this.orbitPhase += dt * 0.22 * this.orbitSpeedScale;
+      }
+
       const aspect = this.w / Math.max(1, this.h);
       const proj = mat4Perspective(this.fovRad, aspect, 0.1, 60.0);
       // 響應式調整地平線水平偏移：寬螢幕置於中右，窄螢幕略收斂置中下
       const hx = this.horizon ? (aspect < 1.1 ? 0.18 : this.offsetX) : 0;
       const hy = this.horizon ? this.offsetY : 0;
       const view = mat4Translate(hx, hy, -this.camDist);
-      const rot = mat4Mul(mat4RotX(this.rotX), mat4RotY(this.rotY));
+      const rot = mat4Mul(mat4RotX(this.rotX), mat4RotY(this.rotY + this.globeAutoSpin));
       const modelView = mat4Mul(view, rot);
       const mvp = mat4Mul(proj, modelView);
+      // 衛星公轉專用矩陣（結合使用者拖曳 rotY + 持續公轉 orbitPhase，與球體自轉速率自然錯開更具天體層次）
+      const satRot = mat4Mul(mat4RotX(this.rotX), mat4RotY(this.rotY + this.orbitPhase));
+      const satModelView = mat4Mul(view, satRot);
+      const satMvp = mat4Mul(proj, satModelView);
 
       // 3D 背景星場帶較慢的視差旋轉（拖曳球體時能感受身在 3D 太空艙中）
       const bgRot = mat4Mul(mat4RotX(this.rotX * 0.35), mat4RotY(this.rotY * 0.35));
@@ -1721,8 +1795,8 @@
             const sx3 = Math.sin(def.baseAngle) * rOrb;
             const sy3 = def.elevY;
             const sz3 = Math.cos(def.baseAngle) * rOrb;
-            const pCard = this._projectToScreen(mvp, modelView, sx3, sy3, sz3);
-            const pSurf = this._projectToScreen(mvp, modelView, sx3 / rOrb * 1.08, sy3 * 0.45, sz3 / rOrb * 1.08);
+            const pCard = this._projectToScreen(satMvp, satModelView, sx3, sy3, sz3);
+            const pSurf = this._projectToScreen(satMvp, satModelView, sx3 / rOrb * 1.08, sy3 * 0.45, sz3 / rOrb * 1.08);
             const isFront = pCard.vz > -this.camDist;
             if (!isFront) continue;
             const grad = lctx.createLinearGradient(pSurf.sx, pSurf.sy, pCard.sx, pCard.sy);
@@ -1832,12 +1906,22 @@
           }
         } else {
           const rOrb = 2.28;
+          const TWO_PI = Math.PI * 2;
           for (const item of this.satEls) {
             const def = item.def;
+            // 四張衛星分頁各自 3D 軸向自轉（滑鼠移上卡片時平滑翻正正面方便閱讀與點擊）
+            if (item.hovered) {
+              const nearestFront = Math.round(item.selfSpin / TWO_PI) * TWO_PI;
+              item.selfSpin += (nearestFront - item.selfSpin) * Math.min(1, dt * 9.0);
+            } else {
+              item.selfSpin += dt * 0.46;
+            }
+            const selfSpinDeg = (item.selfSpin * 180) / Math.PI;
+
             const x3 = Math.sin(def.baseAngle) * rOrb;
             const y3 = def.elevY;
             const z3 = Math.cos(def.baseAngle) * rOrb;
-            const p = this._projectToScreen(mvp, modelView, x3, y3, z3);
+            const p = this._projectToScreen(satMvp, satModelView, x3, y3, z3);
             const relZ = p.vz + this.camDist; // > 0 在球體前方，< 0 在球體後方！
             const depthNorm = Math.max(0, Math.min(1, (relZ + rOrb) / (rOrb * 2)));
 
@@ -1848,16 +1932,20 @@
 
             const cardScale = 0.76 + depthNorm * 0.34;
             const isFront = relZ >= -0.08;
-            // 依卡片在 3D 球體空間中的切面方向產生真實 3D 側傾角 + 滑鼠追蹤傾角
-            const baseYaw = -Math.max(-32, Math.min(32, (p.vx / rOrb) * 28));
+            // 依卡片在 3D 軌道上的切面方向 + 持續 360° 雙面自轉角 + 滑鼠追蹤傾角
+            const baseYaw = -Math.max(-24, Math.min(24, (p.vx / rOrb) * 22));
             const basePitch = Math.max(-14, Math.min(14, (p.vy / rOrb) * 14));
-            const finalYaw = baseYaw + item.hoverTiltY;
+            const finalYaw = baseYaw + selfSpinDeg + item.hoverTiltY;
             const finalPitch = basePitch + item.hoverTiltX;
             const depthBlur = isFront ? 0 : ((1 - depthNorm) * 1.6);
             const bright = 0.70 + depthNorm * 0.34;
 
             item.el.style.transform =
-              `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) perspective(950px) rotateY(${finalYaw.toFixed(1)}deg) rotateX(${finalPitch.toFixed(1)}deg) scale(${cardScale.toFixed(3)})`;
+              `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) scale(${cardScale.toFixed(3)})`;
+            if (item.spinEl) {
+              item.spinEl.style.transform =
+                `perspective(1050px) rotateY(${finalYaw.toFixed(1)}deg) rotateX(${finalPitch.toFixed(1)}deg)`;
+            }
             item.el.style.opacity = (0.56 + depthNorm * 0.44).toFixed(2);
             item.el.style.filter = depthBlur > 0.15
               ? `blur(${depthBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`
@@ -2016,19 +2104,19 @@
 
   function createAwakeningController(hooks = {}) {
     const getInlineCosmos = typeof hooks.getInlineCosmos === 'function' ? hooks.getInlineCosmos : () => null;
-    // 高精細透明背景純雙眸 PNG（1376x421，僅保留一雙發光銀睫星眸，背景完全透明融入星空）右側瞳孔精準座標
-    const EYES_ASPECT = 1376 / 421;
-    const EYE_U = 0.7333;
-    const EYE_V = 0.5475;
-    const EYE_RX = 0.0805;
-    const EYE_RY = 0.2580;
+    // 寫實微距攝影透明背景正面雙眸 PNG（1357x467，真實睫毛與眼瞼過渡、背景 100% 透明融入星空）右側虹膜精準座標
+    const EYES_ASPECT = 1357 / 467;
+    const EYE_U = 0.7340;
+    const EYE_V = 0.5060;
+    const EYE_RX = 0.0785;
+    const EYE_RY = 0.2040;
     const WELCOME_MSG = '歡迎回來，迷因偵探';
 
-    // 預載透明背景閉眼／睜眼高清 PNG（零解碼卡頓）
+    // 預載透明背景寫實閉眼／睜眼高清 PNG（附版本參數避免瀏覽器快取舊圖）
     const imgClosed = new Image();
-    imgClosed.src = '/img/eyes-front-closed.png';
+    imgClosed.src = '/img/eyes-front-closed.png?v=3';
     const imgOpen = new Image();
-    imgOpen.src = '/img/eyes-front-open.png';
+    imgOpen.src = '/img/eyes-front-open.png?v=3';
 
     let stage = null;
     let canvas = null;
@@ -2398,13 +2486,13 @@
           ctx.fill();
           ctx.restore();
 
-          // 動漫眼眸左上角微亮角膜高光（讓神經網絡球真實融於水潤星瞳之中）
-          const hlX = camCenterX - rx * 0.36;
+          // 寫實角膜左上角柔和反光高光（讓神經網絡球真實融於水潤寫實瞳孔之中）
+          const hlX = camCenterX - rx * 0.34;
           const hlY = camCenterY - ry * 0.34;
-          const hlR = Math.max(2.2, rx * 0.18);
+          const hlR = Math.max(2.2, rx * 0.16);
           const hlg = ctx.createRadialGradient(hlX, hlY, 0, hlX, hlY, hlR);
-          hlg.addColorStop(0, `rgba(255, 255, 255, ${(irisGlowAlpha * 0.86).toFixed(3)})`);
-          hlg.addColorStop(0.5, `rgba(205, 245, 255, ${(irisGlowAlpha * 0.34).toFixed(3)})`);
+          hlg.addColorStop(0, `rgba(255, 255, 255, ${(irisGlowAlpha * 0.58).toFixed(3)})`);
+          hlg.addColorStop(0.5, `rgba(205, 245, 255, ${(irisGlowAlpha * 0.24).toFixed(3)})`);
           hlg.addColorStop(1, 'rgba(205, 245, 255, 0)');
           ctx.fillStyle = hlg;
           ctx.beginPath();
