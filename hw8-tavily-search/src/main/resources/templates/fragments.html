@@ -1,22 +1,22 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><body>
-<!-- 全站共用深空背景層、躍遷層與彈出式星圖中樞 -->
+<!-- 全站共用深空背景層、躍遷層與彈出式 3D 星圖中樞 -->
 <th:block th:fragment="cosmic-shell">
 <canvas id="starfield-canvas" aria-hidden="true"></canvas>
 <div id="warp-transition" aria-hidden="true"></div>
-<div class="hub-modal" id="hub-modal" role="dialog" aria-modal="true" aria-label="多語文字神經行星與四顆搜尋衛星">
+<div class="hub-modal" id="hub-modal" role="dialog" aria-modal="true" aria-label="多語文字神經行星與四張 3D 搜尋衛星分頁">
   <div class="hub-modal-inner">
     <button type="button" class="cosmic-btn hub-modal-close" id="hub-modal-close">✕ 關閉星圖 [ESC]</button>
     <div class="orbital-stage">
       <div class="orbital-hud-top">
-        <span class="orbital-hud-badge">NEURAL LEXICON GLOBE · 4-SATELLITE ARRAY</span>
-        <span class="orbital-hud-badge" th:text="|UPLINK: ${apiState}|">UPLINK: ONLINE</span>
+        <span class="orbital-hud-badge">NEURAL LEXICON GLOBE · 4-PAGE 3D ARRAY</span>
+        <span class="orbital-hud-badge hub-modal-uplink" th:text="|UPLINK: ${apiState}|">UPLINK: ONLINE</span>
       </div>
       <canvas class="globe-canvas" id="orbital-globe-modal"></canvas>
       <canvas class="label-canvas" id="orbital-labels-modal" aria-hidden="true"></canvas>
       <div class="sat-layer" id="orbital-sats-modal"></div>
       <div class="orbital-hud-bottom">
-        <span>拖曳中央神經網絡球體即可帶動四張頁面卡片同步 3D 轉動 · 點擊任一頁面直接進入</span>
+        <span>拖曳中央 3D 神經網絡球帶動四張頁面同步旋轉 · 點擊任一頁面立即進入</span>
         <span class="orbital-turn-controls">
           <button type="button" class="orbital-turn-btn" data-turn-modal="-1">◀ 轉動</button>
           <button type="button" class="orbital-turn-btn" data-turn-modal="1">轉動 ▶</button>
@@ -27,18 +27,15 @@
 </div>
 </th:block>
 
-<!-- Stage 5：每一頁共用的導覽列，切換功能時保留目前的查詢字串，並附帶 API 狀態與星圖/覺醒快捷鍵 -->
-<nav class="modes" th:fragment="modes(active, q)" aria-label="功能切換">
-<a th:href="${q == null or q.isEmpty()} ? @{/} : @{/(q=${q})}" th:classappend="${active == 'search'} ? 'on'">搜尋</a>
-<a th:href="${q == null or q.isEmpty()} ? @{/pages} : @{/pages(q=${q})}" th:classappend="${active == 'pages'} ? 'on'">網頁排名 <small>S1·3</small></a>
-<a th:href="${q == null or q.isEmpty()} ? @{/sites} : @{/sites(q=${q})}" th:classappend="${active == 'sites'} ? 'on'">網站排名 <small>S2·3</small></a>
-<a th:href="${q == null or q.isEmpty()} ? @{/images} : @{/images(q=${q})}" th:classappend="${active == 'images'} ? 'on'">圖片重排 <small>S3</small></a>
-<div class="modes-tools">
-  <span class="api-pill" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiReady} ? '後端 API 通道就緒，觀測者之眼可喚醒' : '尚未設定 TAVILY_API_KEY，處於閉眼待機狀態'"><i class="dot"></i><span th:text="|API ${apiState}|">API STANDBY</span></span>
-  <button type="button" class="cosmic-btn" data-open-hub="true" title="開啟中央多語文字神經行星與四顆搜尋衛星">🪐 星圖中樞</button>
-  <button type="button" class="cosmic-btn" data-replay-awakening="true" title="重播右側人物閉眼→睜眼→穿梭進入星系動畫">👁 覺醒演出</button>
-  <span class="demo-flag" th:if="${demoMode == 'REPLAY'}" title="不連網，使用彩排時錄下的存檔">● 離線重播模式</span>
-  <span class="demo-flag rec" th:if="${demoMode == 'RECORD'}" title="即時連網，並把結果存檔供離線重播">● 錄製中</span>
-</div>
+<!-- 極簡星際狀態與控制列（由 3D 衛星分頁取代傳統上方四格快速索引） -->
+<nav class="modes" th:fragment="modes(active, q)" aria-label="星際導覽控制台">
+  <span class="orbit-current" th:text="${active == 'search'} ? 'ORBIT // SAT-01 全網主搜尋' : (${active == 'pages'} ? 'ORBIT // SAT-02 網頁排名 S1·3' : (${active == 'sites'} ? 'ORBIT // SAT-03 網站排名 S2·3' : 'ORBIT // SAT-04 圖片重排 S3'))">ORBIT // SAT-01</span>
+  <div class="modes-tools">
+    <span class="api-pill" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiReady} ? '後端 API 通道就緒，觀測者之眼可喚醒' : '尚未設定 TAVILY_API_KEY，處於閉眼待機狀態'"><i class="dot"></i><span th:text="|API ${apiState}|">API STANDBY</span></span>
+    <button type="button" class="cosmic-btn primary" data-open-hub="true" title="開啟 3D 多語文字神經行星與四張衛星分頁切換">🪐 星圖中樞</button>
+    <button type="button" class="cosmic-btn" data-replay-awakening="true" title="重播右側人物閉眼→睜眼→穿梭進入星系動畫">👁 覺醒演出</button>
+    <span class="demo-flag" th:if="${demoMode == 'REPLAY'}" title="不連網，使用彩排時錄下的存檔">● 離線重播模式</span>
+    <span class="demo-flag rec" th:if="${demoMode == 'RECORD'}" title="即時連網，並把結果存檔供離線重播">● 錄製中</span>
+  </div>
 </nav>
 </body></html>
