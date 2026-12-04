@@ -25,7 +25,7 @@
       rgb: [0.36, 0.88, 0.90],
       glow: 'rgba(92, 225, 230, 0.5)',
       baseAngle: -0.72,
-      elevY: 0.24,
+      elevY: 0.34,
       previewHtml: `
         <div class="mini-search-input"><span>白貓 蛤 梗圖…</span><span class="mini-search-btn"></span></div>
         <div class="mini-res-row"><span></span><span style="width:94%"></span></div>
@@ -42,7 +42,7 @@
       rgb: [0.75, 0.52, 0.99],
       glow: 'rgba(192, 132, 252, 0.52)',
       baseAngle: 0.85,
-      elevY: 0.18,
+      elevY: 0.28,
       previewHtml: `
         <div class="mini-img-grid">
           <div class="mini-img-tile" data-rank="#1"></div>
@@ -61,7 +61,7 @@
       rgb: [0.38, 0.65, 0.98],
       glow: 'rgba(96, 165, 250, 0.5)',
       baseAngle: 2.42,
-      elevY: -0.24,
+      elevY: -0.34,
       previewHtml: `
         <svg class="mini-bfs-svg" viewBox="0 0 140 42" xmlns="http://www.w3.org/2000/svg">
           <g stroke="rgba(96,165,250,0.55)" stroke-width="1.1" fill="none">
@@ -88,7 +88,7 @@
       rgb: [0.98, 0.75, 0.14],
       glow: 'rgba(251, 191, 36, 0.5)',
       baseAngle: 3.99,
-      elevY: -0.20,
+      elevY: -0.30,
       previewHtml: `
         <div class="mini-rank-row"><span>#1</span><span class="mini-rank-bar"><i style="width:92%"></i></span><span>14.4</span></div>
         <div class="mini-rank-row"><span>#2</span><span class="mini-rank-bar"><i style="width:68%"></i></span><span>9.6</span></div>
@@ -1137,7 +1137,7 @@
         // 牽引光線連接 3D 球面錨點與前景卡片（horizon 模式無周圍卡片）
         if (!this.horizon) {
           for (const def of SATELLITES_DEF) {
-            const rOrb = 2.08;
+            const rOrb = 2.28;
             const sx3 = Math.sin(def.baseAngle) * rOrb;
             const sy3 = def.elevY;
             const sz3 = Math.cos(def.baseAngle) * rOrb;
@@ -1222,7 +1222,7 @@
 
       // 同步層 B：四張真 3D 透視玻璃子分頁（完全使用同一組 3D MVP 矩陣，繞到球後時 z-index=2 真實被 WebGL 3D 地球遮擋！）
       if (!this.mini && this.satEls.length) {
-        const rOrb = 2.08;
+        const rOrb = 2.28;
         for (const item of this.satEls) {
           const def = item.def;
           const x3 = Math.sin(def.baseAngle) * rOrb;
@@ -1232,12 +1232,12 @@
           const relZ = p.vz + this.camDist; // > 0 在球體前方，< 0 在球體後方！
           const depthNorm = Math.max(0, Math.min(1, (relZ + rOrb) / (rOrb * 2)));
 
-          const padX = Math.min(118, this.w * 0.16);
-          const padY = 92;
+          const padX = Math.min(162, this.w * 0.20);
+          const padY = Math.min(122, this.h * 0.22);
           const cxCard = Math.max(padX, Math.min(this.w - padX, p.sx));
           const cyCard = Math.max(padY, Math.min(this.h - padY, p.sy));
 
-          const cardScale = 0.72 + depthNorm * 0.34;
+          const cardScale = 0.76 + depthNorm * 0.34;
           const isFront = relZ >= -0.08;
           // 依卡片在 3D 球體空間中的切面方向產生真實 3D 側傾角 + 滑鼠追蹤傾角
           const baseYaw = -Math.max(-32, Math.min(32, (p.vx / rOrb) * 28));
