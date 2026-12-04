@@ -6,20 +6,15 @@
 <div id="warp-transition" aria-hidden="true"></div>
 <div class="hub-modal" id="hub-modal" role="dialog" aria-modal="true" aria-label="多語文字神經行星與四張 3D 搜尋衛星分頁">
   <div class="hub-modal-inner">
-    <button type="button" class="cosmic-btn hub-modal-close" id="hub-modal-close">✕ 關閉星圖 [ESC]</button>
+    <button type="button" class="cosmic-btn hub-modal-close" id="hub-modal-close">✕ 關閉 [ESC]</button>
     <div class="orbital-stage">
-      <div class="orbital-hud-top">
-        <span class="orbital-hud-badge">NEURAL LEXICON GLOBE · 4-PAGE 3D ARRAY</span>
-        <span class="orbital-hud-badge hub-modal-uplink" th:text="|UPLINK: ${apiState}|">UPLINK: ONLINE</span>
-      </div>
       <canvas class="globe-canvas" id="orbital-globe-modal"></canvas>
       <canvas class="label-canvas" id="orbital-labels-modal" aria-hidden="true"></canvas>
       <div class="sat-layer" id="orbital-sats-modal"></div>
-      <div class="orbital-hud-bottom">
-        <span>拖曳中央 3D 神經網絡球帶動四張頁面同步旋轉 · 點擊任一頁面立即進入</span>
+      <div class="orbital-hud-bottom only-controls">
         <span class="orbital-turn-controls">
-          <button type="button" class="orbital-turn-btn" data-turn-modal="-1">◀ 轉動</button>
-          <button type="button" class="orbital-turn-btn" data-turn-modal="1">轉動 ▶</button>
+          <button type="button" class="orbital-turn-btn" data-turn-modal="-1" aria-label="逆時針轉動">◀</button>
+          <button type="button" class="orbital-turn-btn" data-turn-modal="1" aria-label="順時針轉動">▶</button>
         </span>
       </div>
     </div>
@@ -27,9 +22,8 @@
 </div>
 </th:block>
 
-<!-- 極簡星際狀態與控制列（由 3D 衛星分頁取代傳統上方四格快速索引） -->
-<nav class="modes" th:fragment="modes(active, q)" aria-label="星際導覽控制台">
-  <span class="orbit-current" th:text="${active == 'search'} ? 'ORBIT // SAT-01 全網主搜尋' : (${active == 'pages'} ? 'ORBIT // SAT-02 網頁排名 S1·3' : (${active == 'sites'} ? 'ORBIT // SAT-03 網站排名 S2·3' : 'ORBIT // SAT-04 圖片重排 S3'))">ORBIT // SAT-01</span>
+<!-- 極簡控制列：只保留實質功能（API 狀態、星圖中樞切換、覺醒演出重播與 Demo 模式標記） -->
+<nav class="modes" th:fragment="modes(active, q)" aria-label="星際控制台">
   <div class="modes-tools">
     <span class="api-pill" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiReady} ? '後端 API 通道就緒，觀測者之眼可喚醒' : '尚未設定 TAVILY_API_KEY，處於閉眼待機狀態'"><i class="dot"></i><span th:text="|API ${apiState}|">API STANDBY</span></span>
     <button type="button" class="cosmic-btn primary" data-open-hub="true" title="開啟 3D 多語文字神經行星與四張衛星分頁切換">🪐 星圖中樞</button>

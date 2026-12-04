@@ -1,22 +1,15 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · 圖片搜尋</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
-<body data-page="images" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">SAT-04 · IMAGE SEARCH · RE-RANKING</span></header>
+<body data-page="images" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
 <div th:replace="~{fragments :: modes('images', ${q})}"></div>
 <main>
 <section class="sub-hero">
   <div class="sub-hero-copy">
-    <p class="eyebrow">SAT-04 · CANDIDATE RETRIEVAL → EXACT-VERSION RANKING</p>
     <h1>描述一張梗圖，<span>找出那一版。</span></h1>
     <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據與梗圖信號重排：<br>FinalScore = (P + λ·K + μ·V + M) × 雜訊懲罰。P 是原始順位，K 是來源頁文字證據，V 是圖片描述，M 是梗圖專門站／特徵加權。缺少的證據記為 Missing，不加分。</p>
-    <div class="telemetry-strip">
-      <span class="tele-chip">RRF · MULTI-QUERY</span>
-      <span class="tele-chip">TOPIC-GATED +M</span>
-      <span class="tele-chip">HONEST MISSING</span>
-    </div>
   </div>
   <div class="sub-orb-frame" data-open-hub="true" title="點擊開啟完整 3D 星圖中樞切換衛星">
     <canvas class="sub-orb-canvas" data-sub-orb="images"></canvas>
-    <span class="sub-orb-caption">SAT-04 · VISION CORE</span>
   </div>
 </section>
 <section class="console-section image-console">

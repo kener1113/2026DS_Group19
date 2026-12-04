@@ -1041,6 +1041,9 @@ footer a:hover { color: var(--cyan); }
   color: rgba(182, 206, 238, 0.85);
   pointer-events: none;
 }
+.orbital-hud-bottom.only-controls {
+  justify-content: flex-end;
+}
 .orbital-turn-controls {
   display: inline-flex;
   gap: 7px;

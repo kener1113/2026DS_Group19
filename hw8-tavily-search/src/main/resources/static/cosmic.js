@@ -884,11 +884,9 @@
           <div class="sat-page-body">
             <div class="sat-page-head">
               <span class="sat-page-title">${def.title}</span>
-              <span class="sat-page-tag">${def.code}</span>
             </div>
             <div class="sat-page-desc">${def.sub}</div>
             <div class="sat-preview">${def.previewHtml}</div>
-            <div class="sat-enter-hint"><span class="sat-status-dot"></span><span>CLICK TO ENTER ↗</span></div>
           </div>`;
         const item = { def, el: a, hoverTiltX: 0, hoverTiltY: 0 };
         a.addEventListener('pointermove', (e) => {
@@ -1322,7 +1320,6 @@
                 <line x1="340" y1="439.9" x2="375" y2="439.9" stroke="#5ce1e6" stroke-width="1.1"/>
                 <line x1="534" y1="439.9" x2="569" y2="439.9" stroke="#5ce1e6" stroke-width="1.1"/>
               </g>
-              <text x="454.5" y="286" text-anchor="middle" fill="rgba(165,232,255,0.82)" font-family="monospace" font-size="14" letter-spacing="3" id="watcher-eye-tag">OCULAR CORE // CLOSED</text>
             </svg>
           </div>
         </section>
