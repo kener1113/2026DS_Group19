@@ -1703,84 +1703,142 @@
   }
 
   /* =====================================================================
-     3. 銀白星際觀測者四幕覺醒演出（滑鼠 3D 視差 + 睜眼 3D 星瞳行星 + 鏡頭光斑 + 3D 穿梭進瞳孔）
+     3. 真實瞳孔傳送門＋星際穿越開場（零卡頓單一 60fps Canvas，零額外 WebGL Context）
+        - 閉眼待機：不透明遮擋底層神經網絡頁，僅呈現人物與系統啟動狀態
+        - 睜眼瞬間：於虹膜座標 (0.4546, 0.4321) 切出柔邊透明窗口，直接映現底層真實神經網絡頁
+        - 推鏡穿越：鏡頭滑進瞳孔同時將底層真實頁放大，緊接 3D 星際光速隧道＋蟲洞波紋無縫抵達主頁
      ===================================================================== */
   function buildAwakeningOverlay() {
     const el = document.createElement('div');
     el.id = 'awakening-stage';
     el.innerHTML = `
+      <canvas id="awakening-portal-canvas"></canvas>
+      <div class="dsh-bg-banner" aria-hidden="true">MEMEDETECTIVE // ARCHIVE 019</div>
+      <div class="dsh-grid" aria-hidden="true"></div>
       <button type="button" class="awakening-skip" id="awakening-skip-btn">SKIP [ESC]</button>
-      <div class="awakening-bloom"></div>
-      <div id="awakening-camera">
-        <canvas id="awakening-stars"></canvas>
-        <div class="dsh-bg-banner" aria-hidden="true">MEMEDETECTIVE // ARCHIVE 019</div>
-        <div class="dsh-grid"></div>
-        <div class="dsh-frame"></div>
-        <div class="codex-scanline"></div>
-
-        <aside class="boot-console" aria-live="polite">
-          <div class="boot-kicker" id="boot-kicker-text">MEMEDETECTIVE // SYSTEM INIT<span class="boot-cursor"></span></div>
-          <h2 class="boot-title" id="boot-title-text">系統<span>啟動狀態</span></h2>
-          <p class="boot-sub" id="boot-sub-text">正在檢查後端 Tavily API 金鑰與搜尋服務連線狀態。</p>
-          <div class="boot-card">
-            <div class="boot-log-line" data-step="1"><span>[01] WEBGL 3D RENDERER</span><span class="ok">READY</span></div>
-            <div class="boot-log-line" data-step="2"><span>[02] NEURAL NETWORK GLOBE</span><span class="ok">READY</span></div>
-            <div class="boot-log-line" data-step="3"><span>[03] SEARCH &amp; RANKING MODULES</span><span class="ok">STANDBY</span></div>
-            <div class="boot-log-line" data-step="4"><span>[04] TAVILY_API_KEY</span><span id="boot-api-status" class="warn">CHECKING…</span></div>
-            <div class="boot-log-line" data-step="5"><span>[05] SEARCH SERVICE UPLINK</span><span id="boot-eye-status" class="err">OFFLINE</span></div>
-            <div class="boot-progress-wrap"><div class="boot-progress-bar" id="boot-progress-bar"></div></div>
-          </div>
-          <div class="boot-actions" id="boot-actions">
-            <button type="button" id="boot-preview-btn">預覽啟動動畫</button>
-            <button type="button" class="ghost" id="boot-enter-btn">直接進入介面</button>
-          </div>
-        </aside>
-
-        <section class="watcher-stage" aria-hidden="true">
-          <div class="watcher-wrap" id="watcher-wrap">
-            <img class="watcher-portrait watcher-img-closed" src="/img/watcher-closed.jpg" alt="">
-            <img class="watcher-portrait watcher-img-open" src="/img/watcher-open.jpg" alt="">
-
-            <div class="anamorphic-flare"></div>
-
-            <!-- 睜眼後在冰藍星瞳正中央映照出的真 3D WebGL 行星與光環 -->
-            <div class="eye-cosmos-box" id="eye-cosmos-box">
-              <canvas id="eye-cosmos-canvas"></canvas>
-            </div>
-
-            <svg class="watcher-hud-svg" viewBox="0 0 1000 1000" xmlns="http://www.w3.org/2000/svg">
-              <defs>
-                <linearGradient id="hudCyan" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#e0f7ff"/>
-                  <stop offset="50%" stop-color="#5ce1e6"/>
-                  <stop offset="100%" stop-color="#c084fc"/>
-                </linearGradient>
-              </defs>
-              <g class="eye-reticle-spin" opacity="0.45">
-                <circle cx="454.5" cy="439.9" r="96" fill="none" stroke="url(#hudCyan)" stroke-width="1.1" stroke-dasharray="6 10"/>
-                <circle cx="454.5" cy="439.9" r="134" fill="none" stroke="#60a5fa" stroke-width="0.85" stroke-dasharray="28 14 4 14"/>
-              </g>
-              <g class="eye-reticle-spin-rev" opacity="0.42">
-                <circle cx="454.5" cy="439.9" r="68" fill="none" stroke="#c084fc" stroke-width="0.95" stroke-dasharray="12 8"/>
-                <line x1="340" y1="439.9" x2="375" y2="439.9" stroke="#5ce1e6" stroke-width="1.1"/>
-                <line x1="534" y1="439.9" x2="569" y2="439.9" stroke="#5ce1e6" stroke-width="1.1"/>
-              </g>
-            </svg>
-          </div>
-        </section>
-      </div>
+      <aside class="boot-console" aria-live="polite">
+        <div class="boot-kicker" id="boot-kicker-text">MEMEDETECTIVE // SYSTEM INIT<span class="boot-cursor"></span></div>
+        <h2 class="boot-title" id="boot-title-text">系統<span>啟動狀態</span></h2>
+        <p class="boot-sub" id="boot-sub-text">正在檢查後端 Tavily API 金鑰與搜尋服務連線狀態。</p>
+        <div class="boot-card">
+          <div class="boot-log-line" data-step="1"><span>[01] WEBGL 3D RENDERER</span><span class="ok">READY</span></div>
+          <div class="boot-log-line" data-step="2"><span>[02] NEURAL NETWORK GLOBE</span><span class="ok">READY</span></div>
+          <div class="boot-log-line" data-step="3"><span>[03] SEARCH &amp; RANKING MODULES</span><span class="ok">STANDBY</span></div>
+          <div class="boot-log-line" data-step="4"><span>[04] TAVILY_API_KEY</span><span id="boot-api-status" class="warn">CHECKING…</span></div>
+          <div class="boot-log-line" data-step="5"><span>[05] SEARCH SERVICE UPLINK</span><span id="boot-eye-status" class="err">OFFLINE</span></div>
+          <div class="boot-progress-wrap"><div class="boot-progress-bar" id="boot-progress-bar"></div></div>
+        </div>
+        <div class="boot-actions" id="boot-actions">
+          <button type="button" id="boot-preview-btn">預覽啟動動畫</button>
+          <button type="button" class="ghost" id="boot-enter-btn">直接進入介面</button>
+        </div>
+      </aside>
     `;
     document.body.appendChild(el);
     return el;
   }
 
-  function createAwakeningController() {
+  function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+  function smoothstep(e0, e1, x) {
+    const t = clamp01((x - e0) / Math.max(1e-5, e1 - e0));
+    return t * t * (3 - 2 * t);
+  }
+  function easeInOutCubic(t) {
+    const x = clamp01(t);
+    return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  }
+  function easeOutCubic(t) {
+    const x = 1 - clamp01(t);
+    return 1 - x * x * x;
+  }
+  function easeOutQuart(t) {
+    const x = 1 - clamp01(t);
+    return 1 - x * x * x * x;
+  }
+
+  function drawCroppedImage(ctx, img, dx, dy, dw, dh, viewW, viewH) {
+    if (!img || !img.complete || !img.naturalWidth || dw <= 0 || dh <= 0) return;
+    const vx0 = Math.max(0, dx);
+    const vy0 = Math.max(0, dy);
+    const vx1 = Math.min(viewW, dx + dw);
+    const vy1 = Math.min(viewH, dy + dh);
+    if (vx1 <= vx0 || vy1 <= vy0) return;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const sx = ((vx0 - dx) / dw) * iw;
+    const sy = ((vy0 - dy) / dh) * ih;
+    const sw = ((vx1 - vx0) / dw) * iw;
+    const sh = ((vy1 - vy0) / dh) * ih;
+    ctx.drawImage(img, sx, sy, sw, sh, vx0, vy0, vx1 - vx0, vy1 - vy0);
+  }
+
+  function createAwakeningController(hooks = {}) {
+    const getInlineCosmos = typeof hooks.getInlineCosmos === 'function' ? hooks.getInlineCosmos : () => null;
+    const EYE_U = 0.4546;
+    const EYE_V = 0.4321;
+    const EYE_RX = 0.0252;
+    const EYE_RY = 0.0200;
+
+    // 預載閉眼／睜眼高清人像，確保睜眼瞬間零解碼卡頓
+    const imgClosed = new Image();
+    imgClosed.src = '/img/watcher-closed.jpg';
+    const imgOpen = new Image();
+    imgOpen.src = '/img/watcher-open.jpg';
+
     let stage = null;
-    let starCtrl = null;
-    let eyeCosmos = null;
+    let canvas = null;
+    let ctx = null;
+    let rafId = null;
     let timers = [];
     let pollId = null;
     let runningSequence = false;
+    let seqStart = 0;
+    let lastNow = 0;
+    let W = window.innerWidth;
+    let H = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let parallaxX = 0, parallaxY = 0;
+    let targetPx = 0, targetPy = 0;
+
+    // 底層真實神經網絡頁中心座標（用於鎖定放進瞳孔內並無縫還原 1:1）
+    let hubEl = null;
+    let globeEl = null;
+    let globeCx = W * 0.5;
+    let globeCy = H * 0.5;
+    let finalRotY = 0;
+    let revealedChrome = false;
+
+    // 待機深空微星與星際穿越光速星軌粒子
+    const idleStars = [];
+    const warpStars = [];
+    const WARP_COLORS = ['#e0f9ff', '#5ce1e6', '#60a5fa', '#c084fc', '#fde68a', '#ffffff'];
+
+    function initParticles() {
+      idleStars.length = 0;
+      for (let i = 0; i < 110; i++) {
+        idleStars.push({
+          x: Math.random(),
+          y: Math.random(),
+          r: 0.45 + Math.random() * 1.25,
+          ph: Math.random() * Math.PI * 2,
+          sp: 0.6 + Math.random() * 1.4
+        });
+      }
+      warpStars.length = 0;
+      for (let i = 0; i < 280; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 0.06 + Math.pow(Math.random(), 0.72) * 1.15;
+        const z = Math.random() * 1.45 + 0.06;
+        warpStars.push({
+          x: Math.cos(ang) * rad,
+          y: Math.sin(ang) * rad,
+          z,
+          prevZ: z,
+          color: WARP_COLORS[i % WARP_COLORS.length],
+          width: 0.9 + Math.random() * 1.5
+        });
+      }
+    }
+    initParticles();
 
     function clearTimers() {
       timers.forEach(t => clearTimeout(t));
@@ -1788,131 +1846,466 @@
       if (pollId) { clearInterval(pollId); pollId = null; }
     }
 
-    function alignCameraToEye() {
-      const box = document.getElementById('eye-cosmos-box');
-      const cam = document.getElementById('awakening-camera');
-      const bloom = stage ? stage.querySelector('.awakening-bloom') : null;
-      if (!box || !cam) return;
-      const r = box.getBoundingClientRect();
-      const ox = ((r.left + r.width * 0.5) / Math.max(1, window.innerWidth)) * 100;
-      const oy = ((r.top + r.height * 0.5) / Math.max(1, window.innerHeight)) * 100;
-      cam.style.transformOrigin = `${ox.toFixed(2)}% ${oy.toFixed(2)}%`;
-      if (bloom) {
-        bloom.style.background = `radial-gradient(circle at ${ox.toFixed(2)}% ${oy.toFixed(2)}%, #ffffff 0%, rgba(165, 243, 252, 0.94) 26%, rgba(56, 189, 248, 0.45) 56%, rgba(4, 7, 20, 0) 88%)`;
+    function measureHubGeometry() {
+      hubEl = document.querySelector('.hub-only-main');
+      globeEl = document.getElementById('orbital-globe-inline');
+      if (hubEl && globeEl) {
+        const prevT = hubEl.style.transform;
+        hubEl.style.transform = '';
+        const hr = hubEl.getBoundingClientRect();
+        const gr = globeEl.getBoundingClientRect();
+        globeCx = gr.left + gr.width * 0.5;
+        globeCy = gr.top + gr.height * 0.5;
+        hubEl.style.transformOrigin = `${(globeCx - hr.left).toFixed(2)}px ${(globeCy - hr.top).toFixed(2)}px`;
+        hubEl.style.transform = prevT;
+      } else {
+        globeCx = W * 0.5;
+        globeCy = H * 0.5;
       }
-      if (starCtrl) starCtrl.setOrigin(ox / 100, oy / 100);
+    }
+
+    function computeBasePortraitRect() {
+      if (W <= 860) {
+        const sz = Math.min(W * 0.94, H * 0.68);
+        return { size: sz, x: (W - sz) * 0.5, y: 0 };
+      }
+      const sz = Math.min(H * 1.08, W * 0.76);
+      return { size: sz, x: W - sz + W * 0.02, y: (H - sz) * 0.5 };
+    }
+
+    function resize() {
+      if (!canvas) return;
+      W = Math.max(1, window.innerWidth);
+      H = Math.max(1, window.innerHeight);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.floor(W * dpr);
+      canvas.height = Math.floor(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      measureHubGeometry();
+    }
+
+    function resetHubTransform() {
+      if (hubEl) {
+        hubEl.style.transform = '';
+        hubEl.style.transformOrigin = '';
+      }
+      document.body.classList.remove('portal-intro-active', 'portal-intro-reveal');
+    }
+
+    function stopLoop() {
+      if (rafId != null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
     }
 
     function close() {
       clearTimers();
+      stopLoop();
       runningSequence = false;
-      if (starCtrl) { starCtrl.stop(); starCtrl = null; }
-      if (eyeCosmos) { eyeCosmos.stop(); eyeCosmos = null; }
+      revealedChrome = false;
+      resetHubTransform();
       if (stage) {
-        stage.classList.remove('active', 'lines-drawn', 'phase-scan', 'phase-glitch', 'eye-open', 'phase-open', 'phase-dive', 'phase-bloom');
+        stage.classList.remove('active', 'phase-running');
       }
       try { sessionStorage.setItem('md_awakened', '1'); } catch (_) {}
+    }
+
+    function renderFrame(now) {
+      if (!stage || !stage.classList.contains('active')) {
+        rafId = null;
+        return;
+      }
+      const dt = Math.min(0.05, (now - lastNow) / 1000);
+      lastNow = now;
+      const tSec = now * 0.001;
+
+      parallaxX += (targetPx - parallaxX) * Math.min(1, dt * 6.5);
+      parallaxY += (targetPy - parallaxY) * Math.min(1, dt * 6.5);
+
+      const base = computeBasePortraitRect();
+      const baseEyeX = base.x + base.size * EYE_U;
+      const baseEyeY = base.y + base.size * EYE_V;
+
+      let openMix = 0;
+      let portalOpen = 0;
+      let portalBoost = 1;
+      let portraitZoom = 1;
+      let centerP = 0;
+      let veilAlpha = 1;
+      let warpIntensity = 0;
+      let anamorphicFlash = 0;
+      let irisGlowAlpha = 0;
+      let pxScale = 1;
+
+      if (runningSequence) {
+        const t = (now - seqStart) / 1000;
+        pxScale = Math.max(0, 1 - smoothstep(0.0, 0.45, t));
+
+        // 1. 睜眼與透明瞳孔窗口開啟（0.40s -> 1.05s）
+        const openP = smoothstep(0.40, 1.05, t);
+        openMix = openP;
+        portalOpen = smoothstep(0.46, 1.02, t);
+        anamorphicFlash = Math.sin(openP * Math.PI);
+
+        // 2. 凝視眼內神經球微推鏡（1.05s -> 1.50s）與正式俯衝穿入瞳孔（1.50s -> 2.48s）
+        const gentlePush = smoothstep(1.00, 1.50, t) * 0.24;
+        const diveP = easeInOutCubic((t - 1.50) / 0.98);
+        portraitZoom = 1.0 + gentlePush + diveP * 6.2;
+        centerP = easeInOutCubic((t - 1.25) / 1.05);
+        portalBoost = 1.0 + Math.pow(clamp01((t - 1.92) / 0.56), 2.0) * 6.0;
+        veilAlpha = 1.0 - smoothstep(2.02, 2.48, t);
+        irisGlowAlpha = portalOpen * (1.0 - smoothstep(1.85, 2.38, t));
+
+        // 3. 星際穿越光速隧道（2.18s -> 3.92s）
+        const warpIn = smoothstep(2.18, 2.58, t);
+        const warpOut = 1.0 - smoothstep(3.12, 3.92, t);
+        warpIntensity = warpIn * warpOut;
+
+        // 4. 同步操控底層真實神經網絡頁：先縮放對齊進瞳孔，再隨推鏡與星際穿越無縫還原至 1:1
+        const camX = baseEyeX + (globeCx - baseEyeX) * centerP + parallaxX * pxScale;
+        const camY = baseEyeY + (globeCy - baseEyeY) * centerP + parallaxY * pxScale;
+
+        let hubScale;
+        if (t < 1.50) {
+          hubScale = 0.088 + smoothstep(1.00, 1.50, t) * 0.026;
+        } else if (t < 2.46) {
+          hubScale = 0.114 + diveP * 0.446;
+        } else {
+          hubScale = 0.56 + easeOutCubic((t - 2.46) / 1.42) * 0.44;
+        }
+        if (hubEl) {
+          const tx = camX - globeCx;
+          const ty = camY - globeCy;
+          hubEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${hubScale.toFixed(4)})`;
+        }
+
+        // 讓神經網絡球＋360° 全景星海在穿越過程中伴隨流暢入場自轉並緩慢定格
+        const cosmos = getInlineCosmos();
+        if (cosmos) {
+          const rotP = easeOutQuart((t - 0.55) / 3.35);
+          cosmos.rotY = finalRotY - (1.0 - rotP) * 1.35;
+        }
+
+        if (t >= 3.22 && !revealedChrome) {
+          revealedChrome = true;
+          document.body.classList.add('portal-intro-reveal');
+        }
+        if (t >= 4.05) {
+          close();
+          return;
+        }
+      }
+
+      const camCenterX = baseEyeX + (globeCx - baseEyeX) * centerP + parallaxX * pxScale;
+      const camCenterY = baseEyeY + (globeCy - baseEyeY) * centerP + parallaxY * pxScale;
+      const drawSize = base.size * portraitZoom;
+      const drawX = camCenterX - drawSize * EYE_U;
+      const drawY = camCenterY - drawSize * EYE_V;
+
+      ctx.clearRect(0, 0, W, H);
+
+      // 層 1：前景人物與深空遮罩（閉眼時 100% 不透明擋住底層神經網絡頁）
+      if (veilAlpha > 0.004) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = veilAlpha;
+
+        // 深空底幕
+        ctx.fillStyle = '#030614';
+        ctx.fillRect(0, 0, W, H);
+
+        // 柔和深空星雲氛圍光
+        const bgAura1 = ctx.createRadialGradient(W * 0.72, H * 0.48, 10, W * 0.72, H * 0.48, Math.max(W, H) * 0.65);
+        bgAura1.addColorStop(0, 'rgba(34, 72, 152, 0.24)');
+        bgAura1.addColorStop(1, 'rgba(3, 6, 20, 0)');
+        ctx.fillStyle = bgAura1;
+        ctx.fillRect(0, 0, W, H);
+
+        const bgAura2 = ctx.createRadialGradient(W * 0.22, H * 0.60, 10, W * 0.22, H * 0.60, Math.max(W, H) * 0.55);
+        bgAura2.addColorStop(0, 'rgba(92, 42, 166, 0.15)');
+        bgAura2.addColorStop(1, 'rgba(3, 6, 20, 0)');
+        ctx.fillStyle = bgAura2;
+        ctx.fillRect(0, 0, W, H);
+
+        // 待機微星
+        for (let i = 0; i < idleStars.length; i++) {
+          const s = idleStars[i];
+          const tw = 0.45 + 0.55 * Math.sin(tSec * s.sp + s.ph);
+          ctx.fillStyle = `rgba(210, 236, 255, ${(tw * 0.68).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(s.x * W + parallaxX * 0.35 * pxScale, s.y * H + parallaxY * 0.35 * pxScale, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 人物閉眼／睜眼高幀率裁切繪製（即使放大 7 倍亦零卡頓）
+        if (openMix < 0.995) {
+          ctx.globalAlpha = veilAlpha * (1 - openMix * 0.92);
+          drawCroppedImage(ctx, imgClosed, drawX, drawY, drawSize, drawSize, W, H);
+        }
+        if (openMix > 0.005) {
+          ctx.globalAlpha = veilAlpha * openMix;
+          drawCroppedImage(ctx, imgOpen, drawX, drawY, drawSize, drawSize, W, H);
+        }
+
+        // 人像左緣與底緣柔和漸隱融入深空（不露矩形邊線）
+        ctx.globalAlpha = veilAlpha;
+        const leftFadeW = drawSize * 0.28;
+        const fx0 = Math.max(0, drawX - 4);
+        const fx1 = Math.min(W, drawX + leftFadeW + 4);
+        if (fx1 > fx0) {
+          const lg = ctx.createLinearGradient(drawX, 0, drawX + leftFadeW, 0);
+          lg.addColorStop(0, '#030614');
+          lg.addColorStop(0.38, 'rgba(3, 6, 20, 0.68)');
+          lg.addColorStop(1, 'rgba(3, 6, 20, 0)');
+          ctx.fillStyle = lg;
+          ctx.fillRect(fx0, 0, fx1 - fx0, H);
+        }
+        const botFadeH = H * 0.16;
+        const bg = ctx.createLinearGradient(0, H - botFadeH, 0, H);
+        bg.addColorStop(0, 'rgba(3, 6, 20, 0)');
+        bg.addColorStop(1, 'rgba(3, 6, 20, 0.88)');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, H - botFadeH, W, botFadeH);
+
+        // 關鍵魔法：睜眼後於虹膜精準切出柔邊透明傳送門，讓底層真實神經網絡頁直接現身眼眸之中！
+        if (portalOpen > 0.004) {
+          const rx = Math.max(1, drawSize * EYE_RX * portalOpen * portalBoost);
+          const ry = Math.max(1, drawSize * EYE_RY * portalOpen * portalBoost);
+          ctx.save();
+          ctx.globalCompositeOperation = 'destination-out';
+          ctx.globalAlpha = 1;
+          ctx.translate(camCenterX, camCenterY);
+          ctx.scale(rx, ry);
+          const hole = ctx.createRadialGradient(0, 0, 0.0, 0, 0, 1.0);
+          hole.addColorStop(0.0, 'rgba(0,0,0,1)');
+          hole.addColorStop(0.76, 'rgba(0,0,0,1)');
+          hole.addColorStop(0.92, 'rgba(0,0,0,0.68)');
+          hole.addColorStop(1.0, 'rgba(0,0,0,0)');
+          ctx.fillStyle = hole;
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // 層 2：虹膜星光折射邊緣、動漫角膜高光點與睜眼瞬間橫向光暈（純加亮混合，不遮擋眼內地球）
+      if (irisGlowAlpha > 0.004 || anamorphicFlash > 0.004) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const rx = Math.max(1, drawSize * EYE_RX * Math.max(0.15, portalOpen) * portalBoost);
+        const ry = Math.max(1, drawSize * EYE_RY * Math.max(0.15, portalOpen) * portalBoost);
+
+        if (irisGlowAlpha > 0.004) {
+          // 虹膜外圈寶石藍青光暈
+          ctx.save();
+          ctx.translate(camCenterX, camCenterY);
+          ctx.scale(rx * 1.18, ry * 1.18);
+          const rim = ctx.createRadialGradient(0, 0, 0.62, 0, 0, 1.0);
+          rim.addColorStop(0, 'rgba(92, 225, 230, 0)');
+          rim.addColorStop(0.58, `rgba(92, 225, 230, ${(irisGlowAlpha * 0.42).toFixed(3)})`);
+          rim.addColorStop(0.84, `rgba(147, 197, 253, ${(irisGlowAlpha * 0.25).toFixed(3)})`);
+          rim.addColorStop(1, 'rgba(192, 132, 252, 0)');
+          ctx.fillStyle = rim;
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // 動漫眼眸左上角微亮角膜高光（讓神經網絡球真實融於水潤星瞳之中）
+          const hlX = camCenterX - rx * 0.38;
+          const hlY = camCenterY - ry * 0.36;
+          const hlR = Math.max(1.8, rx * 0.19);
+          const hlg = ctx.createRadialGradient(hlX, hlY, 0, hlX, hlY, hlR);
+          hlg.addColorStop(0, `rgba(255, 255, 255, ${(irisGlowAlpha * 0.85).toFixed(3)})`);
+          hlg.addColorStop(0.5, `rgba(205, 245, 255, ${(irisGlowAlpha * 0.35).toFixed(3)})`);
+          hlg.addColorStop(1, 'rgba(205, 245, 255, 0)');
+          ctx.fillStyle = hlg;
+          ctx.beginPath();
+          ctx.arc(hlX, hlY, hlR, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 極細旋轉定位光環
+          ctx.strokeStyle = `rgba(92, 225, 230, ${(irisGlowAlpha * 0.38).toFixed(3)})`;
+          ctx.lineWidth = 1.1;
+          ctx.setLineDash([6, 10]);
+          ctx.save();
+          ctx.translate(camCenterX, camCenterY);
+          ctx.rotate(tSec * 0.45);
+          ctx.beginPath();
+          ctx.arc(0, 0, rx * 2.15, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          ctx.setLineDash([]);
+        }
+
+        // 睜眼瞬間電影水平變形光束
+        if (anamorphicFlash > 0.01) {
+          const fw = drawSize * 0.62 * (0.25 + anamorphicFlash * 0.75);
+          const fh = Math.max(3, drawSize * 0.006);
+          const fg = ctx.createLinearGradient(camCenterX - fw, camCenterY, camCenterX + fw, camCenterY);
+          fg.addColorStop(0, 'rgba(56, 189, 248, 0)');
+          fg.addColorStop(0.35, `rgba(92, 225, 230, ${(anamorphicFlash * 0.35).toFixed(3)})`);
+          fg.addColorStop(0.5, `rgba(235, 252, 255, ${(anamorphicFlash * 0.92).toFixed(3)})`);
+          fg.addColorStop(0.65, `rgba(192, 132, 252, ${(anamorphicFlash * 0.32).toFixed(3)})`);
+          fg.addColorStop(1, 'rgba(192, 132, 252, 0)');
+          ctx.fillStyle = fg;
+          ctx.fillRect(camCenterX - fw, camCenterY - fh * 0.5, fw * 2, fh);
+        }
+        ctx.restore();
+      }
+
+      // 層 3：星際穿越特效（3D 相對論光速星軌＋蟲洞重力波紋環＋超空間隧道輝光）
+      if (warpIntensity > 0.004) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const wx = globeCx;
+        const wy = globeCy;
+        const maxR = Math.hypot(W, H) * 0.78;
+        const scaleF = Math.min(W, H) * 0.56;
+
+        // 柔和星際隧道中央輝光（不死白、保留穿越出隧道的神經球輪廓）
+        const tun = ctx.createRadialGradient(wx, wy, 10, wx, wy, maxR * 0.72);
+        tun.addColorStop(0, `rgba(165, 243, 252, ${(warpIntensity * 0.22).toFixed(3)})`);
+        tun.addColorStop(0.34, `rgba(56, 189, 248, ${(warpIntensity * 0.14).toFixed(3)})`);
+        tun.addColorStop(0.66, `rgba(139, 92, 246, ${(warpIntensity * 0.09).toFixed(3)})`);
+        tun.addColorStop(1, 'rgba(4, 7, 20, 0)');
+        ctx.fillStyle = tun;
+        ctx.fillRect(0, 0, W, H);
+
+        // 6 道擴散蟲洞重力波紋環
+        for (let rIdx = 0; rIdx < 6; rIdx++) {
+          const ph = ((tSec * 1.45 + rIdx / 6) % 1);
+          const rad = Math.pow(ph, 2.05) * maxR;
+          const rAlpha = Math.sin(ph * Math.PI) * warpIntensity * 0.34;
+          if (rAlpha < 0.008 || rad < 8) continue;
+          ctx.strokeStyle = rIdx % 2 === 0
+            ? `rgba(92, 225, 230, ${rAlpha.toFixed(3)})`
+            : `rgba(192, 132, 252, ${(rAlpha * 0.85).toFixed(3)})`;
+          ctx.lineWidth = 1.2 + ph * 2.6;
+          ctx.beginPath();
+          ctx.arc(wx, wy, rad, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 280 道 3D 光速星際穿越星軌
+        const stepZ = dt * (0.45 + warpIntensity * 3.9);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < warpStars.length; i++) {
+          const s = warpStars[i];
+          const trailZ = Math.min(1.52, s.z + stepZ * (1.2 + warpIntensity * 2.4));
+          s.z -= stepZ;
+          if (s.z <= 0.04) {
+            const ang = Math.random() * Math.PI * 2;
+            const rad = 0.07 + Math.pow(Math.random(), 0.72) * 1.15;
+            s.x = Math.cos(ang) * rad;
+            s.y = Math.sin(ang) * rad;
+            s.z = 1.46;
+            continue;
+          }
+          const x1 = wx + (s.x / trailZ) * scaleF;
+          const y1 = wy + (s.y / trailZ) * scaleF;
+          const x2 = wx + (s.x / s.z) * scaleF;
+          const y2 = wy + (s.y / s.z) * scaleF;
+          if ((x2 < -60 && x1 < -60) || (x2 > W + 60 && x1 > W + 60) || (y2 < -60 && y1 < -60) || (y2 > H + 60 && y1 > H + 60)) continue;
+          const depth = clamp01((1.48 - s.z) / 1.44);
+          ctx.globalAlpha = depth * warpIntensity * 0.92;
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = Math.max(0.8, s.width * (0.4 + depth * 1.45));
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      rafId = requestAnimationFrame(renderFrame);
+    }
+
+    function startLoop() {
+      stopLoop();
+      lastNow = performance.now();
+      rafId = requestAnimationFrame(renderFrame);
     }
 
     function runAwakenSequence(labelText) {
       if (!stage || runningSequence) return;
       runningSequence = true;
+      revealedChrome = false;
       clearTimers();
+      measureHubGeometry();
+
+      const cosmos = getInlineCosmos();
+      finalRotY = cosmos ? cosmos.rotY : 0;
 
       const apiEl = document.getElementById('boot-api-status');
       const eyeEl = document.getElementById('boot-eye-status');
       const bar = document.getElementById('boot-progress-bar');
       const subText = document.getElementById('boot-sub-text');
       const actions = document.getElementById('boot-actions');
-      const wrap = document.getElementById('watcher-wrap');
-      if (wrap) wrap.style.transform = '';
 
       if (actions) actions.style.opacity = '0.35';
       if (subText) subText.textContent = '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
-      cipherReveal(document.getElementById('boot-title-text'), 520);
+      if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; }
+      if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; }
+      if (bar) bar.style.width = '100%';
+      stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
 
-      stage.querySelectorAll('.boot-log-line').forEach((line, idx) => {
-        timers.push(setTimeout(() => {
-          line.classList.add('lit');
-          cipherReveal(line.firstElementChild, 300);
-        }, idx * 140));
-      });
-      timers.push(setTimeout(() => stage.classList.add('lines-drawn'), 80));
-
-      timers.push(setTimeout(() => {
-        if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 260); }
-        if (bar) bar.style.width = '58%';
-      }, 650));
+      // 在閉眼仍完全遮擋的情況下隱藏外圍導覽列，並將真實神經網絡頁對齊放入瞳孔後方
+      document.body.classList.add('portal-intro-active');
+      document.body.classList.remove('portal-intro-reveal');
 
       timers.push(setTimeout(() => {
-        stage.classList.add('phase-scan', 'phase-glitch');
-        if (eyeEl) { eyeEl.textContent = 'CONNECTING…'; eyeEl.className = 'warn'; }
-        if (bar) bar.style.width = '84%';
-      }, 1250));
+        if (stage) stage.classList.add('phase-running');
+      }, 220));
 
-      timers.push(setTimeout(() => {
-        stage.classList.remove('phase-glitch');
-        stage.classList.add('eye-open', 'phase-open');
-        if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; }
-        if (bar) bar.style.width = '100%';
-        const eyeCanvas = document.getElementById('eye-cosmos-canvas');
-        if (eyeCanvas && !eyeCosmos) eyeCosmos = new OrbitalCosmos3D(eyeCanvas, { mini: true });
-      }, 2050));
-
-      timers.push(setTimeout(() => {
-        alignCameraToEye();
-        if (starCtrl) starCtrl.setWarp(1.65);
-        stage.classList.add('phase-dive');
-      }, 3650));
-
-      timers.push(setTimeout(() => {
-        stage.classList.add('phase-bloom');
-      }, 4400));
-
-      timers.push(setTimeout(() => {
-        close();
-      }, 4900));
+      seqStart = performance.now();
+      if (rafId == null) startLoop();
     }
 
     function open(options = {}) {
       if (!stage) {
         stage = buildAwakeningOverlay();
+        canvas = document.getElementById('awakening-portal-canvas');
+        ctx = canvas.getContext('2d');
         document.getElementById('awakening-skip-btn').addEventListener('click', close);
         document.getElementById('boot-enter-btn').addEventListener('click', close);
         document.getElementById('boot-preview-btn').addEventListener('click', () => {
           runAwakenSequence('DEMO PREVIEW ✓');
         });
-        // 待機狀態滑鼠 3D 視差景深（移動滑鼠能感受人物與星軌環的立體深度）
         stage.addEventListener('pointermove', (e) => {
           if (runningSequence) return;
-          const wrap = document.getElementById('watcher-wrap');
-          if (!wrap) return;
-          const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
-          const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
-          wrap.style.transform = `rotateY(${(nx * 8).toFixed(2)}deg) rotateX(${(-ny * 6).toFixed(2)}deg)`;
+          const nx = (e.clientX / Math.max(1, W) - 0.5) * 2;
+          const ny = (e.clientY / Math.max(1, H) - 0.5) * 2;
+          targetPx = -nx * 14;
+          targetPy = -ny * 10;
+        });
+        window.addEventListener('resize', () => {
+          if (stage && stage.classList.contains('active')) resize();
         });
         window.addEventListener('keydown', (e) => {
           if (e.key === 'Escape' && stage && stage.classList.contains('active')) close();
         });
       }
+
       clearTimers();
       runningSequence = false;
-      stage.classList.remove('lines-drawn', 'phase-scan', 'phase-glitch', 'eye-open', 'phase-open', 'phase-dive', 'phase-bloom');
+      revealedChrome = false;
+      resetHubTransform();
+      stage.classList.remove('phase-running');
       stage.classList.add('active');
-      const wrap = document.getElementById('watcher-wrap');
-      if (wrap) wrap.style.transform = '';
+      resize();
 
-      const eyeTag = document.getElementById('watcher-eye-tag');
-      if (eyeTag) eyeTag.textContent = 'OCULAR CORE // CLOSED';
       const bar = document.getElementById('boot-progress-bar');
       if (bar) bar.style.width = '22%';
       const actions = document.getElementById('boot-actions');
       if (actions) actions.style.opacity = '1';
       stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.remove('lit'));
 
-      const starCanvas = document.getElementById('awakening-stars');
-      if (starCtrl) starCtrl.stop();
-      starCtrl = createStarfield(starCanvas, { count: 220, originX: 0.65, originY: 0.46 });
+      startLoop();
 
       const apiReady = options.forceSimulate ? true : (document.body.dataset.apiReady === 'true');
       const apiState = document.body.dataset.apiState || 'STANDBY';
@@ -1923,13 +2316,12 @@
           : (apiState === 'REPLAY' ? 'DEMO REPLAY ✓' : 'ONLINE ✓');
         runAwakenSequence(badge);
       } else {
-        cipherReveal(document.getElementById('boot-title-text'), 580);
-        timers.push(setTimeout(() => stage.classList.add('lines-drawn'), 80));
+        cipherReveal(document.getElementById('boot-title-text'), 520);
         stage.querySelectorAll('.boot-log-line').forEach((line, idx) => {
           timers.push(setTimeout(() => {
             line.classList.add('lit');
-            cipherReveal(line.firstElementChild, 340);
-          }, idx * 180));
+            cipherReveal(line.firstElementChild, 300);
+          }, idx * 140));
         });
         const apiEl = document.getElementById('boot-api-status');
         const eyeEl = document.getElementById('boot-eye-status');
@@ -1939,7 +2331,7 @@
           if (eyeEl) { eyeEl.textContent = 'STANDBY'; eyeEl.className = 'err'; }
           if (bar) bar.style.width = '36%';
           if (subText) subText.textContent = '尚未設定環境變數 TAVILY_API_KEY，目前無法執行即時搜尋。請於終端機設定金鑰後重新啟動伺服器。';
-        }, 720));
+        }, 620));
 
         pollId = setInterval(() => {
           fetch('/api/status', { cache: 'no-store' })
@@ -2064,7 +2456,7 @@
       window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeHubModal(); });
     }
 
-    const awakening = createAwakeningController();
+    const awakening = createAwakeningController({ getInlineCosmos: () => inlineCosmos });
     document.querySelectorAll('[data-replay-awakening]').forEach(btn => {
       btn.addEventListener('click', () => awakening.open({ forceSimulate: false }));
     });

@@ -8,9 +8,9 @@
 
 ### API 狀態聯動與觀測者睜眼穿梭入場（DSH + Codex 美學融合）
 - **後端安全狀態輸出**：於 `TavilySearchService`、`DemoModeAdvice` 與 `SearchController` 新增 `isApiConfigured()`、`apiReady`、`apiState` 及 `GET /api/status` 端點，僅回傳就緒布林與狀態碼（`ONLINE / REPLAY / STANDBY`），絕不將 `TAVILY_API_KEY` 外洩至前端。
-- **高精細銀白星際觀測者閉眼／睜眼成對插畫（`watcher-closed.jpg` / `watcher-open.jpg`）**：
-  - 未接通 API Key 時，右側觀測者保持閉眼沉睡待機，左側顯示 DSH 風格冷啟動終端狀態並自動輪詢 `/api/status`（亦提供「模擬接通並預覽睜眼穿梭」與 `ESC` 跳過按鈕）。
-  - 接通 API Key（或觸發預覽／點頂部「👁 覺醒演出」）後，依序播放 DSH 握手驗證 → Codex 光束掃描與色散共振 → 觀測者睜開星海眼眸＋水平變形鏡頭光暈（Anamorphic Lens Flare）＋瞳孔內浮現旋轉多語文字神經行星與四衛星 → 鏡頭鎖定瞳孔中心高速超空間穿梭進入主介面。
+- **高精細銀白人物閉眼／睜眼真實瞳孔傳送門＋星際穿越開場（`watcher-closed.jpg` / `watcher-open.jpg`）**：
+  - 改以單一 60fps Canvas 裁切渲染（移除會造成卡頓的額外 WebGL Context 與大面積 DOM 縮放濾鏡），閉眼時以不透明深空幕完全遮蔽底層神經網絡頁；左側提供簡潔務實的系統啟動狀態與 `/api/status` 自動輪詢。
+  - 接通 API Key（或預覽啟動動畫）後，睜眼瞬間於虹膜精準切出柔邊透明窗口，**直接於眼眸中映現底層真實運作的 3D 神經網絡球與四張子分頁**；鏡頭隨後滑進擴張的瞳孔，無縫銜接 280 道 3D 光速星軌與 6 道蟲洞重力波紋的**星際穿越特效**，讓真實神經網絡球與 360° 全景星海從星際隧道中滑入定格。
 
 ### 寫實 WebGL 真 3D 多語文字神經網絡行星 ＋ 同步轉動之四張 3D 透視玻璃子分頁
 - **純原生 WebGL GLSL 真 3D 行星引擎（`cosmic.js`，零外部套件依賴、離線可跑）**：

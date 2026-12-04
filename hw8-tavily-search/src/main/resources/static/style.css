@@ -1305,16 +1305,32 @@ footer a:hover { color: var(--cyan); }
 }
 
 /* =====================================================================
-   三段式覺醒入場大幕（DSH 冷啟動 + Codex 線稿掃描 + 右側人物睜眼穿梭）
+   瞳孔傳送門＋星際穿越開場（閉眼完全遮擋 → 睜眼直視眼內真實神經網絡頁 → 星際躍遷無縫進入）
    ===================================================================== */
+body.portal-intro-active header,
+body.portal-intro-active .modes,
+body.portal-intro-active footer,
+body.portal-intro-active .orbital-hud-bottom {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.65s ease;
+}
+body.portal-intro-active.portal-intro-reveal header,
+body.portal-intro-active.portal-intro-reveal .modes,
+body.portal-intro-active.portal-intro-reveal footer,
+body.portal-intro-active.portal-intro-reveal .orbital-hud-bottom {
+  opacity: 1;
+  pointer-events: auto;
+}
+body.portal-intro-active .hub-only-main {
+  will-change: transform;
+}
+
 #awakening-stage {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background:
-    radial-gradient(ellipse 75% 75% at 72% 48%, rgba(36, 76, 160, 0.26), transparent 62%),
-    radial-gradient(ellipse 65% 60% at 24% 62%, rgba(92, 42, 166, 0.16), transparent 60%),
-    #030612;
+  background: transparent;
   display: none;
   overflow: hidden;
   color: #e6f2ff;
@@ -1323,61 +1339,35 @@ footer a:hover { color: var(--cyan); }
   display: block;
 }
 
-#awakening-camera {
-  position: absolute;
-  inset: 0;
-  transform-origin: 69% 47%;
-  will-change: transform, opacity, filter;
-}
-
-#awakening-stars {
+#awakening-portal-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   display: block;
+  z-index: 2;
+  pointer-events: none;
 }
 
-/* DSH 戰術網格與準星框架 */
+/* DSH 戰術網格（啟動後同步淡出，不干擾瞳孔傳送門與星際穿越） */
 .dsh-grid {
   position: absolute;
   inset: 0;
+  z-index: 3;
   background-image:
-    linear-gradient(rgba(92, 225, 230, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(92, 225, 230, 0.045) 1px, transparent 1px);
+    linear-gradient(rgba(92, 225, 230, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(92, 225, 230, 0.04) 1px, transparent 1px);
   background-size: 48px 48px;
-  mask-image: radial-gradient(circle at 50% 50%, rgba(0,0,0,0.9), transparent 82%);
+  mask-image: radial-gradient(circle at 50% 50%, rgba(0,0,0,0.85), transparent 80%);
   pointer-events: none;
+  transition: opacity 0.5s ease;
 }
-
-.dsh-frame {
-  display: none;
-}
-
-/* Codex 光束掃描線 */
-.codex-scanline {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 3px;
-  top: -10%;
-  background: linear-gradient(90deg, transparent 5%, rgba(92, 225, 230, 0.9) 35%, rgba(192, 132, 252, 0.95) 68%, transparent 95%);
-  box-shadow: 0 0 26px rgba(92, 225, 230, 0.9), 0 0 60px rgba(192, 132, 252, 0.55);
+#awakening-stage.phase-running .dsh-grid,
+#awakening-stage.phase-running .dsh-bg-banner {
   opacity: 0;
-  pointer-events: none;
-  z-index: 6;
-}
-#awakening-stage.phase-scan .codex-scanline {
-  animation: scanSweep 1.15s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
-}
-@keyframes scanSweep {
-  0% { top: 4%; opacity: 0; }
-  15% { opacity: 1; }
-  85% { opacity: 1; }
-  100% { top: 96%; opacity: 0; }
 }
 
-/* 左側：DSH 風格冷啟動終端面板（讓位給右側滿屏大畫幅觀測者） */
+/* 左側：冷啟動狀態終端面板（展開動畫開始時絲滑左移淡出） */
 .boot-console {
   position: absolute;
   left: clamp(24px, 4vw, 64px);
@@ -1385,12 +1375,12 @@ footer a:hover { color: var(--cyan); }
   transform: translateY(-50%);
   width: min(415px, 36vw);
   z-index: 8;
-  transition: opacity 0.65s ease, transform 0.65s ease;
+  transition: opacity 0.55s ease, transform 0.55s ease;
 }
-#awakening-stage.phase-open .boot-console,
-#awakening-stage.phase-dive .boot-console {
-  opacity: 0.08;
-  transform: translateY(-50%) translateX(-32px);
+#awakening-stage.phase-running .boot-console {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(-34px);
 }
 
 .boot-kicker {
@@ -1523,162 +1513,6 @@ footer a:hover { color: var(--cyan); }
   border-color: var(--cyan);
 }
 
-/* 右側：Codex 級滿屏大畫幅銀白星際觀測者（頂天立地大比例構圖，無小圓裁切） */
-.watcher-stage {
-  position: absolute;
-  right: -3vw;
-  top: 0;
-  width: 78vw;
-  height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  perspective: 1200px;
-  z-index: 4;
-  overflow: visible;
-}
-
-.watcher-wrap {
-  position: relative;
-  height: 108vh;
-  width: 108vh;
-  max-width: 92vw;
-  aspect-ratio: 1 / 1;
-  transform-style: preserve-3d;
-  transition: transform 1.25s cubic-bezier(0.22, 1, 0.36, 1), filter 0.6s ease;
-  transform-origin: 45.45% 43.99%;
-}
-
-.watcher-portrait {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  /* 左側自然漸隱融入深空星海，保留滿高髮絲與肩線的大畫幅氣勢 */
-  -webkit-mask-image:
-    linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.45) 14%, #000 32%, #000 88%, rgba(0,0,0,0.6) 100%),
-    linear-gradient(180deg, rgba(0,0,0,0.7) 0%, #000 10%, #000 84%, transparent 100%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.45) 14%, #000 32%, #000 88%, rgba(0,0,0,0.6) 100%),
-    linear-gradient(180deg, rgba(0,0,0,0.7) 0%, #000 10%, #000 84%, transparent 100%);
-  mask-composite: intersect;
-  pointer-events: none;
-  user-select: none;
-}
-
-.watcher-img-closed {
-  opacity: 0;
-  filter: brightness(0.94) contrast(1.05) saturate(1.08);
-  transition: opacity 0.95s ease;
-}
-#awakening-stage.lines-drawn .watcher-img-closed {
-  opacity: 0.98;
-}
-
-.watcher-img-open {
-  opacity: 0;
-  filter: brightness(1.06) contrast(1.06) saturate(1.14);
-  transition: opacity 0.95s cubic-bezier(0.22, 1, 0.36, 1);
-}
-#awakening-stage.eye-open .watcher-img-open {
-  opacity: 1;
-}
-
-/* 睜眼時柔和推鏡至絕美星眸滿屏特寫，清楚展現眼裡的 3D 多語文字神經行星 */
-#awakening-stage.phase-open .watcher-wrap {
-  transform: scale(1.85);
-}
-
-/* Codex 感星軌 HUD 準星疊層（鎖定主眼 45.45%, 43.99%） */
-.watcher-hud-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-  z-index: 6;
-  opacity: 0;
-  transition: opacity 0.8s ease;
-}
-#awakening-stage.lines-drawn .watcher-hud-svg {
-  opacity: 1;
-}
-
-/* 閉眼狀態與色散共振 */
-#awakening-stage.phase-glitch .watcher-wrap {
-  animation: rgbGlitch 0.42s steps(2, end) 2;
-}
-@keyframes rgbGlitch {
-  0% { filter: drop-shadow(-4px 0 rgba(92,225,230,0.85)) drop-shadow(4px 0 rgba(251,113,133,0.85)); }
-  25% { filter: drop-shadow(5px -1px rgba(192,132,252,0.92)) drop-shadow(-5px 1px rgba(92,225,230,0.92)); }
-  50% { filter: drop-shadow(-3px 2px rgba(251,191,36,0.8)) drop-shadow(3px -2px rgba(92,225,230,0.9)); }
-  100% { filter: none; }
-}
-
-/* 電影級水平變形鏡頭光暈（Anamorphic Lens Flare — 睜眼瞬間從星眸橫向綻放） */
-.anamorphic-flare {
-  position: absolute;
-  left: 45.45%;
-  top: 43.99%;
-  width: 135%;
-  height: 6px;
-  transform: translate(-50%, -50%) scaleX(0.05);
-  background: linear-gradient(90deg, transparent 0%, rgba(56, 189, 248, 0.15) 18%, rgba(165, 243, 252, 0.92) 48%, #ffffff 50%, rgba(165, 243, 252, 0.92) 52%, rgba(139, 92, 246, 0.2) 82%, transparent 100%);
-  filter: blur(1.4px);
-  opacity: 0;
-  pointer-events: none;
-  z-index: 7;
-  mix-blend-mode: screen;
-  transition: opacity 0.6s ease, transform 0.95s cubic-bezier(0.16, 1, 0.3, 1);
-}
-#awakening-stage.eye-open .anamorphic-flare {
-  opacity: 0.92;
-  transform: translate(-50%, -50%) scaleX(1);
-}
-
-/* 眼內即時行星衛星 Canvas 疊層（精準鎖定 watcher-open.jpg 主眼瞳孔 cx=45.45%, cy=43.99%） */
-.eye-cosmos-box {
-  position: absolute;
-  left: 45.45%;
-  top: 43.99%;
-  width: 14.5%;
-  height: 14.5%;
-  transform: translate(-50%, -50%) scale(0.25);
-  pointer-events: none;
-  border-radius: 50%;
-  overflow: hidden;
-  opacity: 0;
-  z-index: 5;
-  mix-blend-mode: screen;
-  filter: drop-shadow(0 0 12px rgba(92, 225, 230, 0.95));
-  transition: opacity 0.85s ease 0.25s, transform 1.05s cubic-bezier(0.16, 1, 0.3, 1) 0.15s;
-}
-#awakening-stage.eye-open .eye-cosmos-box {
-  opacity: 0.96;
-  transform: translate(-50%, -50%) scale(1);
-}
-#eye-cosmos-canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.eye-reticle-spin {
-  transform-origin: 454.5px 439.9px;
-  animation: slowSpin 18s linear infinite;
-}
-.eye-reticle-spin-rev {
-  transform-origin: 454.5px 439.9px;
-  animation: slowSpin 11s linear infinite reverse;
-}
-@keyframes slowSpin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
 .awakening-skip {
   position: fixed;
   top: 28px;
@@ -1699,30 +1533,6 @@ footer a:hover { color: var(--cyan); }
   border-color: var(--cyan);
 }
 
-/* 過曝星光揭幕層 */
-.awakening-bloom {
-  position: fixed;
-  inset: 0;
-  z-index: 1205;
-  pointer-events: none;
-  opacity: 0;
-  background: radial-gradient(circle at 68% 47%, #ffffff 0%, rgba(165, 243, 252, 0.92) 28%, rgba(56, 189, 248, 0.4) 60%, rgba(4, 7, 20, 0) 90%);
-  transition: opacity 0.45s ease;
-}
-#awakening-stage.phase-bloom .awakening-bloom {
-  opacity: 1;
-}
-
-/* 穿梭進瞳孔俯衝動畫 */
-#awakening-stage.phase-dive #awakening-camera {
-  animation: eyeDive 1.25s cubic-bezier(0.55, 0.04, 0.85, 0.35) forwards;
-}
-@keyframes eyeDive {
-  0% { transform: scale(1); filter: brightness(1); }
-  55% { transform: scale(3.4); filter: brightness(1.35); }
-  100% { transform: scale(14.5); filter: brightness(2.6); }
-}
-
 /* 響應式調整 */
 @media (max-width: 860px) {
   .boot-console {
@@ -1730,26 +1540,11 @@ footer a:hover { color: var(--cyan); }
     right: 24px;
     width: auto;
     top: auto;
-    bottom: 30px;
+    bottom: 24px;
     transform: none;
   }
-  #awakening-stage.phase-open .boot-console,
-  #awakening-stage.phase-dive .boot-console {
-    transform: translateY(20px);
-  }
-  .watcher-stage {
-    width: 100vw;
-    right: 0;
-    height: 68vh;
-    top: 0;
-    justify-content: center;
-  }
-  .watcher-wrap {
-    width: min(92vw, 68vh);
-    height: min(92vw, 68vh);
-  }
-  #awakening-camera {
-    transform-origin: 50% 30%;
+  #awakening-stage.phase-running .boot-console {
+    transform: translateY(24px);
   }
 }
 
