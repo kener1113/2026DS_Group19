@@ -2016,12 +2016,12 @@
 
   function createAwakeningController(hooks = {}) {
     const getInlineCosmos = typeof hooks.getInlineCosmos === 'function' ? hooks.getInlineCosmos : () => null;
-    // 正面純雙眸特寫（1536x378，僅保留巨大眼眸、無鼻無臉無額頭）右側瞳孔精準座標與虹膜半徑
-    const EYES_ASPECT = 1536 / 378;
-    const EYE_U = 0.7721;
-    const EYE_V = 0.5540;
-    const EYE_RX = 0.0790;
-    const EYE_RY = 0.2950;
+    // 純懸浮雙眸（1640x460，完全移除皮膚、鼻子、頭髮與臉輪廓，閉眼與睜眼皆採超大比例）右側瞳孔精準座標
+    const EYES_ASPECT = 1640 / 460;
+    const EYE_U = 0.7573;
+    const EYE_V = 0.5024;
+    const EYE_RX = 0.0885;
+    const EYE_RY = 0.2240;
     const WELCOME_MSG = '歡迎回來，迷因偵探';
 
     // 預載正面雙眸閉眼／睜眼高清特寫（零解碼卡頓）
@@ -2115,8 +2115,8 @@
     }
 
     function computeBaseEyesRect() {
-      // 純雙眸超大銀幕特寫：撐滿畫面中段，讓右眼虹膜達 ~280px 寬，清楚透見眼內神經球與四張子分頁
-      const bw = Math.min(W * 0.96, H * 2.15);
+      // 閉眼即採滿寬巨大雙眸比例（非睜開才變大）：在 1080p 下雙眸橫跨 ~1880px，右眼虹膜達 ~335px 寬！
+      const bw = Math.min(W * 0.98, H * 2.48);
       const bh = bw / EYES_ASPECT;
       return { w: bw, h: bh, x: (W - bw) * 0.5, y: (H - bh) * 0.5 };
     }
@@ -2270,11 +2270,11 @@
 
         let hubScale;
         if (t < 8.15) {
-          hubScale = 0.225 + smoothstep(6.85, 8.15, t) * 0.050;
+          hubScale = 0.255 + smoothstep(6.85, 8.15, t) * 0.055;
         } else if (t < 9.82) {
-          hubScale = 0.275 + diveP * 0.385;
+          hubScale = 0.310 + diveP * 0.360;
         } else {
-          hubScale = 0.660 + easeOutCubic((t - 9.82) / 1.83) * 0.340;
+          hubScale = 0.670 + easeOutCubic((t - 9.82) / 1.83) * 0.330;
         }
         if (hubEl) {
           const tx = camX - globeCx;
