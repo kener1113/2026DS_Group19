@@ -73,7 +73,7 @@ public final class QueryExpander {
 
         Map<String, QueryTerm> concepts = new LinkedHashMap<>();
         for (String t : tokens) {
-            concepts.putIfAbsent(t, new QueryTerm(t, normalizedList(VARIANTS.get(t)), 1.0, "", 1.0));
+            concepts.putIfAbsent(t, new QueryTerm(t, variantsFor(t), 1.0, "", 1.0));
         }
         List<String> relatedKeys = new ArrayList<>(tokens);
         if (RELATED.containsKey(normalizedQuery)) relatedKeys.add(0, normalizedQuery);
@@ -81,10 +81,26 @@ public final class QueryExpander {
             for (String r : RELATED.getOrDefault(key, List.of())) {
                 String n = KeywordCounter.normalize(r);
                 if (isCovered(concepts, n)) continue;
-                concepts.put(n, new QueryTerm(n, normalizedList(VARIANTS.get(n)), EXPANSION_WEIGHT, key, 1.0));
+                concepts.put(n, new QueryTerm(n, variantsFor(n), EXPANSION_WEIGHT, key, 1.0));
             }
         }
         return new ArrayList<>(concepts.values());
+    }
+
+    private static final String CJK_PARTICLES = "啦啊喔哦呀耶咧嗎呢吧了欸誒";
+
+    /** 取得詞彙變體：除人工字典外，長度 ≥ 3 且以中文語氣詞結尾（如「發瘋啦」）自動補上去語氣詞核心（如「發瘋」）。 */
+    private static List<String> variantsFor(String term) {
+        List<String> out = new ArrayList<>(normalizedList(VARIANTS.get(term)));
+        if (term != null && term.length() >= 3) {
+            char last = term.charAt(term.length() - 1);
+            if (CJK_PARTICLES.indexOf(last) >= 0) {
+                String stem = term.substring(0, term.length() - 1);
+                boolean allHan = stem.codePoints().allMatch(cp -> Character.UnicodeScript.of(cp) == Character.UnicodeScript.HAN);
+                if (allHan && !out.contains(stem)) out.add(stem);
+            }
+        }
+        return List.copyOf(out);
     }
 
     private static boolean isCovered(Map<String, QueryTerm> concepts, String term) {

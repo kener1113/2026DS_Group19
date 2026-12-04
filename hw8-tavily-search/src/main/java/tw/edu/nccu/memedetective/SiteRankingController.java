@@ -36,14 +36,20 @@ public class SiteRankingController {
         this.search = search;
     }
 
-    /** 從搜尋結果挑出前 n 個不同 host 的網址；同一個 host 只留名次最前的那一筆。 */
+    /** 從搜尋結果挑出前 n 個不同 host 的網址；同一個 host 只留名次最前的那一筆，並優先略過已知反爬蟲／登入牆社群站。 */
     record Pick(List<String> urls, Map<String, Integer> apiRanks, List<String> skipped) {}
 
     static Pick pickSites(List<TavilySearchService.Result> results, int n) {
+        return pickSites(results, n, true);
+    }
+
+    static Pick pickSites(List<TavilySearchService.Result> results, int n, boolean skipUncrawlable) {
         List<String> urls = new ArrayList<>();
         Map<String, Integer> ranks = new HashMap<>();
         List<String> skipped = new ArrayList<>();
         Set<String> hosts = new HashSet<>();
+        record Deferred(String url, String host, int rank) {}
+        List<Deferred> deferred = new ArrayList<>();
         int rank = 0;
         for (TavilySearchService.Result r : results) {
             rank++;
@@ -53,12 +59,25 @@ public class SiteRankingController {
                 skipped.add("#" + rank + " " + host + "（同網站已列入）");
                 continue;
             }
+            if (skipUncrawlable && tw.edu.nccu.memedetective.ranking.SitePolicy.uncrawlableSocialHost(r.url()) != null) {
+                deferred.add(new Deferred(r.url().strip(), host, rank));
+                continue;
+            }
             if (urls.size() >= n) {
                 skipped.add("#" + rank + " " + host + "（超過 " + n + " 個網站上限）");
                 continue;
             }
             urls.add(r.url().strip());
             ranks.put(r.url().strip(), rank);
+        }
+        // 可抓取網站不足 n 個時，才以登入牆社群站補齊，其餘透明列出略過原因
+        for (Deferred d : deferred) {
+            if (urls.size() < n) {
+                urls.add(d.url());
+                ranks.put(d.url(), d.rank());
+            } else {
+                skipped.add("#" + d.rank() + " " + d.host() + "（需登入／反爬蟲社群站，略過以免浪費名額）");
+            }
         }
         return new Pick(urls, ranks, skipped);
     }
@@ -90,18 +109,27 @@ public class SiteRankingController {
             } else {
                 if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
                 applyMemeFirst = doMemeFirst;
+                List<String> excludeDomains = List.copyOf(tw.edu.nccu.memedetective.ranking.SitePolicy.UNCRAWLABLE_SOCIAL_HOSTS);
                 List<TavilySearchService.Result> found = List.of();
                 String memeQuery = doMemeFirst ? tw.edu.nccu.memedetective.ranking.SitePolicy.memeQueryFor(query) : "";
                 if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
                     try {
-                        found = search.search(memeQuery);
+                        found = search.search(memeQuery, 15, excludeDomains);
+                        if (found == null || found.isEmpty()) found = search.search(memeQuery);
                     } catch (TavilySearchService.SearchException ignored) {
                         found = List.of();
                     }
                     if (found != null && !found.isEmpty()) model.addAttribute("memeQuery", memeQuery);
                 }
+                if (found == null || found.isEmpty()) {
+                    try {
+                        found = search.search(query, 15, excludeDomains);
+                    } catch (TavilySearchService.SearchException ignored) {
+                        found = List.of();
+                    }
+                }
                 if (found == null || found.isEmpty()) found = search.search(query);
-                Pick pick = pickSites(found, MAX_SITES);
+                Pick pick = pickSites(found, MAX_SITES, true);
                 if (pick.urls().isEmpty()) {
                     model.addAttribute("error", "搜尋引擎沒有回傳可探索的網址。");
                     return "sites";

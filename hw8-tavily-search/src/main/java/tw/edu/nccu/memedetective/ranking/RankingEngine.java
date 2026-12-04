@@ -57,8 +57,9 @@ public class RankingEngine {
         return rank(nodes);
     }
 
-    /** 梗圖優先模式：防止字典頁靠單詞重複刷分（多詞覆蓋率折扣＋字典／百科網域降權）。 */
+    /** 梗圖優先模式：防止字典／維基／翻譯／小說／新聞長文刷分，並給予梗圖站與梗圖特徵正向加權。 */
     static void applyMemeFirstPolicy(PageNode node, int keywordCount) {
+        String memeReason = SitePolicy.memePageReason(node.getUrl(), node.getTitle());
         if (keywordCount >= 2) {
             long hit = node.getMatches().stream().filter(m -> m.count() > 0).count();
             if (hit > 0 && hit < keywordCount) {
@@ -66,9 +67,18 @@ public class RankingEngine {
                 node.applyScoreMultiplier(cov, "只命中 " + hit + "/" + keywordCount + " 詞 ×" + String.format(java.util.Locale.ROOT, "%.2f", cov));
             }
         }
-        String dict = SitePolicy.dictionaryReason(node.getUrl(), node.getTitle());
-        if (!dict.isEmpty()) {
-            node.applyScoreMultiplier(SitePolicy.NON_MEME_PENALTY, dict + " ×" + SitePolicy.NON_MEME_PENALTY);
+        // 非梗圖長文若靠單詞大量重複刷出高分（> 5），對超出部分做對數壓縮，避免長文輾壓短文本梗圖頁
+        if (memeReason.isEmpty() && node.getScore() > 5.0) {
+            double raw = node.getScore();
+            double compressed = 5.0 + Math.log1p(raw - 5.0) * 2.0;
+            double factor = compressed / raw;
+            node.applyScoreMultiplier(factor, "非梗圖長文頻次壓縮 ×" + String.format(java.util.Locale.ROOT, "%.2f", factor));
+        }
+        SitePolicy.Penalty penalty = SitePolicy.nonMemePagePenalty(node.getUrl(), node.getTitle());
+        if (penalty.applied()) {
+            node.applyScoreMultiplier(penalty.factor(), penalty.reason() + " ×" + penalty.factor());
+        } else if (!memeReason.isEmpty()) {
+            node.applyScoreMultiplier(SitePolicy.PAGE_MEME_BOOST, memeReason + " ×" + SitePolicy.PAGE_MEME_BOOST);
         }
     }
 

@@ -120,11 +120,18 @@ public class PageTree {
 
     void applyMemeFirstPolicy() {
         if (!hasSiteScore) return;
-        String dict = SitePolicy.dictionaryReason(root.getUrl(), root.getTitle());
-        if (!dict.isEmpty()) {
-            siteScore *= SitePolicy.NON_MEME_PENALTY;
-            penaltyReason = dict + " ×" + SitePolicy.NON_MEME_PENALTY;
+        SitePolicy.Penalty penalty = SitePolicy.nonMemePagePenalty(root.getUrl(), root.getTitle());
+        if (penalty.applied()) {
+            siteScore *= penalty.factor();
+            penaltyReason = penalty.reason() + " ×" + penalty.factor();
             notes.add("梗圖優先降權：" + penaltyReason);
+            return;
+        }
+        String memeReason = SitePolicy.memePageReason(root.getUrl(), root.getTitle());
+        if (!memeReason.isEmpty() && siteScore > 0) {
+            siteScore *= SitePolicy.PAGE_MEME_BOOST;
+            penaltyReason = memeReason + " ×" + SitePolicy.PAGE_MEME_BOOST;
+            notes.add("梗圖優先加權：" + penaltyReason);
         }
     }
 

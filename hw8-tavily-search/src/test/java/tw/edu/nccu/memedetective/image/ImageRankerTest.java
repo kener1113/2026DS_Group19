@@ -210,4 +210,32 @@ class ImageRankerTest {
         assertEquals(3, r.images().stream().filter(RankedImage::isNoise).count());
         assertTrue(r.images().stream().filter(RankedImage::isNoise).allMatch(i -> i.noiseReason().contains("字典")));
     }
+
+    @Test
+    void novelAndVideoThumbnailsArePenalizedBelowMemes() {
+        String q = "都是同齡人";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://qidian.com/cover/1.jpg", "https://www.qidian.com/book/1", "都是同齡人 第12章 小說連載", "都是同齡人小說封面", q),
+                onPage(2, "https://i.ytimg.com/vi/abc12345/hqdefault.jpg", "https://www.youtube.com/watch?v=abc12345", "都是同齡人 精華剪輯", "都是同齡人影片", q),
+                onPage(3, "https://udn.com/photo/1.jpg", "https://udn.com/news/story/1", "網嘆都是同齡人 新聞報導", "都是同齡人新聞", q),
+                top(4, "https://memeprod.ap-south-1.linodeobjects.com/user-meme/999.jpg", "都是同齡人 梗圖", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 4, 3, 1, 0), 1, 1);
+
+        assertEquals("https://memeprod.ap-south-1.linodeobjects.com/user-meme/999.jpg", r.images().get(0).candidate().imageUrl());
+        RankedImage novel = r.images().stream().filter(i -> i.candidate().imageUrl().contains("qidian")).findFirst().orElseThrow();
+        RankedImage video = r.images().stream().filter(i -> i.candidate().imageUrl().contains("ytimg")).findFirst().orElseThrow();
+        RankedImage news = r.images().stream().filter(i -> i.candidate().imageUrl().contains("udn")).findFirst().orElseThrow();
+        assertEquals(tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_PENALTY, novel.noisePenalty(), 1e-6);
+        assertEquals(tw.edu.nccu.memedetective.ranking.SitePolicy.VIDEO_PENALTY, video.noisePenalty(), 1e-6);
+        assertEquals(tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_PENALTY, news.noisePenalty(), 1e-6);
+    }
+
+    @Test
+    void cjkParticleStemVariantMatchesMemeWithoutParticle() {
+        List<QueryTerm> terms = QueryExpander.expand("發瘋啦 嚴厲斥責");
+        QueryTerm first = terms.get(0);
+        assertEquals("發瘋啦", first.term());
+        assertTrue(first.variants().contains("發瘋"), "「發瘋啦」應自動產生去語氣詞變體「發瘋」");
+        assertEquals(QueryExpander.EXPANSION_WEIGHT, ImageRanker.matchLevel("超負荷 發瘋 嚴厲斥責 梗圖", first), 1e-6);
+    }
 }

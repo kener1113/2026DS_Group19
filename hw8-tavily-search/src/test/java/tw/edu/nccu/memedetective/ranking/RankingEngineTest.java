@@ -52,4 +52,27 @@ class RankingEngineTest {
         List<String> many = java.util.stream.IntStream.range(0, 11).mapToObj(i -> "https://x" + i + ".test").toList();
         assertThrows(IllegalArgumentException.class, () -> e.rankPages(many, ks));
     }
+
+    @Test
+    void memeFirstPenalizesWikipediaTranslationAndCompressesLongNonMemePages() {
+        HtmlHandler html = mock(HtmlHandler.class);
+        when(html.fetch("https://zh.wikipedia.org/wiki/同齡人")).thenReturn(
+                new FetchedPage("https://zh.wikipedia.org/wiki/同齡人", "https://zh.wikipedia.org/wiki/同齡人",
+                        FetchStatus.OK, 200, "同齡人 - 維基百科", "都是同齡人 ".repeat(15), ""));
+        when(html.fetch("https://glosbe.com/zh/en/都是同齡人")).thenReturn(
+                new FetchedPage("https://glosbe.com/zh/en/都是同齡人", "https://glosbe.com/zh/en/都是同齡人",
+                        FetchStatus.OK, 200, "都是同齡人 英文翻譯", "都是同齡人 ".repeat(12), ""));
+        when(html.fetch("https://memes.tw/wtf/888")).thenReturn(
+                new FetchedPage("https://memes.tw/wtf/888", "https://memes.tw/wtf/888",
+                        FetchStatus.OK, 200, "都是同齡人 梗圖", "都是同齡人 都是同齡人 都是同齡人", ""));
+
+        List<Keyword> ks = List.of(new Keyword("都是同齡人", 1));
+        List<PageNode> r = new RankingEngine(html).rankPages(
+                List.of("https://zh.wikipedia.org/wiki/同齡人", "https://glosbe.com/zh/en/都是同齡人", "https://memes.tw/wtf/888"),
+                ks, true);
+
+        assertEquals("https://memes.tw/wtf/888", r.get(0).getUrl());
+        org.junit.jupiter.api.Assertions.assertTrue(r.get(0).getAdjustmentNote().contains("梗圖專門站"));
+        org.junit.jupiter.api.Assertions.assertTrue(r.get(1).getAdjustmentNote().contains("×0.25"));
+    }
 }

@@ -29,8 +29,19 @@ public class TavilySearchService {
  public void setDemoCache(DemoCache demo) { this.demo = demo; }
  public record Result(String title, String url, String content) {}
  public List<Result> search(String query) {
-  var root = post(Map.of("query", query, "search_depth", "basic", "max_results", 8,
-      "include_answer", false, "include_raw_content", false));
+  return search(query, 8, List.of());
+ }
+ public List<Result> search(String query, int maxResults, List<String> excludeDomains) {
+  Map<String, Object> payload = new LinkedHashMap<>();
+  payload.put("query", query);
+  payload.put("search_depth", "basic");
+  payload.put("max_results", maxResults);
+  payload.put("include_answer", false);
+  payload.put("include_raw_content", false);
+  if (excludeDomains != null && !excludeDomains.isEmpty()) {
+   payload.put("exclude_domains", excludeDomains.stream().sorted().toList());
+  }
+  var root = post(payload);
   List<Result> results = new ArrayList<>();
   Set<String> seenUrls = new HashSet<>();
   for (var item : root.path("results")) {

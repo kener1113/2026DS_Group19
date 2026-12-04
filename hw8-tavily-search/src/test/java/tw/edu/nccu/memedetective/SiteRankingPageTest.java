@@ -129,4 +129,21 @@ class SiteRankingPageTest {
         org.junit.jupiter.api.Assertions.assertTrue(body.indexOf("memes.tw", tbody) < body.indexOf("moedict.tw", tbody),
                 "梗圖網站應排在萌典前面");
     }
+
+    @Test
+    void pickSitesDefersUncrawlableSocialHostsAndFillsWithCrawlableOnes() {
+        List<TavilySearchService.Result> rs = List.of(
+                new TavilySearchService.Result("IG", "https://www.instagram.com/p/1", ""),
+                new TavilySearchService.Result("Threads", "https://www.threads.net/@u/post/1", ""),
+                new TavilySearchService.Result("Reddit", "https://www.reddit.com/r/memes/1", ""),
+                new TavilySearchService.Result("Memes", "https://memes.tw/wtf/1", ""),
+                new TavilySearchService.Result("KYM", "https://knowyourmeme.com/memes/1", ""),
+                new TavilySearchService.Result("Blog", "https://blog.example.org/a", ""));
+        SiteRankingController.Pick p = SiteRankingController.pickSites(rs, 3, true);
+        org.junit.jupiter.api.Assertions.assertEquals(
+                List.of("https://memes.tw/wtf/1", "https://knowyourmeme.com/memes/1", "https://blog.example.org/a"),
+                p.urls());
+        org.junit.jupiter.api.Assertions.assertEquals(3, p.skipped().size());
+        org.junit.jupiter.api.Assertions.assertTrue(p.skipped().stream().allMatch(s -> s.contains("反爬蟲")));
+    }
 }

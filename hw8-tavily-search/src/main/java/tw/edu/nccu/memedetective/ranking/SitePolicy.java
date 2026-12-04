@@ -7,19 +7,31 @@ import java.util.regex.Pattern;
 /**
  * 網站與查詢的「梗圖優先」共用規則，供 /pages、/sites、/images 統一使用：
  * <ul>
- *   <li>梗圖專門站清單（KnowYourMeme、Imgflip、Memes.tw 等）</li>
- *   <li>中文字典／成語典／百科非梗圖站清單與標題特徵（避免查「蛤」「血流成河」「漸行漸遠」時字典霸榜）</li>
+ *   <li>梗圖專門站清單（KnowYourMeme、Imgflip、Memes.tw、Tenor、LINE 貼圖等）</li>
+ *   <li>字典／翻譯／維基百科、小說書城、新聞媒體、影片縮圖的分級降權規則</li>
  *   <li>商業浮水印圖庫清單</li>
+ *   <li>不可由 Jsoup BFS 抓取的登入牆／反爬蟲社群站清單（/sites 選站略過用）</li>
  *   <li>梗圖補強查詢產生規則（未含「梗圖／meme」時自動補字）</li>
  * </ul>
  */
 public final class SitePolicy {
     public static final double NON_MEME_PENALTY = 0.25;
+    public static final double NOVEL_PENALTY = 0.35;
+    public static final double NEWS_PENALTY = 0.45;
+    public static final double VIDEO_PENALTY = 0.65;
+    public static final double PAGE_MEME_BOOST = 1.6;
+
+    public record Penalty(double factor, String reason) {
+        public static final Penalty NONE = new Penalty(1.0, "");
+        public boolean applied() { return factor < 1.0 && !reason.isEmpty(); }
+    }
 
     public static final Set<String> MEME_HOSTS = Set.of(
             "knowyourmeme.com", "kym-cdn.com", "imgflip.com", "memes.tw", "memeprod.ap-south-1.linodeobjects.com",
             "kapwing.com", "makeameme.org", "memegenerator.net", "tenor.com", "giphy.com", "cheezburger.com",
-            "9gag.com", "memedroid.com", "quickmeme.com", "reddit.com", "redd.it");
+            "9gag.com", "memedroid.com", "quickmeme.com", "reddit.com", "redd.it",
+            "store.line.me", "stickershop.line-scdn.net", "truth.bahamut.com.tw",
+            "doutula.com", "fabiaoqing.com", "biaoqing.com", "pinimg.com", "pinterest.com");
 
     public static final Set<String> STOCK_PHOTO_HOSTS = Set.of(
             "shutterstock.com", "gettyimages.com", "istockphoto.com", "alamy.com",
@@ -28,14 +40,45 @@ public final class SitePolicy {
     public static final Set<String> DICTIONARY_HOSTS = Set.of(
             "moe.edu.tw", "cloud.edu.tw", "dict.edu.tw", "moedict.tw", "zdic.net", "wiktionary.org",
             "hanyu.baidu.com", "baike.baidu.com", "chazidian.com", "cidianwang.com", "cdict.net",
-            "dict.cn", "iciba.com", "youdao.com", "hanzi5.com", "strokeorder.info");
+            "dict.cn", "iciba.com", "youdao.com", "hanzi5.com", "strokeorder.info",
+            "wikipedia.org", "baike.sogou.com", "baike.so.com", "baike.com", "hudong.com",
+            "glosbe.com", "linguee.com", "linguee.cn", "reverso.net", "deepl.com", "translate.google.com",
+            "cambridge.org", "merriam-webster.com", "oxfordlearnersdictionaries.com", "collinsdictionary.com",
+            "weblio.jp", "jisho.org", "bab.la", "tatoeba.org", "wordreference.com",
+            "tw.dictionary.search.yahoo.com", "hk.dictionary.search.yahoo.com",
+            "kknews.cc", "read01.com");
+
+    public static final Set<String> NOVEL_HOSTS = Set.of(
+            "qidian.com", "jjwxc.net", "fanqienovel.com", "penana.com", "kadokado.com.tw",
+            "69shuba.com", "69shu.com", "biquge.com", "biquge.co", "uukanshu.com", "uukanshu.net",
+            "czbooks.net", "sto.cx", "esjzone.cc", "wenku8.net", "readmoo.com", "books.com.tw",
+            "kobo.com", "wattpad.com", "webnovel.com", "popo.tw", "mirrorfiction.com",
+            "linovelib.com", "sfacg.com", "ciweimao.com");
+
+    public static final Set<String> VIDEO_HOSTS = Set.of(
+            "youtube.com", "youtu.be", "ytimg.com", "bilibili.com", "hdslb.com",
+            "tiktok.com", "tiktokcdn.com", "douyin.com", "twitch.tv", "nicovideo.jp",
+            "vimeo.com", "dailymotion.com");
+
+    public static final Set<String> NEWS_HOSTS = Set.of(
+            "udn.com", "ltn.com.tw", "chinatimes.com", "ettoday.net", "setn.com", "tvbs.com.tw",
+            "storm.mg", "cna.com.tw", "nownews.com", "mirrormedia.mg", "ebc.net.tw", "cts.com.tw",
+            "ttv.com.tw", "ftvnews.com.tw", "pts.org.tw", "bbc.com", "nytimes.com", "reuters.com",
+            "cnn.com", "thenewslens.com", "cw.com.tw", "businessweekly.com.tw");
+
+    /** 需登入／反爬蟲／純 JS 空殼，Jsoup BFS 探索極易失敗的社群站（供 /sites 選站避開）。 */
+    public static final Set<String> UNCRAWLABLE_SOCIAL_HOSTS = Set.of(
+            "instagram.com", "threads.net", "threads.com", "facebook.com", "fb.com",
+            "reddit.com", "x.com", "twitter.com", "tiktok.com", "xiaohongshu.com", "dcard.tw");
 
     public static final Pattern ALREADY_MEME_QUERY = Pattern.compile("(?i)\\bmemes?\\b|梗圖|迷因|表情包|ミーム|밈");
     public static final Pattern HAS_HAN = Pattern.compile("\\p{IsHan}");
     public static final Pattern MEME_FEATURE_TEXT = Pattern.compile(
-            "(?i)\\b(memes?|template|caption|comic|panel|reaction|macro|shitpost)\\b|梗圖|迷因|表情包|原圖|對話框|暴漫");
+            "(?i)\\b(memes?|template|caption|comic|panel|reaction|macro|shitpost|gif)\\b|梗圖|迷因|表情包|貼圖|原圖|對話框|暴漫|二創");
     public static final Pattern DICTIONARY_TEXT = Pattern.compile(
-            "國語辭典|成語典|成語辭典|萌典|漢典|教育百科|維基詞典|康熙字典|筆順|部首|釋義|近義詞|反義詞|造句|字典|辭典");
+            "(?i)國語辭典|成語典|成語辭典|萌典|漢典|教育百科|維基詞典|維基百科|wikipedia|康熙字典|筆順|部首|釋義|近義詞|反義詞|造句|字典|辭典|詞典|雙語例句|英文翻譯|英譯|中譯|英文怎麼說|翻譯|文化百科|傳統文化");
+    public static final Pattern NOVEL_TEXT = Pattern.compile(
+            "小說|最新章節|章節列表|連載|全本|全文閱讀|電子書|書評|讀墨|博客來|輕小說|同人文|第[一二三四五六七八九十百千萬0-9]+章");
 
     private SitePolicy() {}
 
@@ -51,17 +94,51 @@ public final class SitePolicy {
         return null;
     }
 
-    /** 判斷網頁或網站是否屬於字典／成語典／百科頁（若明確含梗圖字眼則不誤殺）。 */
+    /** 判斷網址是否屬於已知登入牆／反爬蟲社群站（/sites BFS 探索易失敗）。 */
+    public static String uncrawlableSocialHost(String url) {
+        return matchingHost(UNCRAWLABLE_SOCIAL_HOSTS, url);
+    }
+
+    /** 判斷網頁或網站是否屬於梗圖專門站或標題明確含梗圖特徵。 */
+    public static String memePageReason(String url, String title) {
+        String memeHost = matchingHost(MEME_HOSTS, url);
+        if (memeHost != null) return "梗圖專門站（" + memeHost + "）";
+        if (title != null && !title.isBlank()) {
+            Matcher m = MEME_FEATURE_TEXT.matcher(title);
+            if (m.find()) return "標題含梗圖特徵「" + m.group() + "」";
+        }
+        return "";
+    }
+
+    /** 判斷網頁或網站是否屬於字典／翻譯／維基百科頁（若明確含梗圖字眼則不誤殺）。 */
     public static String dictionaryReason(String url, String title) {
         String dictHost = matchingHost(DICTIONARY_HOSTS, url);
-        if (dictHost != null) return "字典／百科網站（" + dictHost + "），非梗圖";
+        if (dictHost != null) return "翻譯／字典／百科網站（" + dictHost + "），非梗圖";
         if (title != null && !title.isBlank()) {
             Matcher dm = DICTIONARY_TEXT.matcher(title);
             if (dm.find() && !MEME_FEATURE_TEXT.matcher(title).find()) {
-                return "標題含「" + dm.group() + "」，疑似字典／釋義頁而非梗圖";
+                return "標題含「" + dm.group() + "」，疑似字典／翻譯／百科頁而非梗圖";
             }
         }
         return "";
+    }
+
+    /** 分級非梗圖降權：字典／翻譯／維基(0.25) > 小說書城(0.35) > 新聞媒體(0.45)；若標題明確含梗圖特徵則豁免小說與新聞。 */
+    public static Penalty nonMemePagePenalty(String url, String title) {
+        String dict = dictionaryReason(url, title);
+        if (!dict.isEmpty()) return new Penalty(NON_MEME_PENALTY, dict);
+        boolean hasMemeTitle = title != null && !title.isBlank() && MEME_FEATURE_TEXT.matcher(title).find();
+        if (!hasMemeTitle) {
+            String novelHost = matchingHost(NOVEL_HOSTS, url);
+            if (novelHost != null) return new Penalty(NOVEL_PENALTY, "小說／書城網站（" + novelHost + "），非梗圖");
+            if (title != null && !title.isBlank()) {
+                Matcher nm = NOVEL_TEXT.matcher(title);
+                if (nm.find()) return new Penalty(NOVEL_PENALTY, "標題含「" + nm.group() + "」，疑似小說／書城而非梗圖");
+            }
+            String newsHost = matchingHost(NEWS_HOSTS, url);
+            if (newsHost != null) return new Penalty(NEWS_PENALTY, "新聞媒體網站（" + newsHost + "），非梗圖");
+        }
+        return Penalty.NONE;
     }
 
     /** 若使用者查詢未含「梗圖／meme」等字眼，產生一組梗圖補強查詢；已含則回傳空字串。 */

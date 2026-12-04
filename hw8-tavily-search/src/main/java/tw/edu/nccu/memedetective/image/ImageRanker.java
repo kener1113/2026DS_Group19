@@ -132,10 +132,10 @@ public class ImageRanker {
             double k = presentKWeight == 0 ? 0 : kSum / Math.max(presentKWeight, MIN_K_WEIGHT_DENOM);
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
             MemeSignal meme = memeSignal(c, texts.get(i));
-            String noise = noiseReason(c, texts.get(i), contexts.get(i));
-            double penalty = noise.isEmpty() ? 1.0 : NOISE_PENALTY;
+            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i));
+            double penalty = noise.factor();
             double fin = (p + lambda * k + mu * v + meme.boost()) * penalty;
-            scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise, fin, evidence));
+            scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise.reason(), fin, evidence));
         }
 
         // 4. 排序：分數高到低，同分保留原始順位
@@ -212,6 +212,21 @@ public class ImageRanker {
     }
 
     static String noiseReason(ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx) {
+        return noisePenalty(c, texts, ctx).reason();
+    }
+
+    /**
+     * 分級雜訊／非梗圖降權：
+     * <ul>
+     *   <li>介面圖示／logo／小圖／浮水印圖庫／字典翻譯維基百科／極端橫幅：×0.25</li>
+     *   <li>小說／書城／章節封面（且無梗圖特徵）：×0.35</li>
+     *   <li>新聞媒體配圖（且無梗圖特徵）：×0.45</li>
+     *   <li>影片平台縮圖（且無梗圖特徵）：×0.65（溫和降權，保留實況／迷因截圖的彈性）</li>
+     * </ul>
+     */
+    static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
+            ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx) {
+        var none = tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty.NONE;
         String path;
         try {
             URI u = URI.create(c.imageUrl());
@@ -222,43 +237,94 @@ public class ImageRanker {
         Matcher url = NOISE_URL.matcher(path);
         while (url.find()) {
             if (url.group(1).equalsIgnoreCase("icon") && NOT_REALLY_ICON.matcher(path).find()) continue;
-            return "網址含「" + url.group(1) + "」，疑似 logo／頭像／圖示／佔位圖";
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                    NOISE_PENALTY, "網址含「" + url.group(1) + "」，疑似 logo／頭像／圖示／佔位圖");
         }
-        if (path.toLowerCase(Locale.ROOT).endsWith(".svg")) return "SVG 向量圖，多為介面圖示";
+        if (path.toLowerCase(Locale.ROOT).endsWith(".svg")) {
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "SVG 向量圖，多為介面圖示");
+        }
         Matcher fill = RESIZE_FILL.matcher(c.imageUrl());
         if (fill.find() && Math.max(Integer.parseInt(fill.group(1)), Integer.parseInt(fill.group(2))) <= SMALL_IMAGE_PX) {
-            return "網址指定縮成 " + fill.group(1) + "×" + fill.group(2) + " 的小圖";
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                    NOISE_PENALTY, "網址指定縮成 " + fill.group(1) + "×" + fill.group(2) + " 的小圖");
         }
         for (EvidenceField f : List.of(EvidenceField.DESCRIPTION, EvidenceField.ALT)) {
             String text = texts.get(f);
             if (text == null) continue;
             Matcher tm = NOISE_TEXT.matcher(text);
-            if (tm.find()) return EvidenceField.valueOf(f.name()).label() + "提到「" + tm.group() + "」，疑似 logo／頭像";
+            if (tm.find()) {
+                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                        NOISE_PENALTY, EvidenceField.valueOf(f.name()).label() + "提到「" + tm.group() + "」，疑似 logo／頭像");
+            }
         }
         if (ctx != null && ctx.width() > 0 && ctx.height() > 0 && Math.max(ctx.width(), ctx.height()) <= SMALL_IMAGE_PX) {
-            return "網頁標示尺寸 " + ctx.width() + "×" + ctx.height() + "，是小圖";
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                    NOISE_PENALTY, "網頁標示尺寸 " + ctx.width() + "×" + ctx.height() + "，是小圖");
         }
         String stockHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
                 tw.edu.nccu.memedetective.ranking.SitePolicy.STOCK_PHOTO_HOSTS, c.imageUrl(), c.sourcePageUrl());
-        if (stockHost != null) return "商業浮水印圖庫（" + stockHost + "），非梗圖";
+        if (stockHost != null) {
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "商業浮水印圖庫（" + stockHost + "），非梗圖");
+        }
         String dictHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
                 tw.edu.nccu.memedetective.ranking.SitePolicy.DICTIONARY_HOSTS, c.sourcePageUrl(), c.imageUrl());
-        if (dictHost != null) return "字典／百科網站（" + dictHost + "），非梗圖";
+        if (dictHost != null) {
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "翻譯／字典／百科網站（" + dictHost + "），非梗圖");
+        }
+        boolean hasMemeText = false;
+        for (EvidenceField f : List.of(EvidenceField.TITLE, EvidenceField.DESCRIPTION, EvidenceField.ALT, EvidenceField.FILENAME)) {
+            String text = texts.get(f);
+            if (text != null && tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_FEATURE_TEXT.matcher(text).find()) {
+                hasMemeText = true;
+                break;
+            }
+        }
         for (EvidenceField f : List.of(EvidenceField.TITLE, EvidenceField.DESCRIPTION, EvidenceField.ALT)) {
             String text = texts.get(f);
             if (text == null) continue;
             Matcher dm = tw.edu.nccu.memedetective.ranking.SitePolicy.DICTIONARY_TEXT.matcher(text);
-            if (dm.find() && !tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_FEATURE_TEXT.matcher(text).find()) {
-                return f.label() + "含「" + dm.group() + "」，疑似字典／釋義頁而非梗圖";
+            if (dm.find() && !hasMemeText) {
+                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                        NOISE_PENALTY, f.label() + "含「" + dm.group() + "」，疑似字典／翻譯／百科而非梗圖");
             }
         }
         if (ctx != null && ctx.width() > 0 && ctx.height() > 0) {
             int big = Math.max(ctx.width(), ctx.height()), small = Math.min(ctx.width(), ctx.height());
             if (big >= 200 && (double) big / small > 3.2) {
-                return "長寬比過極端（" + ctx.width() + "×" + ctx.height() + "，疑似橫幅／廣告）";
+                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                        NOISE_PENALTY, "長寬比過極端（" + ctx.width() + "×" + ctx.height() + "，疑似橫幅／廣告）");
             }
         }
-        return "";
+        if (!hasMemeText) {
+            String novelHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                    tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_HOSTS, c.sourcePageUrl(), c.imageUrl());
+            if (novelHost != null) {
+                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                        tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_PENALTY, "小說／書城網站（" + novelHost + "），非梗圖");
+            }
+            for (EvidenceField f : List.of(EvidenceField.TITLE, EvidenceField.DESCRIPTION, EvidenceField.ALT)) {
+                String text = texts.get(f);
+                if (text == null) continue;
+                Matcher nm = tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_TEXT.matcher(text);
+                if (nm.find()) {
+                    return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                            tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_PENALTY, f.label() + "含「" + nm.group() + "」，疑似小說／書城而非梗圖");
+                }
+            }
+            String newsHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                    tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_HOSTS, c.sourcePageUrl(), c.imageUrl());
+            if (newsHost != null) {
+                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                        tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_PENALTY, "新聞媒體配圖（" + newsHost + "），非梗圖");
+            }
+            String videoHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                    tw.edu.nccu.memedetective.ranking.SitePolicy.VIDEO_HOSTS, c.imageUrl(), c.sourcePageUrl());
+            if (videoHost != null) {
+                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                        tw.edu.nccu.memedetective.ranking.SitePolicy.VIDEO_PENALTY, "影片平台縮圖（" + videoHost + "），溫和降權讓純梗圖優先");
+            }
+        }
+        return none;
     }
 
     /** 梗圖優先加權信號：來自已知梗圖專門站（+0.25）或文字含梗圖特徵（+0.15）。 */
@@ -296,7 +362,7 @@ public class ImageRanker {
 
     /**
      * 雙查詢 RRF（Reciprocal Rank Fusion）合併原查詢與梗圖補強查詢的候選池：
-     * score = 1/(10 + origRank) + 1.25/(10 + memeRank)，讓梗圖查詢的候選優先進入並靠前。
+     * score = 0.75/(10 + origRank) + 1.6/(10 + memeRank)，讓梗圖查詢的候選顯著主導前排。
      */
     public static ImageSearchResult fuseRrf(String query, ImageSearchResult original, ImageSearchResult memeResult) {
         if (memeResult == null || memeResult.candidates().isEmpty()) return original;
@@ -307,13 +373,13 @@ public class ImageRanker {
         for (ImageCandidate c : memeResult.candidates()) {
             String key = ImageCandidate.normalize(c.imageUrl());
             bestByImg.putIfAbsent(key, c);
-            rrf.merge(key, 1.25 / (k + c.apiRank()), Double::sum);
+            rrf.merge(key, 1.6 / (k + c.apiRank()), Double::sum);
         }
         for (ImageCandidate c : original.candidates()) {
             String key = ImageCandidate.normalize(c.imageUrl());
             bestByImg.merge(key, c, (prev, cur) -> (!prev.hasSource() && cur.hasSource())
                     || (prev.apiDescription().isBlank() && !cur.apiDescription().isBlank()) ? cur : prev);
-            rrf.merge(key, 1.0 / (k + c.apiRank()), Double::sum);
+            rrf.merge(key, 0.75 / (k + c.apiRank()), Double::sum);
         }
         List<String> keys = new ArrayList<>(bestByImg.keySet());
         keys.sort((a, b) -> Double.compare(rrf.getOrDefault(b, 0.0), rrf.getOrDefault(a, 0.0)));
