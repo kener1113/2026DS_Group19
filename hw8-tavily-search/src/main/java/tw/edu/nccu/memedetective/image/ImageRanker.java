@@ -95,6 +95,7 @@ public class ImageRanker {
             terms.add(q.withIdf(d == 0 ? 0 : Math.log(1 + (double) n / d)));
         }
         double weightSum = terms.stream().mapToDouble(QueryTerm::weight).sum();
+        boolean hasActiveTopic = terms.stream().anyMatch(t -> !QueryExpander.isGenreTerm(t.term()) && t.weight() > 0);
 
         // 3. 計分
         List<RankedImage> scored = new ArrayList<>();
@@ -104,6 +105,7 @@ public class ImageRanker {
             double kSum = 0;
             int presentKWeight = 0;
             double v = 0;
+            boolean hitTopic = false;
             for (EvidenceField f : EvidenceField.values()) {
                 String text = texts.get(i).get(f);
                 if (text == null) {
@@ -117,6 +119,7 @@ public class ImageRanker {
                     if (q.weight() <= 0) continue;
                     double level = matchLevel(norm, q);
                     if (level == 0) continue;
+                    if (!QueryExpander.isGenreTerm(q.term())) hitTopic = true;
                     hit += q.weight() * level;
                     matched.add(level == 1 ? q.term() : q.term() + "（譯）");
                 }
@@ -131,7 +134,8 @@ public class ImageRanker {
             // 平滑分母：缺少來源頁時不硬除以 9（避免頂層圖被過度懲罰），但至少除以 3 防止單靠檔名就拿滿分
             double k = presentKWeight == 0 ? 0 : kSum / Math.max(presentKWeight, MIN_K_WEIGHT_DENOM);
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
-            MemeSignal meme = memeSignal(c, texts.get(i));
+            // 主題門檻（Topic-Gated Meme Boost）：若候選池中已有主題相關圖片，完全未命中主題的無關梗圖不給 M 加分
+            MemeSignal meme = (!hasActiveTopic || hitTopic) ? memeSignal(c, texts.get(i)) : new MemeSignal(0, "");
             tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i));
             double penalty = noise.factor();
             double fin = (p + lambda * k + mu * v + meme.boost()) * penalty;

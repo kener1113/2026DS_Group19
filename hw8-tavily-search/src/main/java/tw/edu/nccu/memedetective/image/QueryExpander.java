@@ -20,6 +20,11 @@ import tw.edu.nccu.memedetective.ranking.KeywordCounter;
  */
 public final class QueryExpander {
     public static final double EXPANSION_WEIGHT = 0.5;
+    /** 格式／領域輔助詞（如「梗圖」「meme」）與主題詞同時出現時的基礎權重，避免壓過主題詞。 */
+    public static final double GENRE_WEIGHT = 0.25;
+
+    static final Set<String> GENRE_TERMS = Set.of(
+            "梗圖", "迷因", "表情包", "貼圖", "meme", "memes", "gif");
 
     static final Set<String> STOPWORDS = Set.of(
             "a", "an", "the", "is", "are", "was", "be", "this", "that", "it", "its", "of", "in", "on", "at",
@@ -50,6 +55,8 @@ public final class QueryExpander {
         variants("唱歌", "singing");
         variants("林俊傑", "jj lin");
         variants("jj lin", "林俊傑");
+        variants("國立政治大學", "政大", "nccu");
+        variants("政大", "國立政治大學", "nccu");
         related("this is fine", "dog", "fire");
         related("fine", "dog", "fire");
     }
@@ -71,9 +78,11 @@ public final class QueryExpander {
         }
         if (tokens.isEmpty() && !normalizedQuery.isEmpty()) tokens.add(normalizedQuery);
 
+        boolean hasTopic = tokens.stream().anyMatch(t -> !isGenreTerm(t));
         Map<String, QueryTerm> concepts = new LinkedHashMap<>();
         for (String t : tokens) {
-            concepts.putIfAbsent(t, new QueryTerm(t, variantsFor(t), 1.0, "", 1.0));
+            double bw = hasTopic && isGenreTerm(t) ? GENRE_WEIGHT : 1.0;
+            concepts.putIfAbsent(t, new QueryTerm(t, variantsFor(t), bw, "", 1.0));
         }
         List<String> relatedKeys = new ArrayList<>(tokens);
         if (RELATED.containsKey(normalizedQuery)) relatedKeys.add(0, normalizedQuery);
@@ -101,6 +110,10 @@ public final class QueryExpander {
             }
         }
         return List.copyOf(out);
+    }
+
+    public static boolean isGenreTerm(String term) {
+        return term != null && GENRE_TERMS.contains(term.toLowerCase(Locale.ROOT));
     }
 
     private static boolean isCovered(Map<String, QueryTerm> concepts, String term) {

@@ -238,4 +238,24 @@ class ImageRankerTest {
         assertTrue(first.variants().contains("發瘋"), "「發瘋啦」應自動產生去語氣詞變體「發瘋」");
         assertEquals(QueryExpander.EXPANSION_WEIGHT, ImageRanker.matchLevel("超負荷 發瘋 嚴厲斥責 梗圖", first), 1e-6);
     }
+
+    @Test
+    void genreTermHasLowerWeightAndUnrelatedMemeGetsNoBoost() {
+        String q = "國立政治大學 梗圖";
+        List<QueryTerm> terms = QueryExpander.expand(q);
+        assertEquals(1.0, terms.get(0).baseWeight(), 1e-6);
+        assertEquals(QueryExpander.GENRE_WEIGHT, terms.get(1).baseWeight(), 1e-6);
+        assertTrue(terms.get(0).variants().contains("政大"));
+
+        List<ImageCandidate> cs = List.of(
+                top(1, "https://memeprod.ap-south-1.linodeobjects.com/user-meme/unrelated.jpg", "A hilarious random meme template", q),
+                top(2, "https://memeprod.ap-south-1.linodeobjects.com/user-meme/nccu.jpg", "政大下雨 梗圖", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 2, 0, 2, 0), 1, 1);
+
+        RankedImage first = r.images().get(0);
+        RankedImage second = r.images().get(1);
+        assertEquals("https://memeprod.ap-south-1.linodeobjects.com/user-meme/nccu.jpg", first.candidate().imageUrl());
+        assertTrue(first.hasMemeBoost(), "命中主題詞的梗圖應獲得 M 加分");
+        assertFalse(second.hasMemeBoost(), "完全未命中主題詞的無關梗圖不應獲得 M 加分");
+    }
 }
