@@ -9,17 +9,20 @@
 <label>搜尋詞（用 Tavily 取得網址，可留空）<input name="q" th:value="${q}" maxlength="300" placeholder="例如：this is fine meme"></label>
 <label>網址（每行一個，最多 10 個；有填就不呼叫 Tavily）<textarea name="urls" rows="4" th:text="${q.isEmpty()} ? ${urls} : ''" placeholder="https://knowyourmeme.com/memes/this-is-fine"></textarea></label>
 <label>關鍵字:權重（逗號分隔，未寫權重為 1；留空則用搜尋詞拆字）<input name="keywords" th:value="${keywords}" placeholder="dog:2, fire:2, meme:1"></label>
+<label>計分模式（僅套用於搜尋詞模式；手動貼網址維持標準計數）<select name="memeFirst"><option value="true" th:selected="${memeFirst}">梗圖優先（過濾字典頁＋多詞覆蓋加權）</option><option value="false" th:selected="${!memeFirst}">標準計數（原始 Σ count × weight）</option></select></label>
 <button type="submit">抓取並排名 ↗</button></form></section>
 <section class="notice" th:if="${error != null}" role="alert"><h2>無法排名</h2><p th:text="${error}"></p></section>
 <section class="results" th:if="${pages != null}">
 <div class="notice" th:if="${allZero}"><p>抓到的網頁都沒有出現這些關鍵字（分數全為 0）。搜尋引擎總會回傳「差不多」的網頁，這代表可能沒有真正相關的結果，請換個關鍵字。</p></div>
 <div class="result-head"><h2>Page Ranking 結果</h2><span th:text="|${source} · 成功 ${okCount}/${pages.size()} 頁|"></span></div>
+<p class="hint" th:if="${memeQuery != null}" th:text="|已啟用梗圖優先搜尋：實際向搜尋引擎查詢「${memeQuery}」，並對字典／百科頁降權|"></p>
 <div class="table-wrap"><table class="rank">
 <thead><tr><th>Rank</th><th>原始順位</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="|${k.term()} ×${k.weight()}|"></th><th>PageScore</th></tr></thead>
 <tbody><tr th:each="p : ${pages}" th:classappend="${p.ranked} ? '' : 'failed'">
 <td th:text="${p.ranked} ? ${p.rank} : '—'"></td><td th:text="${p.inputOrder}"></td>
 <td><a th:if="${p.hasSafeUrl()}" th:href="${p.url}" th:text="${p.title != null and !p.title.isEmpty()} ? ${p.title} : ${p.url}" target="_blank" rel="noopener noreferrer"></a><span th:unless="${p.hasSafeUrl()}" th:text="${p.url}"></span><div class="url" th:text="${p.url}"></div>
-<div class="status" th:unless="${p.ranked}" th:text="|抓取失敗：${p.fetchStatus.label()}${p.message.isEmpty() ? '' : '（' + p.message + '）'}|"></div></td>
+<div class="status" th:unless="${p.ranked}" th:text="|抓取失敗：${p.fetchStatus.label()}${p.message.isEmpty() ? '' : '（' + p.message + '）'}|"></div>
+<div class="status" th:if="${p.ranked and !p.adjustmentNote.isEmpty()}" th:text="|梗圖優先調整：${p.adjustmentNote}|"></div></td>
 <td th:each="m : ${p.matches}" th:text="|${m.count()} → ${m.contribution()}|"></td>
 <td th:unless="${p.ranked}" th:each="k : ${parsedKeywords}">Missing</td>
 <td th:text="${p.ranked} ? ${#numbers.formatDecimal(p.score, 1, 2)} : 'Missing'"></td></tr></tbody></table></div>

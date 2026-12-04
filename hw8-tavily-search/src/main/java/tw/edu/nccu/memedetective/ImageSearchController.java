@@ -25,15 +25,18 @@ public class ImageSearchController {
     @GetMapping("/images")
     public String images(@RequestParam(defaultValue = "") String q,
                          @RequestParam(defaultValue = "true") String rerank,
+                         @RequestParam(defaultValue = "true") String memeFirst,
                          @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_LAMBDA) String lambda,
                          @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_MU) String mu,
                          Model model) {
         // 參數用字串接收再自己解析：網址被亂改（lambda=abc）時顯示友善訊息，而不是 400 錯誤頁
         String query = QueryText.clean(q);
         boolean doRerank = !"false".equalsIgnoreCase(rerank.strip());
+        boolean doMemeFirst = !"false".equalsIgnoreCase(memeFirst.strip());
         double l = parseOr(lambda, Double.NaN), m = parseOr(mu, Double.NaN);
         model.addAttribute("q", query);
         model.addAttribute("rerank", doRerank);
+        model.addAttribute("memeFirst", doMemeFirst);
         model.addAttribute("lambda", Double.isFinite(l) ? l : ImageRanker.DEFAULT_LAMBDA);
         model.addAttribute("mu", Double.isFinite(m) ? m : ImageRanker.DEFAULT_MU);
         if (query.isEmpty()) return "images";
@@ -47,6 +50,18 @@ public class ImageSearchController {
         }
         try {
             ImageSearchResult result = service.searchImages(query, MAX_RESULTS);
+            String memeQuery = doMemeFirst ? ImageRanker.memeQueryFor(query) : "";
+            if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
+                try {
+                    ImageSearchResult memeResult = service.searchImages(memeQuery, MAX_RESULTS);
+                    if (memeResult != null && !memeResult.candidates().isEmpty()) {
+                        result = ImageRanker.fuseRrf(query, result, memeResult);
+                        model.addAttribute("memeQuery", memeQuery);
+                    }
+                } catch (TavilySearchService.SearchException ignored) {
+                    // 補強查詢失敗時退回原始查詢結果，不中斷搜尋
+                }
+            }
             model.addAttribute("result", result);
             if (doRerank) model.addAttribute("ranking", ranker.rank(result, l, m));
         } catch (TavilySearchService.SearchException e) {

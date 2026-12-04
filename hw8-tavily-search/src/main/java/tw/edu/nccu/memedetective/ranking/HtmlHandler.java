@@ -43,7 +43,7 @@ public class HtmlHandler {
 
     public HtmlHandler() {
         this(HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
+                .connectTimeout(Duration.ofSeconds(5))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build(), HtmlHandler::isPublicHost, new RecentPageCache(100, 5 * 60 * 1000L, System::currentTimeMillis));
     }
@@ -150,7 +150,7 @@ public class HtmlHandler {
             HttpResponse<InputStream> response;
             try {
                 HttpRequest request = HttpRequest.newBuilder(uri)
-                        .timeout(Duration.ofSeconds(15))
+                        .timeout(Duration.ofSeconds(6))
                         .header("User-Agent", USER_AGENT)
                         .header("Accept", "text/html,application/xhtml+xml")
                         .GET().build();
@@ -263,7 +263,7 @@ public class HtmlHandler {
         if (!isHttpUrl(robots) || !hostAllowed.test(robots)) return null;
         try {
             HttpRequest request = HttpRequest.newBuilder(robots)
-                    .timeout(Duration.ofSeconds(10))
+                    .timeout(Duration.ofSeconds(4))
                     .header("User-Agent", USER_AGENT)
                     .GET().build();
             HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());

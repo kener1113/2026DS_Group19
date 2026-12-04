@@ -25,8 +25,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class SiteExplorer {
     public record Limits(int maxDepth, int maxPages, int maxLinksPerPage, long maxDurationMillis) {
-        public static final long DEFAULT_MAX_DURATION_MS = 25_000L;
-        public static final Limits DEFAULT = new Limits(2, 20, 10, DEFAULT_MAX_DURATION_MS);
+        public static final long DEFAULT_MAX_DURATION_MS = 15_000L;
+        public static final Limits DEFAULT = new Limits(2, 12, 10, DEFAULT_MAX_DURATION_MS);
 
         public Limits(int maxDepth, int maxPages, int maxLinksPerPage) {
             this(maxDepth, maxPages, maxLinksPerPage, DEFAULT_MAX_DURATION_MS);
@@ -144,6 +144,10 @@ public class SiteExplorer {
 
     /** 對多個網站分別探索，依 SiteScore 排名；根頁失敗的網站排在最後、不給名次。 */
     public List<PageTree> rankSites(List<String> startUrls, List<Keyword> keywords, Limits limits) {
+        return rankSites(startUrls, keywords, limits, false);
+    }
+
+    public List<PageTree> rankSites(List<String> startUrls, List<Keyword> keywords, Limits limits, boolean memeFirst) {
         List<String> unique = startUrls.stream().map(String::strip).filter(s -> !s.isEmpty()).distinct().toList();
         if (unique.isEmpty()) throw new IllegalArgumentException("請至少輸入一個網站起始網址");
         if (unique.size() > 5) throw new IllegalArgumentException("網站最多 5 個（每站最多抓 " + limits.maxPages() + " 頁）");
@@ -174,6 +178,7 @@ public class SiteExplorer {
             pool.shutdownNow();
         }
         List<PageTree> scored = new ArrayList<>(trees.stream().filter(PageTree::hasSiteScore).toList());
+        if (memeFirst) scored.forEach(PageTree::applyMemeFirstPolicy);
         scored.sort(Comparator.comparingDouble(PageTree::getSiteScore).reversed());
         int r = 1;
         for (PageTree t : scored) t.setRank(r++);

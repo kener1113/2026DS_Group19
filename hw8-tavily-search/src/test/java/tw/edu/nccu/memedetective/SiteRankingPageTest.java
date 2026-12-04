@@ -107,4 +107,26 @@ class SiteRankingPageTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         org.junit.jupiter.api.Assertions.assertFalse(qMode.contains("value=\"doge:1"), "自動拆詞不應回填 keywords 欄");
     }
+
+    @Test
+    void memeFirstPenalizesDictionarySiteInSiteRanking() throws Exception {
+        when(search.search("蛤 梗圖")).thenReturn(List.of(
+                new TavilySearchService.Result("蛤 - 萌典", "https://www.moedict.tw/蛤", ""),
+                new TavilySearchService.Result("蛤 梗圖", "https://memes.tw/wtf/2", "")));
+        when(html.fetchRobotsTxt(any(URI.class))).thenReturn("");
+        when(html.fetch("https://www.moedict.tw/蛤")).thenReturn(new FetchedPage(
+                "https://www.moedict.tw/蛤", "https://www.moedict.tw/蛤", FetchStatus.OK, 200, "蛤 - 萌典", "蛤 ".repeat(15), "", List.of()));
+        when(html.fetch("https://memes.tw/wtf/2")).thenReturn(new FetchedPage(
+                "https://memes.tw/wtf/2", "https://memes.tw/wtf/2", FetchStatus.OK, 200, "蛤 梗圖", "蛤 蛤 蛤 蛤 蛤 梗圖", "", List.of()));
+
+        String body = MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/sites").param("q", "蛤"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("已啟用梗圖優先搜尋")))
+                .andExpect(content().string(containsString("字典／百科網站")))
+                .andReturn().getResponse().getContentAsString();
+        int tbody = body.indexOf("<tbody>");
+        org.junit.jupiter.api.Assertions.assertTrue(body.indexOf("memes.tw", tbody) < body.indexOf("moedict.tw", tbody),
+                "梗圖網站應排在萌典前面");
+    }
 }

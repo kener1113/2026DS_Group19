@@ -33,30 +33,46 @@ public class PageRankingController {
     public String pages(@RequestParam(defaultValue = "") String q,
                         @RequestParam(defaultValue = "") String urls,
                         @RequestParam(defaultValue = "") String keywords,
+                        @RequestParam(defaultValue = "true") String memeFirst,
                         Model model) {
         String query = QueryText.clean(q);
+        boolean doMemeFirst = !"false".equalsIgnoreCase(memeFirst.strip());
         model.addAttribute("q", query);
         model.addAttribute("urls", urls);
         model.addAttribute("keywords", keywords);
+        model.addAttribute("memeFirst", doMemeFirst);
         if (query.isEmpty() && urls.isBlank()) return "pages";
         try {
             String keywordInput = keywords.isBlank() ? String.join(",", keywordsFromQuery(query)) : keywords;
             List<Keyword> parsed = KeywordParser.parse(keywordInput);
             List<String> urlList;
             String source;
+            boolean applyMemeFirst = false;
             if (!urls.isBlank()) {
                 urlList = Arrays.stream(urls.split("\\s+")).filter(s -> !s.isBlank()).toList();
                 source = "手動輸入網址";
             } else {
                 if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
-                urlList = search.search(query).stream().map(TavilySearchService.Result::url).toList();
+                applyMemeFirst = doMemeFirst;
+                List<TavilySearchService.Result> found = List.of();
+                String memeQuery = doMemeFirst ? tw.edu.nccu.memedetective.ranking.SitePolicy.memeQueryFor(query) : "";
+                if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
+                    try {
+                        found = search.search(memeQuery);
+                    } catch (TavilySearchService.SearchException ignored) {
+                        found = List.of();
+                    }
+                    if (found != null && !found.isEmpty()) model.addAttribute("memeQuery", memeQuery);
+                }
+                if (found == null || found.isEmpty()) found = search.search(query);
+                urlList = found.stream().map(TavilySearchService.Result::url).toList();
                 source = "Tavily 搜尋「" + query + "」";
                 if (urlList.isEmpty()) {
                     model.addAttribute("error", "Tavily 沒有回傳任何網址，無法排名。");
                     return "pages";
                 }
             }
-            List<PageNode> ranked = engine.rankPages(urlList, parsed);
+            List<PageNode> ranked = engine.rankPages(urlList, parsed, applyMemeFirst);
             // 僅在使用者手動填寫 keywords 時回填正規化結果；留空自動拆詞時保持空白，避免下次改搜新 q 時沿用舊關鍵字
             if (!keywords.isBlank()) {
                 model.addAttribute("keywords", parsed.stream()

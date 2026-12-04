@@ -115,4 +115,25 @@ class PageRankingPageTest {
         org.junit.jupiter.api.Assertions.assertFalse(body.contains("value=\"doge:1"), "自動拆詞不應回填 keywords 欄");
         org.junit.jupiter.api.Assertions.assertTrue(body.contains("></textarea>"), "q 模式不應把抓到的網址塞進 urls 框");
     }
+
+    @Test
+    void memeFirstPenalizesDictionaryPageAndSingleWordSpam() throws Exception {
+        when(search.search("血流成河 梗圖")).thenReturn(List.of(
+                new TavilySearchService.Result("血流成河 - 教育部成語典", "https://dict.idioms.moe.edu.tw/idiom", ""),
+                new TavilySearchService.Result("血流成河 梗圖", "https://memes.tw/wtf/1", "")));
+        when(html.fetch("https://dict.idioms.moe.edu.tw/idiom")).thenReturn(new FetchedPage(
+                "https://dict.idioms.moe.edu.tw/idiom", "https://dict.idioms.moe.edu.tw/idiom", FetchStatus.OK, 200,
+                "血流成河 - 教育部成語典", "血流成河 ".repeat(20), ""));
+        when(html.fetch("https://memes.tw/wtf/1")).thenReturn(new FetchedPage(
+                "https://memes.tw/wtf/1", "https://memes.tw/wtf/1", FetchStatus.OK, 200,
+                "血流成河 梗圖", "血流成河 血流成河 血流成河 血流成河 梗圖 梗圖", ""));
+
+        String body = mvc().perform(get("/pages").param("q", "血流成河 梗圖"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("字典／百科網站")))
+                .andReturn().getResponse().getContentAsString();
+        int tbody = body.indexOf("<tbody>");
+        org.junit.jupiter.api.Assertions.assertTrue(body.indexOf("memes.tw", tbody) < body.indexOf("moe.edu.tw", tbody),
+                "梗圖網站應排在成語典前面");
+    }
 }

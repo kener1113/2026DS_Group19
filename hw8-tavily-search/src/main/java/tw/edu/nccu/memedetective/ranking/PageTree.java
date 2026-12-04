@@ -38,6 +38,7 @@ public class PageTree {
     private Set<String> genericTerms = Set.of();
     private int excludedChildren;
     private boolean hasSiteScore;
+    private String penaltyReason = "";
     private int rank;
 
     public PageTree(PageNode root) {
@@ -117,6 +118,17 @@ public class PageTree {
                         .allMatch(m -> genericTerms.contains(m.keyword().term())));
     }
 
+    void applyMemeFirstPolicy() {
+        if (!hasSiteScore) return;
+        String dict = SitePolicy.dictionaryReason(root.getUrl(), root.getTitle());
+        if (!dict.isEmpty()) {
+            siteScore *= SitePolicy.NON_MEME_PENALTY;
+            penaltyReason = dict + " ×" + SitePolicy.NON_MEME_PENALTY;
+            notes.add("梗圖優先降權：" + penaltyReason);
+        }
+    }
+
+    public String getPenaltyReason() { return penaltyReason; }
     public Set<String> getGenericTerms() { return genericTerms; }
     public int getExcludedChildren() { return excludedChildren; }
     public boolean isTopChild(PageNode n) { return topChildren.contains(n); }

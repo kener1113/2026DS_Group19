@@ -21,6 +21,7 @@ public class PageNode {
     private String text = ""; // 可見文字，Stage 4 推導相關關鍵字用；頁面上不顯示
     private List<KeywordMatch> matches = List.of();
     private double score;
+    private String adjustmentNote = "";
     private int rank; // 0 = 未排名（抓取失敗）
 
     public PageNode(String url, int inputOrder, int depth, PageNode parent) {
@@ -41,6 +42,11 @@ public class PageNode {
     void applyMatches(List<KeywordMatch> matches) {
         this.matches = List.copyOf(matches);
         this.score = matches.stream().mapToDouble(KeywordMatch::contribution).sum();
+    }
+
+    void applyScoreMultiplier(double factor, String note) {
+        this.score *= factor;
+        this.adjustmentNote = this.adjustmentNote.isEmpty() ? note : this.adjustmentNote + "；" + note;
     }
 
     void setRank(int rank) { this.rank = rank; }
@@ -67,6 +73,7 @@ public class PageNode {
     public String text() { return text; }
     public List<KeywordMatch> getMatches() { return matches; }
     public double getScore() { return score; }
+    public String getAdjustmentNote() { return adjustmentNote; }
     public int getRank() { return rank; }
     public boolean isRanked() { return rank > 0; }
     public int totalCount() { return matches.stream().mapToInt(KeywordMatch::count).sum(); }

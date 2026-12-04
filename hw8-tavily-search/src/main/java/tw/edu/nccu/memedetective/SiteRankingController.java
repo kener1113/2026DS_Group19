@@ -67,11 +67,14 @@ public class SiteRankingController {
     public String sites(@RequestParam(defaultValue = "") String q,
                         @RequestParam(defaultValue = "") String urls,
                         @RequestParam(defaultValue = "") String keywords,
+                        @RequestParam(defaultValue = "true") String memeFirst,
                         Model model) {
         String query = QueryText.clean(q);
+        boolean doMemeFirst = !"false".equalsIgnoreCase(memeFirst.strip());
         model.addAttribute("q", query);
         model.addAttribute("urls", urls);
         model.addAttribute("keywords", keywords);
+        model.addAttribute("memeFirst", doMemeFirst);
         model.addAttribute("limits", SiteExplorer.Limits.DEFAULT);
         model.addAttribute("alpha", PageTree.DEFAULT_ALPHA);
         model.addAttribute("topN", PageTree.DEFAULT_TOP_N);
@@ -80,12 +83,25 @@ public class SiteRankingController {
             String keywordInput = keywords.isBlank() ? String.join(",", PageRankingController.keywordsFromQuery(query)) : keywords;
             List<Keyword> parsed = KeywordParser.parse(keywordInput);
             List<String> list;
+            boolean applyMemeFirst = false;
             if (!urls.isBlank()) {
                 list = Arrays.stream(urls.split("\\s+")).filter(s -> !s.isBlank()).toList();
                 model.addAttribute("source", "手動輸入網址");
             } else {
                 if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
-                Pick pick = pickSites(search.search(query), MAX_SITES);
+                applyMemeFirst = doMemeFirst;
+                List<TavilySearchService.Result> found = List.of();
+                String memeQuery = doMemeFirst ? tw.edu.nccu.memedetective.ranking.SitePolicy.memeQueryFor(query) : "";
+                if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
+                    try {
+                        found = search.search(memeQuery);
+                    } catch (TavilySearchService.SearchException ignored) {
+                        found = List.of();
+                    }
+                    if (found != null && !found.isEmpty()) model.addAttribute("memeQuery", memeQuery);
+                }
+                if (found == null || found.isEmpty()) found = search.search(query);
+                Pick pick = pickSites(found, MAX_SITES);
                 if (pick.urls().isEmpty()) {
                     model.addAttribute("error", "搜尋引擎沒有回傳可探索的網址。");
                     return "sites";
@@ -104,7 +120,7 @@ public class SiteRankingController {
                 return "sites";
             }
             try {
-                trees = explorer.rankSites(list, parsed, SiteExplorer.Limits.DEFAULT);
+                trees = explorer.rankSites(list, parsed, SiteExplorer.Limits.DEFAULT, applyMemeFirst);
             } finally {
                 slots.release();
             }

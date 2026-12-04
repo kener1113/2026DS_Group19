@@ -153,4 +153,61 @@ class ImageRankerTest {
         List<QueryTerm> t = QueryExpander.expand("白貓 蛤 七彩背景 梗圖");
         assertEquals(5, t.size()); // 七彩背景拆成七彩、背景；翻譯不另成概念
     }
+
+    @Test
+    void memeBoostLiftsMemeSiteAndFeatureAbovePlainPhotoAndPenalizesStockOrBanner() {
+        String q = "cat";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://photo.test/cat.jpg", "https://news.test/cat", "Cute cat", "A cat sitting", q),
+                onPage(2, "https://i.imgflip.com/cat_meme.jpg", "https://imgflip.com/memetemplate/cat", "Cat meme template", "A cat meme with caption", q),
+                onPage(3, "https://image.shutterstock.com/cat.jpg", "https://shutterstock.com/cat", "Cat stock", "A cat photo", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 3, 3, 0, 0), 1, 1);
+
+        RankedImage first = r.images().get(0);
+        assertEquals("https://i.imgflip.com/cat_meme.jpg", first.candidate().imageUrl());
+        assertTrue(first.hasMemeBoost());
+        assertTrue(first.memeReason().contains("imgflip.com"));
+
+        RankedImage stock = r.images().stream().filter(i -> i.candidate().imageUrl().contains("shutterstock")).findFirst().orElseThrow();
+        assertTrue(stock.isNoise());
+        assertTrue(stock.noiseReason().contains("商業浮水印圖庫"));
+
+        ImageContext banner = new ImageContext("https://x.test/b.jpg", "", "", "", "", 900, 120);
+        assertTrue(ImageRanker.noiseReason(cs.get(0), java.util.Map.of(), banner).contains("長寬比"));
+    }
+
+    @Test
+    void memeQueryAndRrfFusionPrioritizeMemeCandidates() {
+        assertEquals("白貓 蛤 梗圖", ImageRanker.memeQueryFor("白貓 蛤"));
+        assertEquals("this is fine meme", ImageRanker.memeQueryFor("this is fine"));
+        assertEquals("", ImageRanker.memeQueryFor("白貓 蛤 梗圖"));
+        assertEquals("", ImageRanker.memeQueryFor("doge meme"));
+
+        ImageSearchResult orig = new ImageSearchResult("doge", List.of(
+                top(1, "https://news.test/shiba.jpg", "A real shiba dog", "doge"),
+                top(2, "https://imgflip.com/doge.jpg", "Doge meme", "doge")), 2, 0, 2, 0);
+        ImageSearchResult meme = new ImageSearchResult("doge meme", List.of(
+                top(1, "https://imgflip.com/doge.jpg", "Doge meme", "doge meme"),
+                top(2, "https://kym-cdn.com/doge2.jpg", "Classic doge template", "doge meme")), 2, 0, 2, 0);
+        ImageSearchResult fused = ImageRanker.fuseRrf("doge", orig, meme);
+        assertEquals(3, fused.candidates().size());
+        assertEquals("https://imgflip.com/doge.jpg", fused.candidates().get(0).imageUrl());
+    }
+
+    @Test
+    void chineseDictionaryPagesArePenalizedBelowMemesForIdiomsAndSingleChars() {
+        String q = "血流成河";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://dict.idioms.moe.edu.tw/img/card.png", "https://dict.idioms.moe.edu.tw/idiomView.jsp?ID=1", "血流成河 - 教育部成語典", "血流成河釋義與例句", q),
+                onPage(2, "https://www.moedict.tw/share.png", "https://www.moedict.tw/蛤", "蛤 - 萌典", "部首虫，筆順示範", q),
+                onPage(3, "https://example.test/idiom.png", "https://example.test/post", "漸行漸遠成語辭典釋義與造句", "成語造句說明", q),
+                top(4, "https://memeprod.ap-south-1.linodeobjects.com/user-meme/12345.jpg", "血流成河 梗圖", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 4, 3, 1, 0), 1, 1);
+
+        RankedImage first = r.images().get(0);
+        assertEquals("https://memeprod.ap-south-1.linodeobjects.com/user-meme/12345.jpg", first.candidate().imageUrl());
+        assertTrue(first.hasMemeBoost());
+        assertEquals(3, r.images().stream().filter(RankedImage::isNoise).count());
+        assertTrue(r.images().stream().filter(RankedImage::isNoise).allMatch(i -> i.noiseReason().contains("字典")));
+    }
 }

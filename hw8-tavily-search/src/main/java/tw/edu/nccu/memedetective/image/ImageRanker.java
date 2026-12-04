@@ -43,8 +43,11 @@ public class ImageRanker {
     public static final double DEFAULT_LAMBDA = 1.0;
     public static final double DEFAULT_MU = 1.0;
     public static final double NOISE_PENALTY = 0.25;
+    public static final double MEME_SITE_BOOST = 0.25;
+    public static final double MEME_TEXT_BOOST = 0.15;
     static final int MAX_SOURCE_PAGES = 10;
     static final int SMALL_IMAGE_PX = 100;
+    static final int MIN_K_WEIGHT_DENOM = 3;
 
     private static final Pattern NOISE_URL = Pattern.compile(
             "(?i)(logo|avatar|favicon|sprite|badge|emoji|icon|button|spinner|placeholder|noface|nsfw|spacer|blank|transparent|profile[_-]?(pic|image|photo))");
@@ -99,6 +102,7 @@ public class ImageRanker {
             ImageCandidate c = candidates.get(i);
             List<Evidence> evidence = new ArrayList<>();
             double kSum = 0;
+            int presentKWeight = 0;
             double v = 0;
             for (EvidenceField f : EvidenceField.values()) {
                 String text = texts.get(i).get(f);
@@ -119,14 +123,19 @@ public class ImageRanker {
                 double cov = weightSum == 0 ? 0 : hit / weightSum;
                 evidence.add(new Evidence(f, true, text, cov, matched, ""));
                 if (f == EvidenceField.DESCRIPTION) v = cov;
-                else kSum += f.kWeight() * cov;
+                else {
+                    kSum += f.kWeight() * cov;
+                    presentKWeight += f.kWeight();
+                }
             }
-            double k = kSum / EvidenceField.kWeightSum();
+            // 平滑分母：缺少來源頁時不硬除以 9（避免頂層圖被過度懲罰），但至少除以 3 防止單靠檔名就拿滿分
+            double k = presentKWeight == 0 ? 0 : kSum / Math.max(presentKWeight, MIN_K_WEIGHT_DENOM);
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
+            MemeSignal meme = memeSignal(c, texts.get(i));
             String noise = noiseReason(c, texts.get(i), contexts.get(i));
             double penalty = noise.isEmpty() ? 1.0 : NOISE_PENALTY;
-            double fin = (p + lambda * k + mu * v) * penalty;
-            scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, penalty, noise, fin, evidence));
+            double fin = (p + lambda * k + mu * v + meme.boost()) * penalty;
+            scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise, fin, evidence));
         }
 
         // 4. 排序：分數高到低，同分保留原始順位
@@ -135,8 +144,8 @@ public class ImageRanker {
         List<RankedImage> ranked = new ArrayList<>();
         for (int i = 0; i < scored.size(); i++) {
             RankedImage r = scored.get(i);
-            ranked.add(new RankedImage(r.candidate(), r.baseRank(), i + 1, r.p(), r.k(), r.v(), r.noisePenalty(),
-                    r.noiseReason(), r.finalScore(), r.evidence()));
+            ranked.add(new RankedImage(r.candidate(), r.baseRank(), i + 1, r.p(), r.k(), r.v(),
+                    r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.finalScore(), r.evidence()));
         }
         int fetched = pages.size() - failed;
         return new ImageRanking(search.query(), terms, lambda, mu, NOISE_PENALTY, fetched, failed, ranked);
@@ -229,7 +238,98 @@ public class ImageRanker {
         if (ctx != null && ctx.width() > 0 && ctx.height() > 0 && Math.max(ctx.width(), ctx.height()) <= SMALL_IMAGE_PX) {
             return "網頁標示尺寸 " + ctx.width() + "×" + ctx.height() + "，是小圖";
         }
+        String stockHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                tw.edu.nccu.memedetective.ranking.SitePolicy.STOCK_PHOTO_HOSTS, c.imageUrl(), c.sourcePageUrl());
+        if (stockHost != null) return "商業浮水印圖庫（" + stockHost + "），非梗圖";
+        String dictHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                tw.edu.nccu.memedetective.ranking.SitePolicy.DICTIONARY_HOSTS, c.sourcePageUrl(), c.imageUrl());
+        if (dictHost != null) return "字典／百科網站（" + dictHost + "），非梗圖";
+        for (EvidenceField f : List.of(EvidenceField.TITLE, EvidenceField.DESCRIPTION, EvidenceField.ALT)) {
+            String text = texts.get(f);
+            if (text == null) continue;
+            Matcher dm = tw.edu.nccu.memedetective.ranking.SitePolicy.DICTIONARY_TEXT.matcher(text);
+            if (dm.find() && !tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_FEATURE_TEXT.matcher(text).find()) {
+                return f.label() + "含「" + dm.group() + "」，疑似字典／釋義頁而非梗圖";
+            }
+        }
+        if (ctx != null && ctx.width() > 0 && ctx.height() > 0) {
+            int big = Math.max(ctx.width(), ctx.height()), small = Math.min(ctx.width(), ctx.height());
+            if (big >= 200 && (double) big / small > 3.2) {
+                return "長寬比過極端（" + ctx.width() + "×" + ctx.height() + "，疑似橫幅／廣告）";
+            }
+        }
         return "";
+    }
+
+    /** 梗圖優先加權信號：來自已知梗圖專門站（+0.25）或文字含梗圖特徵（+0.15）。 */
+    record MemeSignal(double boost, String reason) {}
+
+    static MemeSignal memeSignal(ImageCandidate c, Map<EvidenceField, String> texts) {
+        double boost = 0;
+        List<String> reasons = new ArrayList<>();
+        String memeHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_HOSTS, c.sourcePageUrl(), c.imageUrl());
+        if (memeHost != null) {
+            boost += MEME_SITE_BOOST;
+            reasons.add("梗圖專門站 " + memeHost);
+        }
+        for (EvidenceField f : List.of(EvidenceField.DESCRIPTION, EvidenceField.TITLE, EvidenceField.ALT, EvidenceField.FILENAME)) {
+            String text = texts.get(f);
+            if (text == null) continue;
+            Matcher m = tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_FEATURE_TEXT.matcher(text);
+            if (m.find()) {
+                boost += MEME_TEXT_BOOST;
+                reasons.add(f.label() + "含梗圖特徵「" + m.group() + "」");
+                break;
+            }
+        }
+        return new MemeSignal(boost, String.join("；", reasons));
+    }
+
+    /**
+     * 若使用者查詢不含「梗圖／meme」等字眼，產生一組梗圖補強查詢供雙查詢 RRF 召回；
+     * 若原查詢已含梗圖字眼則回傳空字串，避免多耗一次 API 額度。
+     */
+    public static String memeQueryFor(String query) {
+        return tw.edu.nccu.memedetective.ranking.SitePolicy.memeQueryFor(query);
+    }
+
+    /**
+     * 雙查詢 RRF（Reciprocal Rank Fusion）合併原查詢與梗圖補強查詢的候選池：
+     * score = 1/(10 + origRank) + 1.25/(10 + memeRank)，讓梗圖查詢的候選優先進入並靠前。
+     */
+    public static ImageSearchResult fuseRrf(String query, ImageSearchResult original, ImageSearchResult memeResult) {
+        if (memeResult == null || memeResult.candidates().isEmpty()) return original;
+        if (original == null || original.candidates().isEmpty()) return memeResult;
+        Map<String, ImageCandidate> bestByImg = new java.util.LinkedHashMap<>();
+        Map<String, Double> rrf = new HashMap<>();
+        final int k = 10;
+        for (ImageCandidate c : memeResult.candidates()) {
+            String key = ImageCandidate.normalize(c.imageUrl());
+            bestByImg.putIfAbsent(key, c);
+            rrf.merge(key, 1.25 / (k + c.apiRank()), Double::sum);
+        }
+        for (ImageCandidate c : original.candidates()) {
+            String key = ImageCandidate.normalize(c.imageUrl());
+            bestByImg.merge(key, c, (prev, cur) -> (!prev.hasSource() && cur.hasSource())
+                    || (prev.apiDescription().isBlank() && !cur.apiDescription().isBlank()) ? cur : prev);
+            rrf.merge(key, 1.0 / (k + c.apiRank()), Double::sum);
+        }
+        List<String> keys = new ArrayList<>(bestByImg.keySet());
+        keys.sort((a, b) -> Double.compare(rrf.getOrDefault(b, 0.0), rrf.getOrDefault(a, 0.0)));
+        List<ImageCandidate> merged = new ArrayList<>(keys.size());
+        for (int i = 0; i < keys.size(); i++) {
+            ImageCandidate c = bestByImg.get(keys.get(i));
+            merged.add(new ImageCandidate(c.imageUrl(), c.sourcePageUrl(), c.sourceTitle(), c.apiDescription(),
+                    i + 1, c.resultRank(), query, c.origin(), c.sourceEvidence()));
+        }
+        int topLevel = (int) merged.stream().filter(c -> c.origin() == ImageCandidate.Origin.TOP_LEVEL).count();
+        return new ImageSearchResult(query, List.copyOf(merged),
+                original.resultCount() + memeResult.resultCount(),
+                original.resultsWithImages() + memeResult.resultsWithImages(),
+                topLevel,
+                original.skippedUnsafeUrls() + memeResult.skippedUnsafeUrls(),
+                original.resultPages());
     }
 
     /** 檔名轉成可比對文字：URL 解碼、去副檔名、把 - _ + . 換成空白；純亂碼（沒有連續 3 個字母或任何中文）視為沒有檔名。 */

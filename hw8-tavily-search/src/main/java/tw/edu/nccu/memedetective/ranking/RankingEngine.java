@@ -33,6 +33,10 @@ public class RankingEngine {
     }
 
     public List<PageNode> rankPages(List<String> urls, List<Keyword> keywords) {
+        return rankPages(urls, keywords, false);
+    }
+
+    public List<PageNode> rankPages(List<String> urls, List<Keyword> keywords, boolean memeFirst) {
         List<String> unique = new ArrayList<>(new LinkedHashSet<>(urls.stream().map(String::strip).filter(u -> !u.isEmpty()).toList()));
         if (unique.isEmpty()) throw new IllegalArgumentException("請至少輸入一個網址");
         if (unique.size() > MAX_URLS) throw new IllegalArgumentException("網址最多 " + MAX_URLS + " 個");
@@ -44,10 +48,28 @@ public class RankingEngine {
             PageNode node = new PageNode(unique.get(i), i + 1, 0, null);
             FetchedPage page = pages.get(i);
             node.applyFetch(page);
-            if (page.ok()) node.applyMatches(countAll(page.text(), keywords));
+            if (page.ok()) {
+                node.applyMatches(countAll(page.text(), keywords));
+                if (memeFirst && node.getScore() > 0) applyMemeFirstPolicy(node, keywords.size());
+            }
             nodes.add(node);
         }
         return rank(nodes);
+    }
+
+    /** 梗圖優先模式：防止字典頁靠單詞重複刷分（多詞覆蓋率折扣＋字典／百科網域降權）。 */
+    static void applyMemeFirstPolicy(PageNode node, int keywordCount) {
+        if (keywordCount >= 2) {
+            long hit = node.getMatches().stream().filter(m -> m.count() > 0).count();
+            if (hit > 0 && hit < keywordCount) {
+                double cov = 0.25 + 0.75 * hit / keywordCount;
+                node.applyScoreMultiplier(cov, "只命中 " + hit + "/" + keywordCount + " 詞 ×" + String.format(java.util.Locale.ROOT, "%.2f", cov));
+            }
+        }
+        String dict = SitePolicy.dictionaryReason(node.getUrl(), node.getTitle());
+        if (!dict.isEmpty()) {
+            node.applyScoreMultiplier(SitePolicy.NON_MEME_PENALTY, dict + " ×" + SitePolicy.NON_MEME_PENALTY);
+        }
     }
 
     /** 對已取得的文字計數；與網路無關，可單獨測試。 */
