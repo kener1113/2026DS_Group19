@@ -3,14 +3,9 @@
 <body data-page="images" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
 <div th:replace="~{fragments :: modes('images', ${q})}"></div>
 <main>
-<section class="sub-hero">
-  <div class="sub-hero-copy">
-    <h1>描述一張梗圖，<span>找出那一版。</span></h1>
-    <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據與梗圖信號重排：<br>FinalScore = (P + λ·K + μ·V + M) × 雜訊懲罰。P 是原始順位，K 是來源頁文字證據，V 是圖片描述，M 是梗圖專門站／特徵加權。缺少的證據記為 Missing，不加分。</p>
-  </div>
-  <div class="sub-orb-frame" data-open-hub="true" title="點擊開啟完整 3D 星圖中樞切換衛星">
-    <canvas class="sub-orb-canvas" data-sub-orb="images"></canvas>
-  </div>
+<section class="hero">
+  <h1>描述一張梗圖，<span>找出那一版。</span></h1>
+  <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據與梗圖信號重排：<br>FinalScore = (P + λ·K + μ·V + M) × 雜訊懲罰。P 是原始順位，K 是來源頁文字證據，V 是圖片描述，M 是梗圖專門站／特徵加權。缺少的證據記為 Missing，不加分。</p>
 </section>
 <section class="console-section image-console">
 <form action="/images" method="get" id="image-form"><div class="search"><input name="q" type="search" th:value="${q}" maxlength="300" required placeholder="例如：白貓 蛤 七彩背景 梗圖"><button type="submit">找圖片 ↗</button></div>

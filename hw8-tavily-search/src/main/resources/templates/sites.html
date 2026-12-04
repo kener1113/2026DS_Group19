@@ -3,15 +3,10 @@
 <body data-page="sites" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
 <div th:replace="~{fragments :: modes('sites', ${q})}"></div>
 <main>
-<section class="sub-hero">
-  <div class="sub-hero-copy">
-    <h1>從一頁出發，<span>逐層探索。</span></h1>
-    <p class="intro" th:text="|SiteScore = RootScore + ${alpha} × 平均(Top-${topN} 相關子頁 PageScore)。同 host、深度 ≤ ${limits.maxDepth()}、每站 ≤ ${limits.maxPages()} 頁、每頁 ≤ ${limits.maxLinksPerPage()} 個新連結，並遵守 robots.txt。|"></p>
-    <p class="hint">樹是 BFS「第一次發現」的關係，不是網站完整結構；有限深度的探索不代表涵蓋整個網站。</p>
-  </div>
-  <div class="sub-orb-frame" data-open-hub="true" title="點擊開啟完整 3D 星圖中樞切換衛星">
-    <canvas class="sub-orb-canvas" data-sub-orb="sites"></canvas>
-  </div>
+<section class="hero">
+  <h1>從一頁出發，<span>逐層探索。</span></h1>
+  <p class="intro" th:text="|SiteScore = RootScore + ${alpha} × 平均(Top-${topN} 相關子頁 PageScore)。同 host、深度 ≤ ${limits.maxDepth()}、每站 ≤ ${limits.maxPages()} 頁、每頁 ≤ ${limits.maxLinksPerPage()} 個新連結，並遵守 robots.txt。|"></p>
+  <p class="hint">樹是 BFS「第一次發現」的關係，不是網站完整結構；有限深度的探索不代表涵蓋整個網站。</p>
 </section>
 <section class="console-section">
 <form action="/sites" method="get" id="site-form" class="rank-form">

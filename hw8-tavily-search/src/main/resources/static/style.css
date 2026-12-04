@@ -72,6 +72,28 @@ body[data-page="images"] {
   pointer-events: none;
 }
 
+/* 子分頁底右常駐：巨型 3D 神經網絡星球地平線（螢幕中間至右下方） */
+.planet-horizon-layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0.94;
+}
+body[data-page="hub"] .planet-horizon-layer {
+  display: none;
+}
+.planet-horizon-layer canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 /* 星軌躍遷閃光層 */
 #warp-transition {
   position: fixed;

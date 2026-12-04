@@ -3,14 +3,9 @@
 <body data-page="pages" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
 <div th:replace="~{fragments :: modes('pages', ${q})}"></div>
 <main>
-<section class="sub-hero">
-  <div class="sub-hero-copy">
-    <h1>真實網頁，<span>實際計數。</span></h1>
-    <p class="intro">PageScore(p) = Σ count(k,p) × weight(k)。抓取失敗的網頁會保留原因，不給分、不排名。<br>只填「搜尋詞」時，會先用 Tavily 取得真實網址，再用 Java 重新排序。</p>
-  </div>
-  <div class="sub-orb-frame" data-open-hub="true" title="點擊開啟完整 3D 星圖中樞切換衛星">
-    <canvas class="sub-orb-canvas" data-sub-orb="pages"></canvas>
-  </div>
+<section class="hero">
+  <h1>真實網頁，<span>實際計數。</span></h1>
+  <p class="intro">PageScore(p) = Σ count(k,p) × weight(k)。抓取失敗的網頁會保留原因，不給分、不排名。<br>只填「搜尋詞」時，會先用 Tavily 取得真實網址，再用 Java 重新排序。</p>
 </section>
 <section class="console-section">
 <form action="/pages" method="get" id="rank-form" class="rank-form">

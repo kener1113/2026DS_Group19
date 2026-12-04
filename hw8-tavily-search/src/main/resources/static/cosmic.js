@@ -664,6 +664,7 @@
       this.labelCanvas = opts.labelCanvas || null;
       this.labelCtx = this.labelCanvas ? this.labelCanvas.getContext('2d') : null;
       this.mini = !!opts.mini;
+      this.horizon = !!opts.horizon;
       this.tint = opts.tint || [0.42, 0.90, 1.0];
       this.satLayer = opts.satLayer || null;
       this.stageEl = opts.stageEl || glCanvas.parentElement;
@@ -671,8 +672,8 @@
       this.w = 1;
       this.h = 1;
 
-      this.rotY = 0.0;
-      this.rotX = 0.24;
+      this.rotY = this.horizon ? 0.6 : 0.0;
+      this.rotX = this.horizon ? 0.34 : 0.24;
       this.velY = 0;
       this.velX = 0;
       this.targetRotY = null;
@@ -682,7 +683,9 @@
       this.dragY = 0;
       this.running = true;
 
-      this.camDist = this.mini ? 3.55 : 4.65;
+      this.camDist = this.horizon ? 1.92 : (this.mini ? 3.55 : 4.65);
+      this.offsetX = this.horizon ? 0.56 : 0.0;
+      this.offsetY = this.horizon ? -1.24 : 0.0;
       this.fovRad = (this.mini ? 44 : 42) * Math.PI / 180;
 
       this.nodes = [];
@@ -708,7 +711,7 @@
     }
 
     _buildNodes() {
-      const N = this.mini ? 40 : 104;
+      const N = this.horizon ? 140 : (this.mini ? 40 : 104);
       const golden = Math.PI * (3 - Math.sqrt(5));
       for (let i = 0; i < N; i++) {
         const y = 1 - (i / (N - 1)) * 2;
@@ -716,7 +719,7 @@
         const theta = golden * i;
         const x = Math.cos(theta) * r;
         const z = Math.sin(theta) * r;
-        const hasLabel = this.mini ? (i % 5 === 0) : (i % 2 === 0 || i < 18);
+        const hasLabel = this.horizon ? (i % 2 === 0) : (this.mini ? (i % 5 === 0) : (i % 2 === 0 || i < 18));
         this.nodes.push({
           x, y, z,
           label: hasLabel ? MULTILINGUAL_TOKENS[(i * 7) % MULTILINGUAL_TOKENS.length] : '',
@@ -736,7 +739,7 @@
       this.particleProg = createProgram(gl, GL_PARTICLE_VS, GL_PARTICLE_FS);
 
       // 1. 高細分 3D 球體 VBO + IBO
-      const sph = buildUvSphere(this.mini ? 28 : 44, this.mini ? 36 : 58);
+      const sph = buildUvSphere(this.horizon ? 56 : (this.mini ? 28 : 44), this.horizon ? 72 : (this.mini ? 36 : 58));
       this.spherePosBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
       gl.bufferData(gl.ARRAY_BUFFER, sph.positions, gl.STATIC_DRAW);
@@ -750,7 +753,7 @@
       const synPhase = [];
       const synSeed = [];
       const N = this.nodes.length;
-      const maxDist = this.mini ? 0.7 : 0.49;
+      const maxDist = this.horizon ? 0.44 : (this.mini ? 0.7 : 0.49);
       let edgeIndex = 0;
       for (let i = 0; i < N; i++) {
         let deg = 0;
@@ -791,16 +794,18 @@
         pCol.push(0.58, 0.93, 1.0);
         pSize.push(this.mini ? 4.0 : 5.2);
       }
-      const dustCount = this.mini ? 240 : 1300;
+      const dustCount = this.mini ? 240 : (this.horizon ? 520 : 1300);
       for (let i = 0; i < dustCount; i++) {
         const a = Math.random() * Math.PI * 2;
         const band = Math.random();
-        const r = (this.mini ? 1.32 : 1.38) + Math.pow(band, 0.85) * (this.mini ? 0.56 : 1.05);
+        const r = this.horizon
+          ? (1.16 + Math.pow(band, 0.9) * 0.36)
+          : ((this.mini ? 1.32 : 1.38) + Math.pow(band, 0.85) * (this.mini ? 0.56 : 1.05));
         const y = (Math.random() - 0.5) * (0.04 + band * 0.05);
         pPos.push(Math.sin(a) * r, y, Math.cos(a) * r);
         const warm = Math.random() > 0.78;
         pCol.push(warm ? 0.96 : 0.62, warm ? 0.86 : 0.84, warm ? 0.72 : 1.0);
-        pSize.push(this.mini ? (1.4 + Math.random() * 1.8) : (1.5 + Math.random() * 2.5));
+        pSize.push(this.horizon ? (1.0 + Math.random() * 1.1) : (this.mini ? (1.4 + Math.random() * 1.8) : (1.5 + Math.random() * 2.5)));
       }
       if (this.mini) {
         for (const sat of SATELLITES_DEF) {
@@ -902,7 +907,7 @@
     _bindEvents() {
       this._onResize = () => this.resize();
       window.addEventListener('resize', this._onResize);
-      if (this.mini || !this.stageEl) return;
+      if (this.mini || this.horizon || !this.stageEl) return;
 
       const stage = this.stageEl;
       stage.addEventListener('pointerdown', (e) => {
@@ -1003,7 +1008,10 @@
       this._last = now;
       const tSec = now * 0.001;
 
-      if (this.mini) {
+      if (this.horizon) {
+        // 子分頁地平線：如國際太空站舷窗俯瞰般極致緩慢穩重自轉
+        this.rotY += dt * 0.085;
+      } else if (this.mini) {
         this.rotY += dt * 0.65;
       } else if (!this.dragging) {
         if (this.targetRotY != null) {
@@ -1025,7 +1033,10 @@
 
       const aspect = this.w / Math.max(1, this.h);
       const proj = mat4Perspective(this.fovRad, aspect, 0.1, 60.0);
-      const view = mat4Translate(0, 0, -this.camDist);
+      // 響應式調整地平線水平偏移：寬螢幕置於中右，窄螢幕略收斂置中下
+      const hx = this.horizon ? (aspect < 1.1 ? 0.18 : this.offsetX) : 0;
+      const hy = this.horizon ? this.offsetY : 0;
+      const view = mat4Translate(hx, hy, -this.camDist);
       const rot = mat4Mul(mat4RotX(this.rotX), mat4RotY(this.rotY));
       const modelView = mat4Mul(view, rot);
       const mvp = mat4Mul(proj, modelView);
@@ -1041,11 +1052,13 @@
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
 
-        // Pass 1: 3D 空間深空視差星場
+        // Pass 1: 3D 空間深空視差星場（horizon 模式由全站星空負責，不重複繪製）
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         gl.depthMask(false);
-        this._drawParticles(this.particleProg, this.bgPosBuf, this.bgColBuf, this.bgSizeBuf, this.bgCount, proj, bgMV);
+        if (!this.horizon) {
+          this._drawParticles(this.particleProg, this.bgPosBuf, this.bgColBuf, this.bgSizeBuf, this.bgCount, proj, bgMV);
+        }
 
         // Pass 2: 寫實 3D 行星本體（開啟不透明 Depth Write 實現精確物理遮擋）
         gl.disable(gl.BLEND);
@@ -1121,30 +1134,32 @@
         lctx.textAlign = 'center';
         lctx.textBaseline = 'middle';
 
-        // 牽引光線連接 3D 球面錨點與前景卡片
-        for (const def of SATELLITES_DEF) {
-          const rOrb = 2.08;
-          const sx3 = Math.sin(def.baseAngle) * rOrb;
-          const sy3 = def.elevY;
-          const sz3 = Math.cos(def.baseAngle) * rOrb;
-          const pCard = this._projectToScreen(mvp, modelView, sx3, sy3, sz3);
-          const pSurf = this._projectToScreen(mvp, modelView, sx3 / rOrb * 1.08, sy3 * 0.45, sz3 / rOrb * 1.08);
-          const isFront = pCard.vz > -this.camDist;
-          if (!isFront) continue;
-          const grad = lctx.createLinearGradient(pSurf.sx, pSurf.sy, pCard.sx, pCard.sy);
-          grad.addColorStop(0, 'rgba(155, 232, 255, 0.12)');
-          grad.addColorStop(1, def.color + '88');
-          lctx.strokeStyle = grad;
-          lctx.lineWidth = 1.1;
-          lctx.beginPath();
-          lctx.moveTo(pSurf.sx, pSurf.sy);
-          lctx.lineTo(pCard.sx, pCard.sy);
-          lctx.stroke();
+        // 牽引光線連接 3D 球面錨點與前景卡片（horizon 模式無周圍卡片）
+        if (!this.horizon) {
+          for (const def of SATELLITES_DEF) {
+            const rOrb = 2.08;
+            const sx3 = Math.sin(def.baseAngle) * rOrb;
+            const sy3 = def.elevY;
+            const sz3 = Math.cos(def.baseAngle) * rOrb;
+            const pCard = this._projectToScreen(mvp, modelView, sx3, sy3, sz3);
+            const pSurf = this._projectToScreen(mvp, modelView, sx3 / rOrb * 1.08, sy3 * 0.45, sz3 / rOrb * 1.08);
+            const isFront = pCard.vz > -this.camDist;
+            if (!isFront) continue;
+            const grad = lctx.createLinearGradient(pSurf.sx, pSurf.sy, pCard.sx, pCard.sy);
+            grad.addColorStop(0, 'rgba(155, 232, 255, 0.12)');
+            grad.addColorStop(1, def.color + '88');
+            lctx.strokeStyle = grad;
+            lctx.lineWidth = 1.1;
+            lctx.beginPath();
+            lctx.moveTo(pSurf.sx, pSurf.sy);
+            lctx.lineTo(pCard.sx, pCard.sy);
+            lctx.stroke();
 
-          lctx.fillStyle = def.color;
-          lctx.beginPath();
-          lctx.arc(pSurf.sx, pSurf.sy, 2.3, 0, Math.PI * 2);
-          lctx.fill();
+            lctx.fillStyle = def.color;
+            lctx.beginPath();
+            lctx.arc(pSurf.sx, pSurf.sy, 2.3, 0, Math.PI * 2);
+            lctx.fill();
+          }
         }
 
         // 多國語言變換文字（依真實 3D 球面法線判斷可見性 + 380ms 逐字亂碼解碼過渡 + 多字體混排）
@@ -1178,15 +1193,21 @@
             }
           }
 
-          // 計算球面法線在視空間的 Z 分量（>0 朝向相機，<0 在行星背面被物理遮擋）
+          // 依精確視空間法線與視線夾角判斷球面地平線可見性（相容置中球體與底右偏移地平線）
           const vn = mat4TransformVec3(rot, n.x, n.y, n.z);
-          if (vn.z < 0.08) continue;
+          const vx = hx + vn.x;
+          const vy = hy + vn.y;
+          const vz = -this.camDist + vn.z;
+          const vlen = Math.hypot(vx, vy, vz) || 1;
+          const vdot = -(vn.x * vx + vn.y * vy + vn.z * vz) / vlen;
+          if (vdot < 0.06) continue;
 
           const p = this._projectToScreen(mvp, modelView, n.x * 1.08, n.y * 1.08, n.z * 1.08);
-          const facing = Math.min(1, (vn.z - 0.08) / 0.92);
-          const fontSize = 8.4 + facing * 4.6;
+          if (p.sx < -40 || p.sx > this.w + 40 || p.sy < -40 || p.sy > this.h + 40) continue;
+          const facing = Math.min(1, (vdot - 0.06) / 0.94);
+          const fontSize = (this.horizon ? 10.0 : 8.4) + facing * 4.6;
           lctx.font = fontForToken(n.targetLabel || n.label, fontSize, facing > 0.55);
-          const alpha = 0.22 + facing * 0.78;
+          const alpha = (this.horizon ? 0.16 + facing * 0.54 : 0.22 + facing * 0.78);
           if (facing > 0.58) {
             lctx.shadowColor = n.flipFlash > 0.15 ? 'rgba(255, 236, 165, 0.92)' : 'rgba(92, 225, 230, 0.78)';
             lctx.shadowBlur = n.flipFlash > 0.15 ? 12 : 8;
@@ -1540,17 +1561,23 @@
       setTimeout(() => cipherReveal(b, 380), i * 110);
     });
 
-    // 三個子分頁專屬的迷你 WebGL 3D 衛星核心球體（依分頁套用專屬大氣色調）
+    // 子分頁底右常駐：巨型 3D 神經網絡星球地平線（螢幕中間至右下方）
     const SUB_ORB_TINTS = {
       search: [0.36, 0.90, 0.95],
       pages: [0.98, 0.75, 0.22],
       sites: [0.38, 0.68, 1.0],
       images: [0.78, 0.52, 1.0]
     };
-    document.querySelectorAll('.sub-orb-canvas[data-sub-orb]').forEach(cv => {
-      const kind = cv.dataset.subOrb;
-      new OrbitalCosmos3D(cv, { mini: true, tint: SUB_ORB_TINTS[kind] || [0.42, 0.90, 1.0] });
-    });
+    const activePageName = document.body.dataset.page || '';
+    const horizonGl = document.getElementById('planet-horizon-gl');
+    const horizonLabels = document.getElementById('planet-horizon-labels');
+    if (horizonGl && activePageName && activePageName !== 'hub') {
+      new OrbitalCosmos3D(horizonGl, {
+        horizon: true,
+        labelCanvas: horizonLabels,
+        tint: SUB_ORB_TINTS[activePageName] || [0.42, 0.90, 1.0]
+      });
+    }
 
     // 寫實 3D 光學卡片微傾角（套用於 /images 圖片卡片、搜尋結果卡與子頁迷你 3D 球框）
     document.querySelectorAll('.grid .card, .sub-orb-frame').forEach(card => {

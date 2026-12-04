@@ -24,16 +24,9 @@
 
 <!-- 全網主搜尋子分頁（/search 或帶查詢參數的 /?q=...）：原本主搜尋文字與表單完整收納至此 -->
 <main th:if="${showSearchPage}">
-  <section class="sub-hero">
-    <div class="sub-hero-copy">
-      <h1>每個關鍵字，<br>都是一條<span>新線索。</span></h1>
-      <p class="intro">從梗圖靈感到 Java 知識，搜尋你想知道的事。<br>由 Tavily Search API 尋找真實網頁。</p>
-    </div>
-    <div class="sub-orb-frame" data-open-hub="true" title="點擊開啟完整 3D 星圖中樞切換衛星">
-      <canvas class="sub-orb-canvas" data-sub-orb="search"></canvas>
-    </div>
-  </section>
   <section class="hero">
+    <h1>每個關鍵字，<br>都是一條<span>新線索。</span></h1>
+    <p class="intro">從梗圖靈感到 Java 知識，搜尋你想知道的事。<br>由 Tavily Search API 尋找真實網頁。</p>
     <form action="/search" method="get" id="search-form"><label for="q" class="sr-only">搜尋關鍵字</label><div class="search"><input id="q" name="q" type="search" placeholder="輸入關鍵字，開始找線索…" th:value="${q}" required maxlength="300"><button type="submit">搜尋 ↗</button></div><p class="hint">試試看：Java 資料結構、貓咪梗圖、國立政治大學</p></form>
   </section>
   <section class="notice" th:if="${error != null}" role="alert"><h2>暫時無法搜尋</h2><p th:text="${error}"></p></section>
