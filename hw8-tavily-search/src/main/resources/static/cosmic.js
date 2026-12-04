@@ -1878,10 +1878,12 @@
   }
 
   /* =====================================================================
-     3. 真實瞳孔傳送門＋星際穿越開場（零卡頓單一 60fps Canvas，零額外 WebGL Context）
-        - 閉眼待機：不透明遮擋底層神經網絡頁，僅呈現人物與系統啟動狀態
-        - 睜眼瞬間：於虹膜座標 (0.4546, 0.4321) 切出柔邊透明窗口，直接映現底層真實神經網絡頁
-        - 推鏡穿越：鏡頭滑進瞳孔同時將底層真實頁放大，緊接 3D 星際光速隧道＋蟲洞波紋無縫抵達主頁
+     3. DSH 極簡啟動 → 星際穿越＋打字機歡迎詞 → 正面雙眸睜開右眼傳送門 → 星際抵達
+        1. 待機畫面：純淨 DSH 深空終端（不顯示人物），未連上顯示「系統尚未啟動」
+        2. 連線後：編碼亂碼切換為「已成功連上系統」→ 左側面板淡出，立即展開第一段星際穿越特效
+        3. 穿越中段：居中打字機大字逐字打出「歡迎回來，迷因偵探」，隨後以編碼色散特效消散
+        4. 正面雙眸：正對使用者的銀白眼眸於畫面中央浮現並緩緩睜開，右眼藏有底層真實神經網絡頁
+        5. 推鏡抵達：鏡頭滑進右眼瞳孔＋最終星際穿越特效，無縫抵達主頁神經網絡球
      ===================================================================== */
   function buildAwakeningOverlay() {
     const el = document.createElement('div');
@@ -1890,6 +1892,9 @@
       <canvas id="awakening-portal-canvas"></canvas>
       <div class="dsh-bg-banner" aria-hidden="true">MEMEDETECTIVE // ARCHIVE 019</div>
       <div class="dsh-grid" aria-hidden="true"></div>
+      <div class="welcome-typewriter" id="welcome-typewriter" aria-live="polite">
+        <span class="wt-text" id="wt-text"></span><span class="wt-cursor" aria-hidden="true"></span>
+      </div>
       <button type="button" class="awakening-skip" id="awakening-skip-btn">SKIP [ESC]</button>
       <aside class="boot-console" aria-live="polite">
         <div class="boot-kicker" id="boot-kicker-text">MEMEDETECTIVE // SYSTEM INIT<span class="boot-cursor"></span></div>
@@ -2011,16 +2016,19 @@
 
   function createAwakeningController(hooks = {}) {
     const getInlineCosmos = typeof hooks.getInlineCosmos === 'function' ? hooks.getInlineCosmos : () => null;
-    const EYE_U = 0.4546;
-    const EYE_V = 0.4321;
-    const EYE_RX = 0.0252;
-    const EYE_RY = 0.0200;
+    // 正面雙眸特寫（1376x768）右側瞳孔精準座標與虹膜半徑
+    const EYES_ASPECT = 1376 / 768;
+    const EYE_U = 0.6788;
+    const EYE_V = 0.4167;
+    const EYE_RX = 0.0465;
+    const EYE_RY = 0.0660;
+    const WELCOME_MSG = '歡迎回來，迷因偵探';
 
-    // 預載閉眼／睜眼高清人像，確保睜眼瞬間零解碼卡頓
+    // 預載正面雙眸閉眼／睜眼高清特寫（零解碼卡頓）
     const imgClosed = new Image();
-    imgClosed.src = '/img/watcher-closed.jpg';
+    imgClosed.src = '/img/eyes-front-closed.jpg';
     const imgOpen = new Image();
-    imgOpen.src = '/img/watcher-open.jpg';
+    imgOpen.src = '/img/eyes-front-open.jpg';
 
     let stage = null;
     let canvas = null;
@@ -2038,13 +2046,15 @@
     let parallaxX = 0, parallaxY = 0;
     let targetPx = 0, targetPy = 0;
 
-    // 底層真實神經網絡頁中心座標（用於鎖定放進瞳孔內並無縫還原 1:1）
+    // 底層真實神經網絡頁中心座標（用於鎖定放進右眼瞳孔並無縫還原 1:1）
     let hubEl = null;
     let globeEl = null;
     let globeCx = W * 0.5;
     let globeCy = H * 0.5;
     let finalRotY = 0;
     let revealedChrome = false;
+    let welcomePhase = 0; // 0=hidden, 1=typing/visible, 2=dissolving, 3=done
+    let lastTypedChars = -1;
 
     // 待機深空微星與星際穿越光速星軌粒子
     const idleStars = [];
@@ -2053,11 +2063,11 @@
 
     function initParticles() {
       idleStars.length = 0;
-      for (let i = 0; i < 110; i++) {
+      for (let i = 0; i < 130; i++) {
         idleStars.push({
           x: Math.random(),
           y: Math.random(),
-          r: 0.45 + Math.random() * 1.25,
+          r: 0.45 + Math.random() * 1.35,
           ph: Math.random() * Math.PI * 2,
           sp: 0.6 + Math.random() * 1.4
         });
@@ -2104,13 +2114,11 @@
       }
     }
 
-    function computeBasePortraitRect() {
-      if (W <= 860) {
-        const sz = Math.min(W * 0.94, H * 0.68);
-        return { size: sz, x: (W - sz) * 0.5, y: 0 };
-      }
-      const sz = Math.min(H * 1.08, W * 0.76);
-      return { size: sz, x: W - sz + W * 0.02, y: (H - sz) * 0.5 };
+    function computeBaseEyesRect() {
+      // 正面雙眸居中呈現：大器電影寬銀幕特寫比例
+      const bw = Math.min(W * 0.94, H * 1.52);
+      const bh = bw / EYES_ASPECT;
+      return { w: bw, h: bh, x: (W - bw) * 0.5, y: (H - bh) * 0.5 };
     }
 
     function resize() {
@@ -2132,6 +2140,15 @@
       document.body.classList.remove('portal-intro-active', 'portal-intro-reveal');
     }
 
+    function resetWelcomeBanner() {
+      welcomePhase = 0;
+      lastTypedChars = -1;
+      const box = document.getElementById('welcome-typewriter');
+      const txt = document.getElementById('wt-text');
+      if (box) box.classList.remove('is-visible', 'is-dissolving');
+      if (txt) txt.textContent = '';
+    }
+
     function stopLoop() {
       if (rafId != null) {
         cancelAnimationFrame(rafId);
@@ -2144,6 +2161,7 @@
       stopLoop();
       runningSequence = false;
       revealedChrome = false;
+      resetWelcomeBanner();
       resetHubTransform();
       if (stage) {
         stage.classList.remove('active', 'phase-running');
@@ -2163,14 +2181,15 @@
       parallaxX += (targetPx - parallaxX) * Math.min(1, dt * 6.5);
       parallaxY += (targetPy - parallaxY) * Math.min(1, dt * 6.5);
 
-      const base = computeBasePortraitRect();
-      const baseEyeX = base.x + base.size * EYE_U;
-      const baseEyeY = base.y + base.size * EYE_V;
+      const base = computeBaseEyesRect();
+      const baseEyeX = base.x + base.w * EYE_U;
+      const baseEyeY = base.y + base.h * EYE_V;
 
+      let eyesPresence = 0; // 待機與第一段穿越時完全不顯示人物，直到打字機消散後才在中央浮現正面雙眸
       let openMix = 0;
       let portalOpen = 0;
       let portalBoost = 1;
-      let portraitZoom = 1;
+      let eyesZoom = 1;
       let centerP = 0;
       let veilAlpha = 1;
       let warpIntensity = 0;
@@ -2180,40 +2199,83 @@
 
       if (runningSequence) {
         const t = (now - seqStart) / 1000;
-        pxScale = Math.max(0, 1 - smoothstep(0.65, 1.15, t));
+        pxScale = Math.max(0, 1 - smoothstep(0.75, 1.25, t));
 
-        // 0.00s -> 1.05s：保留清晰視窗展現「系統尚未啟動」編碼切換為「已成功連上系統」
-        // 1. 睜眼與透明瞳孔窗口開啟（1.08s -> 1.72s）
-        const openP = smoothstep(1.08, 1.72, t);
+        // 階段 1（0.00s -> 1.05s）：左側「系統尚未啟動」編碼切換為「已成功連上系統」，隨後淡出面板
+        // 階段 2（1.02s -> 3.55s）：第一段星際穿越特效（中段打出居中打字機「歡迎回來，迷因偵探」）
+        const warp1In = smoothstep(1.02, 1.48, t);
+        const warp1Out = 1.0 - smoothstep(2.98, 3.58, t);
+        const warp1 = warp1In * warp1Out;
+
+        // 階段 3（1.48s -> 3.45s）：居中打字機大字「歡迎回來，迷因偵探」＋編碼色散消散
+        const wtBox = document.getElementById('welcome-typewriter');
+        const wtTxt = document.getElementById('wt-text');
+        if (wtBox && wtTxt) {
+          if (t >= 1.48 && t < 2.95) {
+            if (welcomePhase === 0) {
+              welcomePhase = 1;
+              wtBox.classList.remove('is-dissolving');
+              wtBox.classList.add('is-visible');
+            }
+            const chars = Math.min(WELCOME_MSG.length, Math.floor(((t - 1.48) / 0.88) * WELCOME_MSG.length) + 1);
+            if (chars !== lastTypedChars) {
+              lastTypedChars = chars;
+              wtTxt.textContent = WELCOME_MSG.slice(0, chars);
+            }
+          } else if (t >= 2.95 && t < 3.48) {
+            if (welcomePhase < 2) {
+              welcomePhase = 2;
+              wtBox.classList.add('is-dissolving');
+            }
+            // 消散瞬間伴隨短促 DSH 字元亂碼擾動
+            const dp = clamp01((t - 2.95) / 0.48);
+            const step = Math.floor(now / 38);
+            let scrambled = '';
+            for (let k = 0; k < WELCOME_MSG.length; k++) {
+              const corrupt = dp > (k / WELCOME_MSG.length) * 0.55;
+              scrambled += corrupt ? CIPHER_GLYPHS[(k * 5 + step) % CIPHER_GLYPHS.length] : WELCOME_MSG[k];
+            }
+            wtTxt.textContent = scrambled;
+          } else if (t >= 3.48 && welcomePhase < 3) {
+            welcomePhase = 3;
+            wtBox.classList.remove('is-visible', 'is-dissolving');
+            wtTxt.textContent = '';
+          }
+        }
+
+        // 階段 4（3.28s -> 4.38s）：正面雙眸在螢幕中央浮現（先閉眼），隨後面對使用者緩緩睜開
+        eyesPresence = smoothstep(3.28, 3.72, t);
+        const openP = smoothstep(3.72, 4.38, t);
         openMix = openP;
-        portalOpen = smoothstep(1.14, 1.70, t);
+        portalOpen = smoothstep(3.78, 4.35, t);
         anamorphicFlash = Math.sin(openP * Math.PI);
 
-        // 2. 凝視眼內神經球微推鏡（1.70s -> 2.18s）與正式俯衝穿入瞳孔（2.18s -> 3.16s）
-        const gentlePush = smoothstep(1.68, 2.18, t) * 0.24;
-        const diveP = easeInOutCubic((t - 2.18) / 0.98);
-        portraitZoom = 1.0 + gentlePush + diveP * 6.2;
-        centerP = easeInOutCubic((t - 1.92) / 1.05);
-        portalBoost = 1.0 + Math.pow(clamp01((t - 2.60) / 0.56), 2.0) * 6.0;
-        veilAlpha = 1.0 - smoothstep(2.70, 3.16, t);
-        irisGlowAlpha = portalOpen * (1.0 - smoothstep(2.54, 3.06, t));
+        // 階段 5（4.38s -> 5.82s）：凝視右眼內真實神經網絡頁，隨後俯衝穿入右眼瞳孔
+        const gentlePush = smoothstep(4.32, 4.82, t) * 0.22;
+        const diveP = easeInOutCubic((t - 4.82) / 0.98);
+        eyesZoom = 1.0 + gentlePush + diveP * 6.0;
+        centerP = easeInOutCubic((t - 4.55) / 1.05);
+        portalBoost = 1.0 + Math.pow(clamp01((t - 5.24) / 0.56), 2.0) * 5.8;
+        veilAlpha = 1.0 - smoothstep(5.36, 5.82, t);
+        irisGlowAlpha = portalOpen * (1.0 - smoothstep(5.18, 5.72, t));
 
-        // 3. 星際穿越光速隧道（2.86s -> 4.58s）
-        const warpIn = smoothstep(2.86, 3.26, t);
-        const warpOut = 1.0 - smoothstep(3.80, 4.58, t);
-        warpIntensity = warpIn * warpOut;
+        // 階段 6（5.50s -> 7.05s）：最終星際穿越進入主畫面
+        const warp2In = smoothstep(5.50, 5.90, t);
+        const warp2Out = 1.0 - smoothstep(6.35, 7.05, t);
+        const warp2 = warp2In * warp2Out;
+        warpIntensity = Math.max(warp1, warp2);
 
-        // 4. 同步操控底層真實神經網絡頁：先縮放對齊進瞳孔，再隨推鏡與星際穿越無縫還原至 1:1
-        const camX = baseEyeX + (globeCx - baseEyeX) * centerP + parallaxX * pxScale;
-        const camY = baseEyeY + (globeCy - baseEyeY) * centerP + parallaxY * pxScale;
+        // 同步操控底層真實神經網絡頁：閉眼時藏於右眼後方，睜眼即可直視，穿越後還原 1:1
+        const camX = baseEyeX + (globeCx - baseEyeX) * centerP;
+        const camY = baseEyeY + (globeCy - baseEyeY) * centerP;
 
         let hubScale;
-        if (t < 2.18) {
-          hubScale = 0.088 + smoothstep(1.68, 2.18, t) * 0.026;
-        } else if (t < 3.14) {
-          hubScale = 0.114 + diveP * 0.446;
+        if (t < 4.82) {
+          hubScale = 0.145 + smoothstep(4.32, 4.82, t) * 0.030;
+        } else if (t < 5.80) {
+          hubScale = 0.175 + diveP * 0.405;
         } else {
-          hubScale = 0.56 + easeOutCubic((t - 3.14) / 1.42) * 0.44;
+          hubScale = 0.58 + easeOutCubic((t - 5.80) / 1.25) * 0.42;
         }
         if (hubEl) {
           const tx = camX - globeCx;
@@ -2221,98 +2283,83 @@
           hubEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${hubScale.toFixed(4)})`;
         }
 
-        // 讓神經網絡球＋360° 全景星海在穿越過程中伴隨流暢入場自轉並緩慢定格
+        // 讓神經網絡球＋360° 星海伴隨入場自轉，從星際隧道中滑入定格
         const cosmos = getInlineCosmos();
         if (cosmos) {
-          const rotP = easeOutQuart((t - 1.22) / 3.35);
+          const rotP = easeOutQuart((t - 3.95) / 3.05);
           cosmos.rotY = finalRotY - (1.0 - rotP) * 1.35;
         }
 
-        if (t >= 3.90 && !revealedChrome) {
+        if (t >= 6.42 && !revealedChrome) {
           revealedChrome = true;
           document.body.classList.add('portal-intro-reveal');
         }
-        if (t >= 4.72) {
+        if (t >= 7.18) {
           close();
           return;
         }
       }
 
-      const camCenterX = baseEyeX + (globeCx - baseEyeX) * centerP + parallaxX * pxScale;
-      const camCenterY = baseEyeY + (globeCy - baseEyeY) * centerP + parallaxY * pxScale;
-      const drawSize = base.size * portraitZoom;
-      const drawX = camCenterX - drawSize * EYE_U;
-      const drawY = camCenterY - drawSize * EYE_V;
+      const camCenterX = baseEyeX + (globeCx - baseEyeX) * centerP;
+      const camCenterY = baseEyeY + (globeCy - baseEyeY) * centerP;
+      const drawW = base.w * eyesZoom;
+      const drawH = base.h * eyesZoom;
+      const drawX = camCenterX - drawW * EYE_U;
+      const drawY = camCenterY - drawH * EYE_V;
 
       ctx.clearRect(0, 0, W, H);
 
-      // 層 1：前景人物與深空遮罩（閉眼時 100% 不透明擋住底層神經網絡頁）
+      // 層 1：深空黑幕遮罩（閉眼與第一段穿越期間 100% 擋住底層頁面，待正面雙眸浮現並睜眼才開出右眼窗口）
       if (veilAlpha > 0.004) {
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = veilAlpha;
 
-        // 深空底幕
         ctx.fillStyle = '#030614';
         ctx.fillRect(0, 0, W, H);
 
         // 柔和深空星雲氛圍光
-        const bgAura1 = ctx.createRadialGradient(W * 0.72, H * 0.48, 10, W * 0.72, H * 0.48, Math.max(W, H) * 0.65);
-        bgAura1.addColorStop(0, 'rgba(34, 72, 152, 0.24)');
+        const bgAura1 = ctx.createRadialGradient(W * 0.52, H * 0.50, 10, W * 0.52, H * 0.50, Math.max(W, H) * 0.62);
+        bgAura1.addColorStop(0, 'rgba(32, 74, 152, 0.22)');
         bgAura1.addColorStop(1, 'rgba(3, 6, 20, 0)');
         ctx.fillStyle = bgAura1;
         ctx.fillRect(0, 0, W, H);
 
-        const bgAura2 = ctx.createRadialGradient(W * 0.22, H * 0.60, 10, W * 0.22, H * 0.60, Math.max(W, H) * 0.55);
-        bgAura2.addColorStop(0, 'rgba(92, 42, 166, 0.15)');
+        const bgAura2 = ctx.createRadialGradient(W * 0.22, H * 0.56, 10, W * 0.22, H * 0.56, Math.max(W, H) * 0.52);
+        bgAura2.addColorStop(0, 'rgba(92, 42, 166, 0.14)');
         bgAura2.addColorStop(1, 'rgba(3, 6, 20, 0)');
         ctx.fillStyle = bgAura2;
         ctx.fillRect(0, 0, W, H);
 
-        // 待機微星
-        for (let i = 0; i < idleStars.length; i++) {
-          const s = idleStars[i];
-          const tw = 0.45 + 0.55 * Math.sin(tSec * s.sp + s.ph);
-          ctx.fillStyle = `rgba(210, 236, 255, ${(tw * 0.68).toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(s.x * W + parallaxX * 0.35 * pxScale, s.y * H + parallaxY * 0.35 * pxScale, s.r, 0, Math.PI * 2);
-          ctx.fill();
+        // 待機深空微星（在未進入星際穿越前緩慢閃爍）
+        if (eyesPresence < 0.92) {
+          const starVis = (1 - eyesPresence) * (1 - warpIntensity * 0.7);
+          for (let i = 0; i < idleStars.length; i++) {
+            const s = idleStars[i];
+            const tw = 0.45 + 0.55 * Math.sin(tSec * s.sp + s.ph);
+            ctx.fillStyle = `rgba(210, 236, 255, ${(tw * 0.72 * starVis).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(s.x * W + parallaxX * 0.4 * pxScale, s.y * H + parallaxY * 0.4 * pxScale, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
 
-        // 人物閉眼／睜眼高幀率裁切繪製（即使放大 7 倍亦零卡頓）
-        if (openMix < 0.995) {
-          ctx.globalAlpha = veilAlpha * (1 - openMix * 0.92);
-          drawCroppedImage(ctx, imgClosed, drawX, drawY, drawSize, drawSize, W, H);
-        }
-        if (openMix > 0.005) {
-          ctx.globalAlpha = veilAlpha * openMix;
-          drawCroppedImage(ctx, imgOpen, drawX, drawY, drawSize, drawSize, W, H);
+        // 正面雙眸特寫：僅在打字機消散後浮現於畫面正中央，先閉眼再睜眼
+        if (eyesPresence > 0.004) {
+          if (openMix < 0.995) {
+            ctx.globalAlpha = veilAlpha * eyesPresence * (1 - openMix * 0.92);
+            drawCroppedImage(ctx, imgClosed, drawX, drawY, drawW, drawH, W, H);
+          }
+          if (openMix > 0.005) {
+            ctx.globalAlpha = veilAlpha * eyesPresence * openMix;
+            drawCroppedImage(ctx, imgOpen, drawX, drawY, drawW, drawH, W, H);
+          }
         }
 
-        // 人像左緣與底緣柔和漸隱融入深空（不露矩形邊線）
-        ctx.globalAlpha = veilAlpha;
-        const leftFadeW = drawSize * 0.28;
-        const fx0 = Math.max(0, drawX - 4);
-        const fx1 = Math.min(W, drawX + leftFadeW + 4);
-        if (fx1 > fx0) {
-          const lg = ctx.createLinearGradient(drawX, 0, drawX + leftFadeW, 0);
-          lg.addColorStop(0, '#030614');
-          lg.addColorStop(0.38, 'rgba(3, 6, 20, 0.68)');
-          lg.addColorStop(1, 'rgba(3, 6, 20, 0)');
-          ctx.fillStyle = lg;
-          ctx.fillRect(fx0, 0, fx1 - fx0, H);
-        }
-        const botFadeH = H * 0.16;
-        const bg = ctx.createLinearGradient(0, H - botFadeH, 0, H);
-        bg.addColorStop(0, 'rgba(3, 6, 20, 0)');
-        bg.addColorStop(1, 'rgba(3, 6, 20, 0.88)');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, H - botFadeH, W, botFadeH);
-
-        // 關鍵魔法：睜眼後於虹膜精準切出柔邊透明傳送門，讓底層真實神經網絡頁直接現身眼眸之中！
-        if (portalOpen > 0.004) {
-          const rx = Math.max(1, drawSize * EYE_RX * portalOpen * portalBoost);
-          const ry = Math.max(1, drawSize * EYE_RY * portalOpen * portalBoost);
+        // 睜眼後於右眼虹膜精準切出柔邊透明傳送門，讓底層真實神經網絡頁直接現身右眼之中！
+        if (portalOpen > 0.004 && eyesPresence > 0.2) {
+          const rx = Math.max(1, drawW * EYE_RX * portalOpen * portalBoost);
+          const ry = Math.max(1, drawH * EYE_RY * portalOpen * portalBoost);
           ctx.save();
           ctx.globalCompositeOperation = 'destination-out';
           ctx.globalAlpha = 1;
@@ -2332,22 +2379,21 @@
         ctx.restore();
       }
 
-      // 層 2：虹膜星光折射邊緣、動漫角膜高光點與睜眼瞬間橫向光暈（純加亮混合，不遮擋眼內地球）
-      if (irisGlowAlpha > 0.004 || anamorphicFlash > 0.004) {
+      // 層 2：右眼虹膜寶石光圈、動漫角膜高光與睜眼瞬間橫向變形光束
+      if (eyesPresence > 0.2 && (irisGlowAlpha > 0.004 || anamorphicFlash > 0.004)) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const rx = Math.max(1, drawSize * EYE_RX * Math.max(0.15, portalOpen) * portalBoost);
-        const ry = Math.max(1, drawSize * EYE_RY * Math.max(0.15, portalOpen) * portalBoost);
+        const rx = Math.max(1, drawW * EYE_RX * Math.max(0.15, portalOpen) * portalBoost);
+        const ry = Math.max(1, drawH * EYE_RY * Math.max(0.15, portalOpen) * portalBoost);
 
         if (irisGlowAlpha > 0.004) {
-          // 虹膜外圈寶石藍青光暈
           ctx.save();
           ctx.translate(camCenterX, camCenterY);
-          ctx.scale(rx * 1.18, ry * 1.18);
+          ctx.scale(rx * 1.16, ry * 1.16);
           const rim = ctx.createRadialGradient(0, 0, 0.62, 0, 0, 1.0);
           rim.addColorStop(0, 'rgba(92, 225, 230, 0)');
-          rim.addColorStop(0.58, `rgba(92, 225, 230, ${(irisGlowAlpha * 0.42).toFixed(3)})`);
-          rim.addColorStop(0.84, `rgba(147, 197, 253, ${(irisGlowAlpha * 0.25).toFixed(3)})`);
+          rim.addColorStop(0.58, `rgba(92, 225, 230, ${(irisGlowAlpha * 0.44).toFixed(3)})`);
+          rim.addColorStop(0.84, `rgba(147, 197, 253, ${(irisGlowAlpha * 0.26).toFixed(3)})`);
           rim.addColorStop(1, 'rgba(192, 132, 252, 0)');
           ctx.fillStyle = rim;
           ctx.beginPath();
@@ -2356,12 +2402,12 @@
           ctx.restore();
 
           // 動漫眼眸左上角微亮角膜高光（讓神經網絡球真實融於水潤星瞳之中）
-          const hlX = camCenterX - rx * 0.38;
-          const hlY = camCenterY - ry * 0.36;
-          const hlR = Math.max(1.8, rx * 0.19);
+          const hlX = camCenterX - rx * 0.36;
+          const hlY = camCenterY - ry * 0.34;
+          const hlR = Math.max(2.2, rx * 0.18);
           const hlg = ctx.createRadialGradient(hlX, hlY, 0, hlX, hlY, hlR);
-          hlg.addColorStop(0, `rgba(255, 255, 255, ${(irisGlowAlpha * 0.85).toFixed(3)})`);
-          hlg.addColorStop(0.5, `rgba(205, 245, 255, ${(irisGlowAlpha * 0.35).toFixed(3)})`);
+          hlg.addColorStop(0, `rgba(255, 255, 255, ${(irisGlowAlpha * 0.86).toFixed(3)})`);
+          hlg.addColorStop(0.5, `rgba(205, 245, 255, ${(irisGlowAlpha * 0.34).toFixed(3)})`);
           hlg.addColorStop(1, 'rgba(205, 245, 255, 0)');
           ctx.fillStyle = hlg;
           ctx.beginPath();
@@ -2376,29 +2422,31 @@
           ctx.translate(camCenterX, camCenterY);
           ctx.rotate(tSec * 0.45);
           ctx.beginPath();
-          ctx.arc(0, 0, rx * 2.15, 0, Math.PI * 2);
+          ctx.arc(0, 0, rx * 1.95, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
           ctx.setLineDash([]);
         }
 
-        // 睜眼瞬間電影水平變形光束
+        // 睜眼瞬間橫跨雙眸的電影變形光束
         if (anamorphicFlash > 0.01) {
-          const fw = drawSize * 0.62 * (0.25 + anamorphicFlash * 0.75);
-          const fh = Math.max(3, drawSize * 0.006);
-          const fg = ctx.createLinearGradient(camCenterX - fw, camCenterY, camCenterX + fw, camCenterY);
+          const fw = drawW * 0.56 * (0.25 + anamorphicFlash * 0.75);
+          const fh = Math.max(3, drawH * 0.010);
+          const midY = drawY + drawH * EYE_V;
+          const midX = drawX + drawW * 0.5;
+          const fg = ctx.createLinearGradient(midX - fw, midY, midX + fw, midY);
           fg.addColorStop(0, 'rgba(56, 189, 248, 0)');
-          fg.addColorStop(0.35, `rgba(92, 225, 230, ${(anamorphicFlash * 0.35).toFixed(3)})`);
-          fg.addColorStop(0.5, `rgba(235, 252, 255, ${(anamorphicFlash * 0.92).toFixed(3)})`);
-          fg.addColorStop(0.65, `rgba(192, 132, 252, ${(anamorphicFlash * 0.32).toFixed(3)})`);
+          fg.addColorStop(0.32, `rgba(92, 225, 230, ${(anamorphicFlash * 0.38).toFixed(3)})`);
+          fg.addColorStop(0.5, `rgba(235, 252, 255, ${(anamorphicFlash * 0.88).toFixed(3)})`);
+          fg.addColorStop(0.68, `rgba(192, 132, 252, ${(anamorphicFlash * 0.34).toFixed(3)})`);
           fg.addColorStop(1, 'rgba(192, 132, 252, 0)');
           ctx.fillStyle = fg;
-          ctx.fillRect(camCenterX - fw, camCenterY - fh * 0.5, fw * 2, fh);
+          ctx.fillRect(midX - fw, midY - fh * 0.5, fw * 2, fh);
         }
         ctx.restore();
       }
 
-      // 層 3：星際穿越特效（3D 相對論光速星軌＋蟲洞重力波紋環＋超空間隧道輝光）
+      // 層 3：星際穿越特效（第一段：打字機歡迎背景穿越；第二段：穿過右眼抵達主畫面）
       if (warpIntensity > 0.004) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
@@ -2407,7 +2455,6 @@
         const maxR = Math.hypot(W, H) * 0.78;
         const scaleF = Math.min(W, H) * 0.56;
 
-        // 柔和星際隧道中央輝光（不死白、保留穿越出隧道的神經球輪廓）
         const tun = ctx.createRadialGradient(wx, wy, 10, wx, wy, maxR * 0.72);
         tun.addColorStop(0, `rgba(165, 243, 252, ${(warpIntensity * 0.22).toFixed(3)})`);
         tun.addColorStop(0.34, `rgba(56, 189, 248, ${(warpIntensity * 0.14).toFixed(3)})`);
@@ -2416,7 +2463,6 @@
         ctx.fillStyle = tun;
         ctx.fillRect(0, 0, W, H);
 
-        // 6 道擴散蟲洞重力波紋環
         for (let rIdx = 0; rIdx < 6; rIdx++) {
           const ph = ((tSec * 1.45 + rIdx / 6) % 1);
           const rad = Math.pow(ph, 2.05) * maxR;
@@ -2431,7 +2477,6 @@
           ctx.stroke();
         }
 
-        // 280 道 3D 光速星際穿越星軌
         const stepZ = dt * (0.45 + warpIntensity * 3.9);
         ctx.lineCap = 'round';
         for (let i = 0; i < warpStars.length; i++) {
@@ -2476,6 +2521,7 @@
       if (!stage || runningSequence) return;
       runningSequence = true;
       revealedChrome = false;
+      resetWelcomeBanner();
       clearTimers();
       measureHubGeometry();
 
@@ -2497,14 +2543,14 @@
       if (bar) bar.style.width = '100%';
       stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
 
-      // 在閉眼仍完全遮擋的情況下隱藏外圍導覽列，並將真實神經網絡頁對齊放入瞳孔後方
+      // 在黑幕完全遮蔽的情況下隱藏外圍導覽列，並將真實神經網絡頁對齊備妥於右眼後方
       document.body.classList.add('portal-intro-active');
       document.body.classList.remove('portal-intro-reveal');
 
-      // 待編碼變換完成「已成功連上系統」並停頓辨識後，淡出狀態面板並睜眼展開傳送門
+      // 待編碼變換完成「已成功連上系統」後，淡出左側狀態面板並立即展開星際穿越
       timers.push(setTimeout(() => {
         if (stage) stage.classList.add('phase-running');
-      }, 1020));
+      }, 1000));
 
       seqStart = performance.now();
       if (rafId == null) startLoop();
@@ -2538,6 +2584,7 @@
       clearTimers();
       runningSequence = false;
       revealedChrome = false;
+      resetWelcomeBanner();
       resetHubTransform();
       stage.classList.remove('phase-running');
       stage.classList.add('active');
