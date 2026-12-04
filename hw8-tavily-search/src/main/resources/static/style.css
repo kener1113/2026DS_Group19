@@ -406,27 +406,27 @@ button:disabled {
 
 .rank-form {
   position: relative;
-  background: rgba(8, 14, 34, 0.34);
+  background: transparent;
   border: none;
-  border-radius: 18px;
-  padding: 18px 22px 22px;
-  backdrop-filter: blur(10px);
+  border-radius: 0;
+  padding: 6px 0 12px;
+  backdrop-filter: none;
   box-shadow: none;
 }
 
 /* 子分頁專屬雙欄佈局 ＋ 右側無框懸浮 3D 衛星核心 */
 .sub-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 230px;
+  grid-template-columns: minmax(0, 1fr) 260px;
   align-items: center;
   gap: 24px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .sub-orb-frame {
   position: relative;
-  width: 230px;
-  height: 230px;
+  width: 260px;
+  height: 260px;
   border-radius: 0;
   border: none;
   background: transparent;
@@ -587,11 +587,12 @@ select option {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid rgba(var(--accent-rgb), 0.16);
   padding-bottom: 12px;
 }
 .result-head h2 {
-  font-size: 20px;
+  font-family: var(--font-display);
+  font-size: 21px;
   margin: 0;
   color: #f4f8ff;
 }
@@ -602,16 +603,17 @@ select option {
 }
 
 article {
-  padding: 20px 22px;
-  margin-top: 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-  backdrop-filter: blur(12px);
-  transition: border-color 0.2s, transform 0.2s;
+  padding: 18px 14px;
+  margin-top: 8px;
+  border: none;
+  border-bottom: 1px solid rgba(120, 185, 255, 0.09);
+  border-radius: 12px;
+  background: transparent;
+  backdrop-filter: none;
+  transition: background 0.22s, transform 0.22s;
 }
 article:hover {
-  border-color: rgba(92, 225, 230, 0.42);
+  background: rgba(14, 24, 54, 0.32);
   transform: translateY(-1px);
 }
 article h3 {
@@ -651,14 +653,14 @@ article a:hover, table.rank a:hover, .card figcaption a:hover, .site-tree a:hove
   background: rgba(15, 28, 60, 0.65);
 }
 
-/* 表格 */
+/* 無框融入星空的排名表格 */
 .table-wrap {
   overflow-x: auto;
   margin-top: 16px;
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  backdrop-filter: blur(12px);
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  backdrop-filter: none;
 }
 table.rank {
   border-collapse: collapse;
@@ -666,16 +668,22 @@ table.rank {
   font-size: 13.5px;
 }
 table.rank th, table.rank td {
-  border-bottom: 1px solid rgba(120, 185, 255, 0.12);
+  border-bottom: 1px solid rgba(120, 185, 255, 0.09);
   padding: 12px 11px;
   text-align: left;
   vertical-align: top;
 }
 table.rank th {
   font-size: 12px;
-  color: var(--cyan);
-  background: rgba(8, 15, 36, 0.72);
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.07);
   font-weight: 600;
+}
+table.rank tbody tr {
+  transition: background 0.18s;
+}
+table.rank tbody tr:hover {
+  background: rgba(14, 24, 54, 0.32);
 }
 table.rank tr:last-child td { border-bottom: 0; }
 tr.failed { color: var(--text-dim); opacity: 0.78; }
@@ -698,56 +706,52 @@ tr.failed { color: var(--text-dim); opacity: 0.78; }
   color: var(--text-muted);
 }
 
-/* 圖片卡片網格（寫實 3D 懸浮光學玻璃卡片 + 首名極光高亮邊框） */
+/* 圖片卡片網格（無邊框深空懸浮 3D 透視玻璃卡片） */
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
-  gap: 20px;
+  gap: 22px;
   margin-top: 24px;
   perspective: 1100px;
 }
 .card {
   position: relative;
   margin: 0;
-  background: linear-gradient(158deg, rgba(19, 30, 62, 0.88), rgba(8, 14, 34, 0.92));
-  border: 1px solid rgba(145, 200, 255, 0.24);
+  background: rgba(10, 17, 38, 0.36);
+  border: none;
   border-radius: 16px;
   overflow: hidden;
-  backdrop-filter: blur(16px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 18px 42px rgba(0, 0, 0, 0.7);
-  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+  transition: transform 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
   will-change: transform;
 }
 .card::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(125deg, rgba(255, 255, 255, 0.12) 0%, transparent 38%);
+  background: linear-gradient(130deg, rgba(255, 255, 255, 0.08) 0%, transparent 40%);
   pointer-events: none;
   z-index: 2;
 }
 .grid .card:first-child {
-  border-color: rgba(var(--accent-rgb), 0.62);
+  background: rgba(18, 24, 54, 0.48);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 20px 50px rgba(0, 0, 0, 0.78),
-    0 0 30px rgba(var(--accent-rgb), 0.24);
+    0 20px 52px rgba(0, 0, 0, 0.58),
+    0 0 34px rgba(var(--accent-rgb), 0.22);
 }
 .card:hover {
-  border-color: var(--accent);
+  background: rgba(16, 26, 56, 0.56);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 24px 56px rgba(0, 0, 0, 0.82),
-    0 0 32px rgba(var(--accent-rgb), 0.32);
+    0 24px 56px rgba(0, 0, 0, 0.65),
+    0 0 32px rgba(var(--accent-rgb), 0.28);
 }
 .card img {
   display: block;
   width: 100%;
   height: 205px;
   object-fit: contain;
-  background: rgba(5, 9, 24, 0.9);
+  background: rgba(3, 7, 20, 0.42);
 }
 .card img.broken {
   height: 92px;
@@ -827,12 +831,13 @@ details summary { cursor: pointer; font-size: 12px; color: var(--cyan); margin-t
 }
 
 .site-tree {
-  padding: 18px 20px;
+  padding: 14px 18px;
   margin-top: 14px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface);
-  backdrop-filter: blur(12px);
+  border: none;
+  border-left: 2px solid rgba(var(--accent-rgb), 0.36);
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
 }
 .site-tree summary {
   display: flex;
@@ -842,7 +847,7 @@ details summary { cursor: pointer; font-size: 12px; color: var(--cyan); margin-t
   list-style: none;
   cursor: pointer;
 }
-.site-tree summary::before { content: "▸"; color: var(--cyan); }
+.site-tree summary::before { content: "▸"; color: var(--accent); }
 .site-tree[open] summary::before { content: "▾"; }
 .site-tree summary h3 { margin: 4px 0; font-size: 18px; color: var(--text); }
 .site-cell { max-width: 210px; overflow-wrap: anywhere; }
