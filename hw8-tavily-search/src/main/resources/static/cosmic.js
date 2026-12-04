@@ -637,6 +637,410 @@
     return p;
   }
 
+  /* =====================================================================
+     1.5. 主頁 360° 全景動態星海穹頂（隨中央神經網絡球 3D 轉動同步切換四大宇宙星域）
+        - Sector 1 (0°):   青藍銀河核心與星際塵埃暗帶
+        - Sector 2 (90°):  極光紫羅蘭與玫紅電離星雲海
+        - Sector 3 (180°): 遙遠側視 3D 旋渦星系與電光藍雙星簇
+        - Sector 4 (270°): 黃金超巨星日冕、光束與琥珀星塵雲
+     ===================================================================== */
+  const GL_SKY_VS = `
+    attribute vec2 aPos;
+    varying vec2 vUv;
+    void main() {
+      vUv = aPos;
+      gl_Position = vec4(aPos, 0.0, 1.0);
+    }
+  `;
+
+  const GL_SKY_FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+
+    varying vec2 vUv;
+    uniform vec2 uRes;
+    uniform float uTime;
+    uniform float uRotY;
+    uniform float uRotX;
+    uniform float uSpin;
+
+    vec3 rotX3(vec3 v, float a) {
+      float c = cos(a), s = sin(a);
+      return vec3(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+    }
+    vec3 rotY3(vec3 v, float a) {
+      float c = cos(a), s = sin(a);
+      return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+    }
+
+    float hash3(vec3 p) {
+      p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+      p *= 17.0;
+      return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+    }
+
+    float noise3(vec3 x) {
+      vec3 i = floor(x);
+      vec3 f = fract(x);
+      f = f * f * (3.0 - 2.0 * f);
+      float n000 = hash3(i + vec3(0.0, 0.0, 0.0));
+      float n100 = hash3(i + vec3(1.0, 0.0, 0.0));
+      float n010 = hash3(i + vec3(0.0, 1.0, 0.0));
+      float n110 = hash3(i + vec3(1.0, 1.0, 0.0));
+      float n001 = hash3(i + vec3(0.0, 0.0, 1.0));
+      float n101 = hash3(i + vec3(1.0, 0.0, 1.0));
+      float n011 = hash3(i + vec3(0.0, 1.0, 1.0));
+      float n111 = hash3(i + vec3(1.0, 1.0, 1.0));
+      float nx00 = mix(n000, n100, f.x);
+      float nx10 = mix(n010, n110, f.x);
+      float nx01 = mix(n001, n101, f.x);
+      float nx11 = mix(n011, n111, f.x);
+      float nxy0 = mix(nx00, nx10, f.y);
+      float nxy1 = mix(nx01, nx11, f.y);
+      return mix(nxy0, nxy1, f.z);
+    }
+
+    float fbm3(vec3 p) {
+      float v = 0.0;
+      float a = 0.52;
+      for (int i = 0; i < 3; i++) {
+        v += a * noise3(p);
+        p = p * 2.08 + vec3(1.9, 7.3, 3.1);
+        a *= 0.5;
+      }
+      return v;
+    }
+
+    void main() {
+      vec2 p = vUv;
+      p.x *= uRes.x / max(1.0, uRes.y);
+      vec3 rd = normalize(vec3(p * 0.72, -1.0));
+      vec3 d = normalize(rotY3(rotX3(rd, -uRotX), -uRotY));
+
+      // 深空黑曜石基底
+      vec3 col = mix(vec3(0.012, 0.022, 0.055), vec3(0.024, 0.044, 0.105), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
+
+      // 3D 程序化星雲絲狀雲氣與暗塵裂谷
+      float n1 = fbm3(d * 2.8 + vec3(uTime * 0.008, 0.0, -uTime * 0.006));
+      float n2 = fbm3(d * 5.6 + vec3(n1 * 1.45, -n1 * 0.95, uTime * 0.005));
+      float dust = smoothstep(0.45, 0.74, fbm3(d * 4.5 + vec3(3.1, 1.7, 5.3)));
+
+      // 貫穿 360° 穹頂的傾斜銀河帶
+      vec3 gNormal = normalize(vec3(0.28, 0.88, 0.38));
+      float gLat = dot(d, gNormal);
+      float milkyBand = exp(-gLat * gLat * 11.5);
+      float milkyCore = milkyBand * smoothstep(0.26, 0.78, n2) * (1.0 - dust * 0.62);
+
+      // 四大方位的星海色譜權重（隨球體 360° 旋轉自然無縫變換）
+      float wAzure  = pow(max(0.0, dot(d, normalize(vec3(-0.15, 0.22, -0.96)))), 1.7);
+      float wViolet = pow(max(0.0, dot(d, normalize(vec3(0.95, 0.22, -0.18)))), 1.6);
+      float wCobalt = pow(max(0.0, dot(d, normalize(vec3(0.10, 0.18, 0.98)))), 1.6);
+      float wAmber  = pow(max(0.0, dot(d, normalize(vec3(-0.95, 0.24, 0.18)))), 1.6);
+
+      // 1. 青藍銀河核心（Sector 1）
+      vec3 azureNeb = mix(vec3(0.05, 0.26, 0.52), vec3(0.24, 0.76, 0.95), smoothstep(0.32, 0.78, n2));
+      col += azureNeb * (milkyCore * 0.58 + wAzure * smoothstep(0.30, 0.76, n1) * 0.42);
+
+      // 2. 極光紫羅蘭與玫紅電離星雲（Sector 2）
+      float ridge = 1.0 - abs(n2 * 2.0 - 1.0);
+      vec3 violetNeb = mix(vec3(0.34, 0.11, 0.62), vec3(0.86, 0.34, 0.88), smoothstep(0.35, 0.82, n2));
+      violetNeb += vec3(0.22, 0.84, 0.94) * pow(ridge, 3.2) * 0.48;
+      col += violetNeb * wViolet * (0.28 + smoothstep(0.24, 0.76, n1) * 0.66) * (1.0 - dust * 0.42);
+
+      // 3. 深海電光藍星雲帷幕（Sector 3）
+      vec3 cobaltNeb = mix(vec3(0.06, 0.16, 0.46), vec3(0.28, 0.58, 1.0), smoothstep(0.28, 0.76, n2));
+      col += cobaltNeb * wCobalt * (0.22 + smoothstep(0.28, 0.78, n1) * 0.46);
+
+      // 4. 琥珀金星塵雲海（Sector 4）
+      vec3 amberNeb = mix(vec3(0.54, 0.22, 0.12), vec3(0.98, 0.68, 0.26), smoothstep(0.30, 0.76, n2));
+      amberNeb += vec3(0.95, 0.38, 0.52) * smoothstep(0.55, 0.85, n1) * 0.35;
+      col += amberNeb * wAmber * (0.26 + smoothstep(0.25, 0.76, n1) * 0.64) * (1.0 - dust * 0.38);
+
+      // 銀河中央銀白星塵微光
+      col += vec3(0.68, 0.86, 1.0) * milkyBand * pow(max(0.0, n2), 3.0) * 0.34 * (1.0 - dust * 0.65);
+
+      // 地標 A：遙遠側視 3D 旋渦星系（Sector 3: +Z 偏右上，避免被中央地球遮住核心）
+      vec3 galDir = normalize(vec3(0.34, 0.34, 0.88));
+      float galDot = dot(d, galDir);
+      if (galDot > 0.72) {
+        vec3 galU = normalize(cross(vec3(0.0, 1.0, 0.0), galDir));
+        vec3 galV = cross(galDir, galU);
+        vec2 gxy = vec2(dot(d, galU), dot(d, galV)) / max(0.2, galDot);
+        float gc = 0.883, gs = -0.469;
+        vec2 gr = vec2(gc * gxy.x - gs * gxy.y, (gs * gxy.x + gc * gxy.y) * 2.35);
+        float dist = length(gr);
+        float ang = dist > 0.0001 ? atan(gr.y, gr.x) : 0.0;
+        float swirl = noise3(d * 9.5 + vec3(uTime * 0.02)) * 1.9;
+        float arms = sin(2.0 * ang - 7.4 * log(dist + 0.045) + swirl);
+        float armGlow = smoothstep(-0.12, 0.95, arms) * exp(-dist * 7.2) * smoothstep(0.014, 0.075, dist);
+        float disk = exp(-dist * 6.2) * 0.24;
+        float bulge = exp(-dist * 24.0) * 1.55 + exp(-dist * 10.5) * 0.52;
+        vec3 galCol = vec3(0.42, 0.74, 1.0) * (armGlow * 1.05 + disk)
+                    + vec3(0.95, 0.96, 1.0) * bulge;
+        col += galCol * smoothstep(0.72, 0.86, galDot);
+      }
+
+      // 地標 B：黃金超巨星日冕與變形光斑（Sector 4: -X 偏左上，自地球邊緣探出光芒）
+      vec3 sunDir = normalize(vec3(-0.91, 0.34, 0.22));
+      float sunDot = dot(d, sunDir);
+      if (sunDot > 0.52) {
+        vec3 sunU = normalize(cross(vec3(0.0, 1.0, 0.0), sunDir));
+        vec3 sunV = cross(sunDir, sunU);
+        vec2 sxy = vec2(dot(d, sunU), dot(d, sunV)) / max(0.2, sunDot);
+        float sr = length(sxy);
+        float sang = sr > 0.0001 ? atan(sxy.y, sxy.x) : 0.0;
+        float rays = 0.56 + 0.44 * sin(sang * 6.0 + uTime * 0.16) * sin(sang * 11.0 - 0.7);
+        float core = exp(-sr * 34.0) * 1.9;
+        float corona = exp(-sr * 6.8) * (0.55 + 0.45 * rays);
+        float anamorphic = exp(-abs(sxy.y) * 52.0) * exp(-abs(sxy.x) * 4.0) * 0.72;
+        vec3 sunCol = vec3(1.0, 0.98, 0.90) * core
+                    + vec3(1.0, 0.72, 0.28) * corona * 0.78
+                    + vec3(1.0, 0.85, 0.56) * anamorphic;
+        col += sunCol * smoothstep(0.52, 0.74, sunDot);
+      }
+
+      // 地標 C：極光紫星雲內的亮青星團脈衝（Sector 2: +X 偏右上）
+      vec3 nebKnot = normalize(vec3(0.92, 0.30, -0.24));
+      float knotDot = dot(d, nebKnot);
+      if (knotDot > 0.78) {
+        float kr = acos(clamp(knotDot, -1.0, 1.0));
+        float pulse = 0.88 + 0.12 * sin(uTime * 1.6);
+        col += (vec3(0.45, 0.94, 1.0) * exp(-kr * 16.0) * 0.72 + vec3(0.92, 0.56, 1.0) * exp(-kr * 7.5) * 0.45) * pulse;
+      }
+
+      // 轉動加速時的微妙能量流光
+      col *= (1.0 + uSpin * 0.22);
+
+      // 電影感柔和高光壓縮（防止星系核心與日冕過曝死白）
+      col = col / (1.0 + col * 0.42);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `;
+
+  const GL_SKY_STAR_VS = `
+    attribute vec3 aPos;
+    attribute vec3 aColor;
+    attribute vec3 aMeta;
+    uniform mat4 uProj;
+    uniform mat4 uRot;
+    uniform float uTime;
+    uniform float uDpr;
+    uniform float uSpin;
+    varying vec3 vColor;
+    varying float vTwinkle;
+    varying float vSpike;
+    void main() {
+      vec4 vp = uRot * vec4(aPos, 1.0);
+      gl_Position = uProj * vp;
+      vColor = aColor;
+      vTwinkle = 0.64 + 0.36 * sin(uTime * 1.7 + aMeta.y) + uSpin * 0.26;
+      vSpike = aMeta.z;
+      gl_PointSize = clamp(aMeta.x * uDpr * (1.0 + uSpin * 0.22), 1.3, 30.0);
+    }
+  `;
+
+  const GL_SKY_STAR_FS = `
+    precision mediump float;
+    varying vec3 vColor;
+    varying float vTwinkle;
+    varying float vSpike;
+    void main() {
+      vec2 c = gl_PointCoord - vec2(0.5);
+      float r = length(c);
+      if (r > 0.5) discard;
+      float alpha = 0.0;
+      if (vSpike > 0.5) {
+        float core = exp(-r * 13.0) * 1.25 + exp(-r * 5.2) * 0.34;
+        float spX = exp(-abs(c.y) * 28.0) * exp(-abs(c.x) * 4.8);
+        float spY = exp(-abs(c.x) * 28.0) * exp(-abs(c.y) * 4.8);
+        alpha = (core + (spX + spY) * 0.68) * vTwinkle;
+      } else {
+        alpha = pow(max(0.0, 1.0 - r * 2.0), 2.15) * vTwinkle;
+      }
+      gl_FragColor = vec4(vColor, clamp(alpha, 0.0, 1.0));
+    }
+  `;
+
+  function createCosmicPanorama(canvas) {
+    if (!canvas) return null;
+    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'high-performance' })
+      || canvas.getContext('experimental-webgl', { alpha: false, antialias: false });
+    if (!gl) return createStarfield(canvas, { count: 220 });
+
+    const skyProg = createProgram(gl, GL_SKY_VS, GL_SKY_FS);
+    const starProg = createProgram(gl, GL_SKY_STAR_VS, GL_SKY_STAR_FS);
+    if (!skyProg || !starProg) return createStarfield(canvas, { count: 220 });
+
+    // Fullscreen quad VBO
+    const quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+      -1, -1, 1, -1, -1, 1,
+      -1, 1, 1, -1, 1, 1
+    ]), gl.STATIC_DRAW);
+
+    // 1,550 顆真實 3D 球面恆星（含 48 顆一等星十字星芒）
+    const STAR_COUNT = 1550;
+    const sPos = new Float32Array(STAR_COUNT * 3);
+    const sCol = new Float32Array(STAR_COUNT * 3);
+    const sMeta = new Float32Array(STAR_COUNT * 3);
+    const palette = [
+      [0.72, 0.87, 1.0],
+      [0.90, 0.95, 1.0],
+      [1.0, 1.0, 1.0],
+      [1.0, 0.95, 0.84],
+      [1.0, 0.82, 0.64],
+      [0.82, 0.74, 1.0]
+    ];
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const u = Math.random() * 2 - 1;
+      const theta = Math.random() * Math.PI * 2;
+      const sr = Math.sqrt(Math.max(0, 1 - u * u));
+      const x = Math.cos(theta) * sr;
+      const y = u;
+      const z = Math.sin(theta) * sr;
+      sPos[i * 3] = x * 10.0;
+      sPos[i * 3 + 1] = y * 10.0;
+      sPos[i * 3 + 2] = z * 10.0;
+
+      const c = palette[i % palette.length];
+      sCol[i * 3] = c[0];
+      sCol[i * 3 + 1] = c[1];
+      sCol[i * 3 + 2] = c[2];
+
+      const isBright = i < 48;
+      sMeta[i * 3] = isBright ? (11.5 + Math.random() * 8.0) : (1.5 + Math.random() * 2.9);
+      sMeta[i * 3 + 1] = Math.random() * Math.PI * 2;
+      sMeta[i * 3 + 2] = isBright ? 1.0 : 0.0;
+    }
+
+    const starPosBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, starPosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, sPos, gl.STATIC_DRAW);
+    const starColBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, starColBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, sCol, gl.STATIC_DRAW);
+    const starMetaBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, starMetaBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, sMeta, gl.STATIC_DRAW);
+
+    // 快取 uniform / attribute 位置以維持 60fps 零開銷
+    const skyPosLoc = gl.getAttribLocation(skyProg, 'aPos');
+    const skyResLoc = gl.getUniformLocation(skyProg, 'uRes');
+    const skyTimeLoc = gl.getUniformLocation(skyProg, 'uTime');
+    const skyRotYLoc = gl.getUniformLocation(skyProg, 'uRotY');
+    const skyRotXLoc = gl.getUniformLocation(skyProg, 'uRotX');
+    const skySpinLoc = gl.getUniformLocation(skyProg, 'uSpin');
+
+    const spLoc = gl.getAttribLocation(starProg, 'aPos');
+    const scLoc = gl.getAttribLocation(starProg, 'aColor');
+    const smLoc = gl.getAttribLocation(starProg, 'aMeta');
+    const stProjLoc = gl.getUniformLocation(starProg, 'uProj');
+    const stRotLoc = gl.getUniformLocation(starProg, 'uRot');
+    const stTimeLoc = gl.getUniformLocation(starProg, 'uTime');
+    const stDprLoc = gl.getUniformLocation(starProg, 'uDpr');
+    const stSpinLoc = gl.getUniformLocation(starProg, 'uSpin');
+
+    let w = 1, h = 1;
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+    let targetRotY = 0.0, targetRotX = 0.24, targetSpin = 0.0;
+    let curRotY = 0.0, curRotX = 0.24, curSpin = 0.0;
+    let running = true;
+    const fovRad = 2.0 * Math.atan(0.72);
+
+    function resize() {
+      const rect = canvas.getBoundingClientRect();
+      w = Math.max(1, rect.width || window.innerWidth);
+      h = Math.max(1, rect.height || window.innerHeight);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    let last = performance.now();
+    function frame(now) {
+      if (!running) return;
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const tSec = now * 0.001;
+
+      // 絲滑阻尼追蹤神經球旋轉角與轉動速度
+      const ease = Math.min(1, dt * 11.5);
+      curRotY += (targetRotY - curRotY) * ease;
+      curRotX += (targetRotX - curRotX) * ease;
+      curSpin += (targetSpin - curSpin) * Math.min(1, dt * 6.5);
+      targetSpin *= 0.88;
+
+      // Pass A: 360° 全景動態星海與四大宇宙星域（不透明鋪底）
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+      gl.disable(gl.BLEND);
+      gl.useProgram(skyProg);
+      gl.uniform2f(skyResLoc, canvas.width, canvas.height);
+      gl.uniform1f(skyTimeLoc, tSec);
+      gl.uniform1f(skyRotYLoc, curRotY);
+      gl.uniform1f(skyRotXLoc, curRotX);
+      gl.uniform1f(skySpinLoc, curSpin);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.enableVertexAttribArray(skyPosLoc);
+      gl.vertexAttribPointer(skyPosLoc, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      gl.disableVertexAttribArray(skyPosLoc);
+
+      // Pass B: 與全景穹頂像素級鎖定的 1,550 顆 3D 球面恆星與一等星繞射星芒
+      const aspect = w / Math.max(1, h);
+      const proj = mat4Perspective(fovRad, aspect, 0.1, 30.0);
+      const rot = mat4Mul(mat4RotX(curRotX), mat4RotY(curRotY));
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.useProgram(starProg);
+      gl.uniformMatrix4fv(stProjLoc, false, proj);
+      gl.uniformMatrix4fv(stRotLoc, false, rot);
+      gl.uniform1f(stTimeLoc, tSec);
+      gl.uniform1f(stDprLoc, dpr);
+      gl.uniform1f(stSpinLoc, curSpin);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, starPosBuf);
+      gl.enableVertexAttribArray(spLoc);
+      gl.vertexAttribPointer(spLoc, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, starColBuf);
+      gl.enableVertexAttribArray(scLoc);
+      gl.vertexAttribPointer(scLoc, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, starMetaBuf);
+      gl.enableVertexAttribArray(smLoc);
+      gl.vertexAttribPointer(smLoc, 3, gl.FLOAT, false, 0, 0);
+
+      gl.drawArrays(gl.POINTS, 0, STAR_COUNT);
+      gl.disableVertexAttribArray(spLoc);
+      gl.disableVertexAttribArray(scLoc);
+      gl.disableVertexAttribArray(smLoc);
+
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    return {
+      setAngles(rotY, rotX, spinSpeed) {
+        targetRotY = rotY;
+        targetRotX = rotX;
+        if (spinSpeed != null) targetSpin = Math.min(1.0, Math.max(targetSpin, spinSpeed));
+      },
+      stop() {
+        running = false;
+        window.removeEventListener('resize', resize);
+      }
+    };
+  }
+
   function buildUvSphere(latBands, lonBands) {
     const positions = [];
     const indices = [];
@@ -665,7 +1069,12 @@
       this.labelCtx = this.labelCanvas ? this.labelCanvas.getContext('2d') : null;
       this.mini = !!opts.mini;
       this.horizon = !!opts.horizon;
+      this.hasDynamicSky = !!opts.hasDynamicSky;
+      this.dynamicTint = !!opts.dynamicTint;
+      this.onRotate = typeof opts.onRotate === 'function' ? opts.onRotate : null;
       this.tint = opts.tint || [0.42, 0.90, 1.0];
+      this._prevRotY = 0;
+      this._prevRotX = 0.24;
       this.satLayer = opts.satLayer || null;
       this.stageEl = opts.stageEl || glCanvas.parentElement;
       this.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -911,8 +1320,8 @@
 
       const stage = this.stageEl;
       stage.addEventListener('pointerdown', (e) => {
-        // 點擊卡片或按鈕時不啟動拖曳，確保點擊任一分頁卡片 100% 立即跳轉不偏移
-        if (e.target.closest('button, .sat-page-card')) return;
+        // 點擊卡片、連結或按鈕時不啟動拖曳，確保點擊任一分頁卡片 100% 立即跳轉不偏移
+        if (e.target.closest('a, button, .sat-page-card')) return;
         this.dragging = true;
         this.dragMoved = 0;
         this.targetRotY = null;
@@ -938,11 +1347,13 @@
       window.addEventListener('pointercancel', endDrag);
 
       stage.addEventListener('wheel', (e) => {
-        if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
+        const isUnscrolledHub = document.body.dataset.page === 'hub'
+          && document.documentElement.scrollHeight <= window.innerHeight + 24;
+        if (isUnscrolledHub || Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
           e.preventDefault();
           this.targetRotY = null;
-          const delta = Math.abs(e.deltaX) > 0 ? e.deltaX : e.deltaY;
-          this.rotY += delta * 0.003;
+          const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+          this.rotY += delta * 0.0028;
         }
       }, { passive: false });
     }
@@ -1031,6 +1442,30 @@
         }
       }
 
+      if (this.onRotate) {
+        const dAng = Math.hypot(this.rotY - this._prevRotY, this.rotX - this._prevRotX);
+        this._prevRotY = this.rotY;
+        this._prevRotX = this.rotX;
+        const spinSpeed = Math.min(1.0, (dAng / Math.max(0.008, dt)) * 0.22);
+        this.onRotate(this.rotY, this.rotX, spinSpeed);
+      }
+
+      if (this.dynamicTint) {
+        // 隨 360° 星海方位平滑映射行星大氣層光暈（青藍 ↔ 極光紫 ↔ 電光藍 ↔ 黃金日冕）
+        const cy = Math.cos(this.rotY);
+        const sy = Math.sin(this.rotY);
+        const wCyan = Math.max(0, cy);
+        const wBlue = Math.max(0, -cy);
+        const wViolet = Math.max(0, sy);
+        const wGold = Math.max(0, -sy);
+        const wSum = (wCyan + wBlue + wViolet + wGold) || 1;
+        this.tint = [
+          (wCyan * 0.36 + wViolet * 0.78 + wBlue * 0.34 + wGold * 1.00) / wSum,
+          (wCyan * 0.90 + wViolet * 0.48 + wBlue * 0.66 + wGold * 0.74) / wSum,
+          (wCyan * 1.00 + wViolet * 1.00 + wBlue * 1.00 + wGold * 0.28) / wSum
+        ];
+      }
+
       const aspect = this.w / Math.max(1, this.h);
       const proj = mat4Perspective(this.fovRad, aspect, 0.1, 60.0);
       // 響應式調整地平線水平偏移：寬螢幕置於中右，窄螢幕略收斂置中下
@@ -1052,11 +1487,11 @@
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
 
-        // Pass 1: 3D 空間深空視差星場（horizon 模式由全站星空負責，不重複繪製）
+        // Pass 1: 3D 空間深空視差星場（horizon 或主頁已啟用全螢幕 360° 全景星海時不重複繪製）
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         gl.depthMask(false);
-        if (!this.horizon) {
+        if (!this.horizon && !this.hasDynamicSky) {
           this._drawParticles(this.particleProg, this.bgPosBuf, this.bgColBuf, this.bgSizeBuf, this.bgCount, proj, bgMV);
         }
 
@@ -1528,8 +1963,14 @@
      4. 全站初始化
      ===================================================================== */
   document.addEventListener('DOMContentLoaded', () => {
+    const activePageName = document.body.dataset.page || '';
     const bgCanvas = document.getElementById('starfield-canvas');
-    if (bgCanvas) createStarfield(bgCanvas, { count: 220 });
+    let bgSky = null;
+    if (bgCanvas) {
+      bgSky = activePageName === 'hub'
+        ? createCosmicPanorama(bgCanvas)
+        : createStarfield(bgCanvas, { count: 220 });
+    }
 
     // 進頁字體解碼揭幕（DSH 風格：眉標、主標、軌道識別牌與星圖 HUD 徽章快速收斂定格）
     const eyebrow = document.querySelector('main .eyebrow');
@@ -1549,7 +1990,6 @@
       sites: [0.38, 0.68, 1.0],
       images: [0.78, 0.52, 1.0]
     };
-    const activePageName = document.body.dataset.page || '';
     const horizonGl = document.getElementById('planet-horizon-gl');
     const horizonLabels = document.getElementById('planet-horizon-labels');
     if (horizonGl && activePageName && activePageName !== 'hub') {
@@ -1578,7 +2018,15 @@
     const inlineSats = document.getElementById('orbital-sats-inline');
     let inlineCosmos = null;
     if (inlineCanvas && inlineSats) {
-      inlineCosmos = new OrbitalCosmos3D(inlineCanvas, { labelCanvas: inlineLabels, satLayer: inlineSats });
+      const hasPanorama = !!(bgSky && typeof bgSky.setAngles === 'function');
+      inlineCosmos = new OrbitalCosmos3D(inlineCanvas, {
+        labelCanvas: inlineLabels,
+        satLayer: inlineSats,
+        stageEl: document.querySelector('.hub-only-main') || inlineCanvas.parentElement,
+        hasDynamicSky: hasPanorama,
+        dynamicTint: true,
+        onRotate: hasPanorama ? (ry, rx, spd) => bgSky.setAngles(ry, rx, spd) : null
+      });
       document.querySelectorAll('[data-turn-inline]').forEach(btn => {
         btn.addEventListener('click', () => {
           inlineCosmos.turnBy(Number(btn.dataset.turnInline) * (Math.PI / 2));
