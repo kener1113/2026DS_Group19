@@ -1718,7 +1718,7 @@
       <button type="button" class="awakening-skip" id="awakening-skip-btn">SKIP [ESC]</button>
       <aside class="boot-console" aria-live="polite">
         <div class="boot-kicker" id="boot-kicker-text">MEMEDETECTIVE // SYSTEM INIT<span class="boot-cursor"></span></div>
-        <h2 class="boot-title" id="boot-title-text">系統<span>啟動狀態</span></h2>
+        <h2 class="boot-title is-standby" id="boot-title-text">系統<span>尚未啟動</span></h2>
         <p class="boot-sub" id="boot-sub-text">正在檢查後端 Tavily API 金鑰與搜尋服務連線狀態。</p>
         <div class="boot-card">
           <div class="boot-log-line" data-step="1"><span>[01] WEBGL 3D RENDERER</span><span class="ok">READY</span></div>
@@ -1756,6 +1756,69 @@
     return 1 - x * x * x * x;
   }
 
+  /** DSH 風格字元編碼亂碼切換動畫（將舊標題逐字亂碼跳動收斂為新標題並保留 span 漸層高亮） */
+  function cipherMorphTitle(el, plainTarget, spanTarget, durationMs = 640) {
+    if (!el) return () => {};
+    const fromStr = (el.textContent || '').trim();
+    const toStr = plainTarget + spanTarget;
+    const splitAt = plainTarget.length;
+    el.innerHTML = '';
+    const plainNode = document.createTextNode(fromStr.slice(0, Math.min(splitAt, fromStr.length)));
+    const spanEl = document.createElement('span');
+    spanEl.textContent = fromStr.slice(Math.min(splitAt, fromStr.length));
+    el.appendChild(plainNode);
+    el.appendChild(spanEl);
+    el.classList.add('is-morphing');
+
+    const start = performance.now();
+    let cancelled = false;
+    let morphRaf = null;
+    function tick(now) {
+      if (cancelled) return;
+      const p = clamp01((now - start) / durationMs);
+      const step = Math.floor(now / 36);
+      let buf = '';
+      if (p < 0.24) {
+        // 第一段：舊字元迅速編碼擾動成亂碼字元
+        const scrambleCount = Math.ceil((p / 0.24) * fromStr.length);
+        for (let i = 0; i < fromStr.length; i++) {
+          buf += i < scrambleCount
+            ? CIPHER_GLYPHS[(i * 5 + step) % CIPHER_GLYPHS.length]
+            : fromStr[i];
+        }
+      } else {
+        // 第二段：由左至右逐字解碼定格為新標題（同時切換為連線高光色）
+        if (el.classList.contains('is-standby')) {
+          el.classList.remove('is-standby');
+          el.classList.add('is-online');
+        }
+        const q = (p - 0.24) / 0.76;
+        const locked = Math.floor(q * toStr.length);
+        for (let i = 0; i < toStr.length; i++) {
+          buf += i < locked
+            ? toStr[i]
+            : CIPHER_GLYPHS[(i * 7 + step) % CIPHER_GLYPHS.length];
+        }
+      }
+      plainNode.nodeValue = buf.slice(0, splitAt);
+      spanEl.textContent = buf.slice(splitAt);
+      if (p < 1) {
+        morphRaf = requestAnimationFrame(tick);
+      } else {
+        plainNode.nodeValue = plainTarget;
+        spanEl.textContent = spanTarget;
+        el.classList.remove('is-morphing', 'is-standby');
+        el.classList.add('is-online');
+      }
+    }
+    morphRaf = requestAnimationFrame(tick);
+    return () => {
+      cancelled = true;
+      if (morphRaf != null) cancelAnimationFrame(morphRaf);
+      el.classList.remove('is-morphing');
+    };
+  }
+
   function drawCroppedImage(ctx, img, dx, dy, dw, dh, viewW, viewH) {
     if (!img || !img.complete || !img.naturalWidth || dw <= 0 || dh <= 0) return;
     const vx0 = Math.max(0, dx);
@@ -1788,6 +1851,7 @@
     let canvas = null;
     let ctx = null;
     let rafId = null;
+    let cancelTitleMorph = null;
     let timers = [];
     let pollId = null;
     let runningSequence = false;
@@ -1844,6 +1908,7 @@
       timers.forEach(t => clearTimeout(t));
       timers = [];
       if (pollId) { clearInterval(pollId); pollId = null; }
+      if (cancelTitleMorph) { cancelTitleMorph(); cancelTitleMorph = null; }
     }
 
     function measureHubGeometry() {
@@ -1940,26 +2005,27 @@
 
       if (runningSequence) {
         const t = (now - seqStart) / 1000;
-        pxScale = Math.max(0, 1 - smoothstep(0.0, 0.45, t));
+        pxScale = Math.max(0, 1 - smoothstep(0.65, 1.15, t));
 
-        // 1. 睜眼與透明瞳孔窗口開啟（0.40s -> 1.05s）
-        const openP = smoothstep(0.40, 1.05, t);
+        // 0.00s -> 1.05s：保留清晰視窗展現「系統尚未啟動」編碼切換為「已成功連上系統」
+        // 1. 睜眼與透明瞳孔窗口開啟（1.08s -> 1.72s）
+        const openP = smoothstep(1.08, 1.72, t);
         openMix = openP;
-        portalOpen = smoothstep(0.46, 1.02, t);
+        portalOpen = smoothstep(1.14, 1.70, t);
         anamorphicFlash = Math.sin(openP * Math.PI);
 
-        // 2. 凝視眼內神經球微推鏡（1.05s -> 1.50s）與正式俯衝穿入瞳孔（1.50s -> 2.48s）
-        const gentlePush = smoothstep(1.00, 1.50, t) * 0.24;
-        const diveP = easeInOutCubic((t - 1.50) / 0.98);
+        // 2. 凝視眼內神經球微推鏡（1.70s -> 2.18s）與正式俯衝穿入瞳孔（2.18s -> 3.16s）
+        const gentlePush = smoothstep(1.68, 2.18, t) * 0.24;
+        const diveP = easeInOutCubic((t - 2.18) / 0.98);
         portraitZoom = 1.0 + gentlePush + diveP * 6.2;
-        centerP = easeInOutCubic((t - 1.25) / 1.05);
-        portalBoost = 1.0 + Math.pow(clamp01((t - 1.92) / 0.56), 2.0) * 6.0;
-        veilAlpha = 1.0 - smoothstep(2.02, 2.48, t);
-        irisGlowAlpha = portalOpen * (1.0 - smoothstep(1.85, 2.38, t));
+        centerP = easeInOutCubic((t - 1.92) / 1.05);
+        portalBoost = 1.0 + Math.pow(clamp01((t - 2.60) / 0.56), 2.0) * 6.0;
+        veilAlpha = 1.0 - smoothstep(2.70, 3.16, t);
+        irisGlowAlpha = portalOpen * (1.0 - smoothstep(2.54, 3.06, t));
 
-        // 3. 星際穿越光速隧道（2.18s -> 3.92s）
-        const warpIn = smoothstep(2.18, 2.58, t);
-        const warpOut = 1.0 - smoothstep(3.12, 3.92, t);
+        // 3. 星際穿越光速隧道（2.86s -> 4.58s）
+        const warpIn = smoothstep(2.86, 3.26, t);
+        const warpOut = 1.0 - smoothstep(3.80, 4.58, t);
         warpIntensity = warpIn * warpOut;
 
         // 4. 同步操控底層真實神經網絡頁：先縮放對齊進瞳孔，再隨推鏡與星際穿越無縫還原至 1:1
@@ -1967,12 +2033,12 @@
         const camY = baseEyeY + (globeCy - baseEyeY) * centerP + parallaxY * pxScale;
 
         let hubScale;
-        if (t < 1.50) {
-          hubScale = 0.088 + smoothstep(1.00, 1.50, t) * 0.026;
-        } else if (t < 2.46) {
+        if (t < 2.18) {
+          hubScale = 0.088 + smoothstep(1.68, 2.18, t) * 0.026;
+        } else if (t < 3.14) {
           hubScale = 0.114 + diveP * 0.446;
         } else {
-          hubScale = 0.56 + easeOutCubic((t - 2.46) / 1.42) * 0.44;
+          hubScale = 0.56 + easeOutCubic((t - 3.14) / 1.42) * 0.44;
         }
         if (hubEl) {
           const tx = camX - globeCx;
@@ -1983,15 +2049,15 @@
         // 讓神經網絡球＋360° 全景星海在穿越過程中伴隨流暢入場自轉並緩慢定格
         const cosmos = getInlineCosmos();
         if (cosmos) {
-          const rotP = easeOutQuart((t - 0.55) / 3.35);
+          const rotP = easeOutQuart((t - 1.22) / 3.35);
           cosmos.rotY = finalRotY - (1.0 - rotP) * 1.35;
         }
 
-        if (t >= 3.22 && !revealedChrome) {
+        if (t >= 3.90 && !revealedChrome) {
           revealedChrome = true;
           document.body.classList.add('portal-intro-reveal');
         }
-        if (t >= 4.05) {
+        if (t >= 4.72) {
           close();
           return;
         }
@@ -2241,6 +2307,7 @@
       const cosmos = getInlineCosmos();
       finalRotY = cosmos ? cosmos.rotY : 0;
 
+      const titleEl = document.getElementById('boot-title-text');
       const apiEl = document.getElementById('boot-api-status');
       const eyeEl = document.getElementById('boot-eye-status');
       const bar = document.getElementById('boot-progress-bar');
@@ -2249,8 +2316,9 @@
 
       if (actions) actions.style.opacity = '0.35';
       if (subText) subText.textContent = '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
-      if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; }
-      if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; }
+      if (titleEl) cancelTitleMorph = cipherMorphTitle(titleEl, '已成功', '連上系統', 660);
+      if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 360); }
+      if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; cipherReveal(eyeEl, 420); }
       if (bar) bar.style.width = '100%';
       stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
 
@@ -2258,9 +2326,10 @@
       document.body.classList.add('portal-intro-active');
       document.body.classList.remove('portal-intro-reveal');
 
+      // 待編碼變換完成「已成功連上系統」並停頓辨識後，淡出狀態面板並睜眼展開傳送門
       timers.push(setTimeout(() => {
         if (stage) stage.classList.add('phase-running');
-      }, 220));
+      }, 1020));
 
       seqStart = performance.now();
       if (rafId == null) startLoop();
@@ -2299,6 +2368,12 @@
       stage.classList.add('active');
       resize();
 
+      const titleEl = document.getElementById('boot-title-text');
+      if (titleEl) {
+        titleEl.innerHTML = '系統<span>尚未啟動</span>';
+        titleEl.classList.remove('is-online', 'is-morphing');
+        titleEl.classList.add('is-standby');
+      }
       const bar = document.getElementById('boot-progress-bar');
       if (bar) bar.style.width = '22%';
       const actions = document.getElementById('boot-actions');

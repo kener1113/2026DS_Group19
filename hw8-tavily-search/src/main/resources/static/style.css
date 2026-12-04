@@ -1408,8 +1408,22 @@ body.portal-intro-active .hub-only-main {
   color: transparent;
   animation: textShimmer 4.5s linear infinite;
 }
-#awakening-stage.phase-glitch .boot-title {
-  text-shadow: -2px 0 rgba(92, 225, 230, 0.85), 2px 0 rgba(251, 113, 133, 0.85);
+.boot-title.is-standby span {
+  background: linear-gradient(110deg, #fef3c7, #fbbf24 46%, #fb7185 92%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.boot-title.is-online span {
+  background: linear-gradient(110deg, #ecfeff, #5ce1e6 42%, #34d399 90%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.boot-title.is-morphing {
+  text-shadow: -2px 0 rgba(92, 225, 230, 0.85), 2px 0 rgba(192, 132, 252, 0.85);
 }
 
 /* DSH 風格巨幅動態背景檔案浮水印橫幅 */
