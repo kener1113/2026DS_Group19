@@ -766,42 +766,68 @@
       amberNeb += vec3(0.98, 0.36, 0.48) * smoothstep(0.48, 0.84, n1) * 0.48;
       col += amberNeb * wAmber * (0.34 + smoothstep(0.22, 0.76, n1) * 0.74) * (1.0 - dust * 0.34);
 
-      // 地標 A1（/sites 右上空）：大型側視 3D 雙旋臂旋渦星系
-      vec3 galDir = normalize(vec3(-0.34, 0.42, 0.84));
-      float galDot = dot(d, galDir);
-      if (galDot > 0.66) {
-        vec3 galU = normalize(cross(vec3(0.0, 1.0, 0.0), galDir));
-        vec3 galV = cross(galDir, galU);
-        vec2 gxy = vec2(dot(d, galU), dot(d, galV)) / max(0.2, galDot);
-        float gc = 0.875, gs = -0.485;
-        vec2 gr = vec2(gc * gxy.x - gs * gxy.y, (gs * gxy.x + gc * gxy.y) * 2.25);
-        float dist = length(gr);
-        float ang = dist > 0.0001 ? atan(gr.y, gr.x) : 0.0;
-        float swirl = noise3(d * 9.5 + vec3(uTime * 0.02)) * 1.9;
-        float arms = sin(2.0 * ang - 7.2 * log(dist + 0.048) + swirl);
-        float armGlow = smoothstep(-0.14, 0.95, arms) * exp(-dist * 5.8) * smoothstep(0.014, 0.075, dist);
-        float disk = exp(-dist * 5.0) * 0.30;
-        float bulge = exp(-dist * 21.0) * 1.65 + exp(-dist * 9.2) * 0.58;
-        vec3 galCol = vec3(0.38, 0.74, 1.0) * (armGlow * 1.18 + disk)
-                    + vec3(1.0, 0.96, 0.88) * bulge;
-        col += galCol * smoothstep(0.66, 0.82, galDot);
+      // 地標 A（/sites 右上空）：星際重力透鏡黑洞與電光藍湍流吸積盤
+      vec3 bhDir = normalize(vec3(-0.32, 0.40, 0.86));
+      float bhDot = dot(d, bhDir);
+      if (bhDot > 0.72) {
+        vec3 bhU = normalize(cross(vec3(0.0, 1.0, 0.0), bhDir));
+        vec3 bhV = cross(bhDir, bhU);
+        vec2 bxy = vec2(dot(d, bhU), dot(d, bhV)) / max(0.2, bhDot);
+        float bc = 0.951, bs = 0.309;
+        vec2 q = vec2(bc * bxy.x - bs * bxy.y, bs * bxy.x + bc * bxy.y);
+        float r = length(q);
+        float R = 0.068;
+        float bhFade = smoothstep(0.72, 0.84, bhDot);
+
+        // 事件視界暗影（真實吞噬背後星雲光線）
+        float shadowMask = smoothstep(R * 0.92, R * 1.12, r);
+        col *= mix(1.0, shadowMask, bhFade);
+
+        // 重力透鏡彎折之上下背盤光弧
+        float lensBand = exp(-pow((r - R * 1.15) / (R * 0.45), 2.0)) * smoothstep(R * 0.86, R * 1.05, r);
+        float polarArch = 0.30 + 0.70 * pow(abs(q.y) / max(0.0001, r), 1.35);
+        float ang = r > 0.0001 ? atan(q.y, q.x) : 0.0;
+        float lensStreak = 0.60 + 0.40 * fbm3(vec3(cos(ang * 2.0) * 1.8, sin(ang * 2.0) * 1.8, r * 36.0 - uTime * 0.25));
+        float lensedDisk = lensBand * polarArch * lensStreak;
+
+        // 傾斜穿越事件視界前方的薄型湍流電漿吸積盤
+        vec2 dq = vec2(q.x, q.y * 5.6);
+        float dr = length(dq);
+        float diskProfile = exp(-pow((dr - R * 1.95) / (R * 1.38), 2.0)) * smoothstep(R * 0.90, R * 1.24, dr);
+        float diskThin = exp(-abs(q.y) / (R * 0.22 + abs(q.x) * 0.06));
+        float plasma = 0.46 + 0.54 * fbm3(vec3(q.x * 16.0, q.y * 56.0, dr * 28.0 - uTime * 0.30));
+        float frontDisk = diskProfile * diskThin * plasma * (q.y < R * 0.12 ? 1.0 : shadowMask);
+
+        // 極細愛因斯坦光子球亮環
+        float photonRing = exp(-pow((r - R * 1.01) / (R * 0.092), 2.0)) * 1.35;
+
+        // 相對論都卜勒增亮（逼近側更亮偏白青，遠離側偏深鈷藍）
+        float doppler = clamp(0.70 - (q.x / max(R, r)) * 0.42, 0.32, 1.24);
+        float totalDisk = (frontDisk * 1.42 + lensedDisk * 0.94) * doppler;
+
+        vec3 hotCore = vec3(0.93, 0.98, 1.0);
+        vec3 midBlue = vec3(0.28, 0.72, 1.0);
+        vec3 outerDeep = vec3(0.11, 0.32, 0.86);
+        vec3 diskCol = mix(outerDeep, midBlue, clamp(totalDisk * 1.15, 0.0, 1.0));
+        diskCol = mix(diskCol, hotCore, clamp(pow(max(0.0, totalDisk - 0.36), 1.4) + photonRing * 0.55, 0.0, 1.0));
+
+        float bhHalo = exp(-r * 7.2) * shadowMask * 0.22;
+        col += (diskCol * (totalDisk + photonRing * 0.80) + vec3(0.20, 0.52, 1.0) * bhHalo) * bhFade;
       }
 
-      // 地標 A2（/sites 左上空）：電光藍行星狀環狀星雲（Ring Nebula）
-      vec3 ringDir = normalize(vec3(0.42, 0.38, 0.82));
-      float ringDot = dot(d, ringDir);
-      if (ringDot > 0.82) {
-        float rr = acos(clamp(ringDot, -1.0, 1.0));
-        float shell = exp(-pow((rr - 0.085) * 34.0, 2.0));
-        float innerGlow = exp(-rr * 18.0) * 0.45;
-        float coreStar = exp(-rr * 95.0) * 1.6;
-        vec3 ringCol = vec3(0.26, 0.78, 1.0) * shell * 0.95
-                     + vec3(0.52, 0.46, 1.0) * exp(-pow((rr - 0.105) * 26.0, 2.0)) * 0.55
-                     + vec3(0.75, 0.92, 1.0) * (innerGlow + coreStar);
-        col += ringCol * smoothstep(0.82, 0.90, ringDot);
+      // 地標 A2（/sites 左上空）：自然不規則冰藍絲狀面紗星雲（Veil Nebula Filaments）
+      vec3 veilDir = normalize(vec3(0.44, 0.36, 0.82));
+      float veilDot = dot(d, veilDir);
+      if (veilDot > 0.72) {
+        float vf = smoothstep(0.72, 0.90, veilDot);
+        float fil1 = 1.0 - abs(fbm3(d * 8.2 + vec3(1.2, -0.8, uTime * 0.008)) * 2.0 - 1.0);
+        float fil2 = 1.0 - abs(fbm3(d * 13.5 + vec3(fil1 * 1.1, 2.4, -0.5)) * 2.0 - 1.0);
+        vec3 veilCol = vec3(0.22, 0.68, 1.0) * pow(fil1, 3.4) * 0.62
+                     + vec3(0.68, 0.88, 1.0) * pow(fil2, 4.2) * 0.46;
+        col += veilCol * vf * (1.0 - dust * 0.45);
       }
 
-      // 地標 B（/pages 右上空）：黃金超巨星日冕、旋轉光芒與水平變形鏡頭光斑
+      // 地標 B（/pages 右上空）：黃金超巨星自然日冕散射與電影變形光斑
       vec3 sunDir = normalize(vec3(-0.85, 0.44, -0.28));
       float sunDot = dot(d, sunDir);
       if (sunDot > 0.48) {
@@ -809,14 +835,14 @@
         vec3 sunV = cross(sunDir, sunU);
         vec2 sxy = vec2(dot(d, sunU), dot(d, sunV)) / max(0.2, sunDot);
         float sr = length(sxy);
-        float sang = sr > 0.0001 ? atan(sxy.y, sxy.x) : 0.0;
-        float rays = 0.54 + 0.46 * sin(sang * 6.0 + uTime * 0.18) * sin(sang * 11.0 - 0.7);
-        float core = exp(-sr * 30.0) * 2.1;
-        float corona = exp(-sr * 5.8) * (0.55 + 0.45 * rays);
-        float anamorphic = exp(-abs(sxy.y) * 46.0) * exp(-abs(sxy.x) * 3.4) * 0.85;
-        vec3 sunCol = vec3(1.0, 0.98, 0.88) * core
-                    + vec3(1.0, 0.70, 0.24) * corona * 0.92
-                    + vec3(1.0, 0.84, 0.52) * anamorphic;
+        float coronaNoise = 0.65 + 0.35 * fbm3(d * 10.0 + vec3(uTime * 0.03, -uTime * 0.02, 0.0));
+        float core = exp(-sr * 32.0) * 2.05;
+        float corona = exp(-sr * 5.6) * coronaNoise;
+        float anamorphic = exp(-abs(sxy.y) * 52.0) * exp(-abs(sxy.x) * 3.4) * 0.82;
+        float vertGlint = exp(-abs(sxy.x) * 68.0) * exp(-abs(sxy.y) * 7.5) * 0.38;
+        vec3 sunCol = vec3(1.0, 0.98, 0.90) * core
+                    + vec3(1.0, 0.70, 0.24) * corona * 0.86
+                    + vec3(1.0, 0.86, 0.58) * (anamorphic + vertGlint);
         col += sunCol * smoothstep(0.48, 0.72, sunDot);
       }
 
@@ -919,13 +945,20 @@
       [1.0, 0.82, 0.64],
       [0.82, 0.74, 1.0]
     ];
+    const bhLen = Math.hypot(-0.32, 0.40, 0.86);
+    const bhX = -0.32 / bhLen, bhY = 0.40 / bhLen, bhZ = 0.86 / bhLen;
     for (let i = 0; i < STAR_COUNT; i++) {
-      const u = Math.random() * 2 - 1;
-      const theta = Math.random() * Math.PI * 2;
-      const sr = Math.sqrt(Math.max(0, 1 - u * u));
-      const x = Math.cos(theta) * sr;
-      const y = u;
-      const z = Math.sin(theta) * sr;
+      let x = 0, y = 0, z = 0;
+      for (let tries = 0; tries < 6; tries++) {
+        const u = Math.random() * 2 - 1;
+        const theta = Math.random() * Math.PI * 2;
+        const sr = Math.sqrt(Math.max(0, 1 - u * u));
+        x = Math.cos(theta) * sr;
+        y = u;
+        z = Math.sin(theta) * sr;
+        // 避開黑洞事件視界暗影內（避免背景恆星浮在黑洞正前方穿幫）
+        if (x * bhX + y * bhY + z * bhZ < 0.9965) break;
+      }
       sPos[i * 3] = x * 10.0;
       sPos[i * 3 + 1] = y * 10.0;
       sPos[i * 3 + 2] = z * 10.0;
