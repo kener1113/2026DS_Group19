@@ -16,7 +16,10 @@
   --rose: #fb7185;
   --emerald: #34d399;
   --shadow-glow: 0 14px 48px rgba(4, 10, 30, 0.7), 0 0 28px rgba(92, 225, 230, 0.08);
-  --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-display: "Noto Serif TC", "Songti TC", "PMingLiU", Georgia, serif;
+  --font-tech: "Orbitron", "Segoe UI", "Inter", sans-serif;
+  --font-sans: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Code", ui-monospace, Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -34,7 +37,7 @@ body {
     var(--bg-void);
   background-attachment: fixed;
   color: var(--text);
-  font-family: "Inter", "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -85,18 +88,19 @@ header {
 }
 
 .brand {
+  font-family: var(--font-tech);
   font-weight: 800;
-  font-size: 18px;
+  font-size: 17px;
   color: var(--text);
   text-decoration: none;
-  letter-spacing: -0.4px;
+  letter-spacing: 0.8px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 .brand span {
   color: var(--cyan);
-  text-shadow: 0 0 14px rgba(92, 225, 230, 0.55);
+  text-shadow: 0 0 14px rgba(92, 225, 230, 0.65);
 }
 
 .header-right {
@@ -107,9 +111,9 @@ header {
 }
 
 .tag, .eyebrow {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 2px;
+  font-family: var(--font-tech);
+  font-size: 10.5px;
+  letter-spacing: 2.6px;
   text-transform: uppercase;
 }
 
@@ -256,21 +260,44 @@ main {
 .eyebrow {
   color: var(--cyan);
   font-weight: 700;
-  text-shadow: 0 0 12px rgba(92, 225, 230, 0.35);
+  text-shadow: 0 0 12px rgba(92, 225, 230, 0.42);
+  display: inline-block;
+  animation: eyebrowReveal 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes eyebrowReveal {
+  from { opacity: 0; letter-spacing: 6px; transform: translateY(6px); }
+  to { opacity: 1; letter-spacing: 2.6px; transform: translateY(0); }
 }
 
 h1 {
-  font-size: clamp(30px, 4.4vw, 48px);
-  line-height: 1.2;
-  letter-spacing: -1.2px;
-  margin: 10px 0 12px;
+  font-family: var(--font-display);
+  font-weight: 900;
+  font-size: clamp(32px, 4.6vw, 50px);
+  line-height: 1.24;
+  letter-spacing: 0.04em;
+  margin: 12px 0 14px;
   color: #f4f8ff;
+  text-shadow: 0 6px 32px rgba(4, 12, 34, 0.8);
+  animation: titleRise 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 h1 span {
-  background: linear-gradient(110deg, var(--cyan), #93c5fd 55%, var(--violet));
+  background: linear-gradient(110deg, #a5f3fc 0%, var(--cyan) 28%, #93c5fd 50%, var(--violet) 74%, #e0f7ff 100%);
+  background-size: 240% auto;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  animation: textShimmer 5.5s linear infinite;
+}
+
+@keyframes titleRise {
+  from { opacity: 0; transform: translateY(12px); filter: blur(4px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+@keyframes textShimmer {
+  0% { background-position: 0% center; }
+  100% { background-position: 240% center; }
 }
 
 .intro {
@@ -915,15 +942,17 @@ footer a:hover { color: var(--cyan); }
   margin-bottom: 2px;
 }
 .sat-page-title {
-  font-size: 13.5px;
+  font-family: var(--font-display);
+  font-size: 14px;
   font-weight: 700;
   color: #f8fbff;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.06em;
   white-space: nowrap;
 }
 .sat-page-tag {
-  font-family: var(--mono);
-  font-size: 8.5px;
+  font-family: var(--font-tech);
+  font-size: 8px;
+  letter-spacing: 0.8px;
   color: var(--sat-color, var(--cyan));
   opacity: 0.92;
 }
@@ -1200,21 +1229,96 @@ footer a:hover { color: var(--cyan); }
 }
 
 .boot-kicker {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 3px;
+  font-family: var(--font-tech);
+  font-size: 10.5px;
+  letter-spacing: 3.4px;
   color: var(--cyan);
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+  text-shadow: 0 0 14px rgba(92, 225, 230, 0.55);
 }
 .boot-title {
-  font-size: clamp(26px, 3.4vw, 42px);
-  font-weight: 800;
-  margin: 0 0 8px;
-  letter-spacing: -1px;
-  line-height: 1.15;
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3.6vw, 46px);
+  font-weight: 900;
+  margin: 0 0 10px;
+  letter-spacing: 0.08em;
+  line-height: 1.18;
+  text-shadow: 0 0 28px rgba(92, 225, 230, 0.25);
 }
 .boot-title span {
-  color: var(--cyan);
+  background: linear-gradient(110deg, #e0f7ff, var(--cyan) 42%, var(--violet) 85%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: textShimmer 4.5s linear infinite;
+}
+#awakening-stage.phase-glitch .boot-title {
+  text-shadow: -2px 0 rgba(92, 225, 230, 0.85), 2px 0 rgba(251, 113, 133, 0.85);
+}
+
+/* DSH 風格巨幅動態背景檔案浮水印橫幅 */
+.dsh-bg-banner {
+  position: absolute;
+  left: -5%;
+  top: 11%;
+  font-family: var(--font-tech);
+  font-weight: 800;
+  font-size: clamp(58px, 9.5vw, 138px);
+  letter-spacing: 0.18em;
+  white-space: nowrap;
+  color: rgba(135, 210, 255, 0.042);
+  pointer-events: none;
+  z-index: 2;
+  user-select: none;
+  animation: bannerDrift 22s linear infinite alternate;
+}
+@keyframes bannerDrift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-14%); }
+}
+
+/* Codex 風格電影式居中開機詩意字幕 */
+.codex-subtitle {
+  position: fixed;
+  left: 50%;
+  bottom: 34px;
+  transform: translateX(-50%);
+  z-index: 1208;
+  font-family: var(--font-display);
+  font-size: clamp(13.5px, 1.55vw, 17px);
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  color: rgba(232, 246, 255, 0.92);
+  text-align: center;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.95), 0 0 20px rgba(92, 225, 230, 0.45);
+  padding: 8px 24px;
+  border-top: 1px solid rgba(92, 225, 230, 0.25);
+  border-bottom: 1px solid rgba(92, 225, 230, 0.25);
+  background: linear-gradient(90deg, transparent, rgba(5, 11, 28, 0.72) 20%, rgba(5, 11, 28, 0.72) 80%, transparent);
+  pointer-events: none;
+  transition: opacity 0.45s ease, transform 0.45s ease, filter 0.45s ease;
+  white-space: nowrap;
+}
+.codex-subtitle.swap {
+  opacity: 0;
+  filter: blur(4px);
+  transform: translateX(-50%) translateY(6px);
+}
+
+.boot-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 12px;
+  margin-left: 5px;
+  vertical-align: -1px;
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
+  animation: blinkCursor 0.9s steps(2, start) infinite;
+}
+@keyframes blinkCursor {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
 }
 .boot-sub {
   font-size: 13.5px;

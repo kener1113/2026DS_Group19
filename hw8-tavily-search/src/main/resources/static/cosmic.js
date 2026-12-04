@@ -96,6 +96,54 @@
     }
   ];
 
+  const CIPHER_GLYPHS = '01ΛΩΔΦΣΞЖΨ#/%*+';
+
+  /** DSH 風格字元解密收斂動畫（安全保留元素內部子標籤如 <span>） */
+  function cipherReveal(el, durationMs = 560) {
+    if (!el) return;
+    const textNodes = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walk.nextNode())) {
+      if (node.nodeValue && node.nodeValue.trim().length > 0) {
+        textNodes.push({ node, original: node.nodeValue });
+      }
+    }
+    if (!textNodes.length) return;
+    const start = performance.now();
+    function tick(now) {
+      const p = Math.min(1, (now - start) / durationMs);
+      for (const item of textNodes) {
+        const orig = item.original;
+        const locked = Math.floor(p * orig.length);
+        let out = '';
+        for (let i = 0; i < orig.length; i++) {
+          const ch = orig[i];
+          if (i < locked || /\s/.test(ch)) {
+            out += ch;
+          } else {
+            out += CIPHER_GLYPHS[Math.floor(Math.random() * CIPHER_GLYPHS.length)];
+          }
+        }
+        item.node.nodeValue = out;
+      }
+      if (p < 1) requestAnimationFrame(tick);
+      else textNodes.forEach(item => { item.node.nodeValue = item.original; });
+    }
+    requestAnimationFrame(tick);
+  }
+
+  /** 依文字語言自動選用專屬 3D 球面字體（英文用 Orbitron、希臘數學用斜體明體、中日韓用明體） */
+  function fontForToken(token, sizePx, bold) {
+    if (/^[A-Za-z0-9._-]+$/.test(token)) {
+      return `${bold ? '700 ' : '500 '}${(sizePx * 0.92).toFixed(1)}px "Orbitron","Segoe UI",sans-serif`;
+    }
+    if (/[ΛΩΦΔΣλμα]/.test(token)) {
+      return `italic ${bold ? '700 ' : '600 '}${(sizePx * 1.04).toFixed(1)}px "Noto Serif TC",Georgia,serif`;
+    }
+    return `${bold ? '700 ' : '600 '}${sizePx.toFixed(1)}px "Noto Serif TC","Noto Sans TC",serif`;
+  }
+
   function currentQueryParam() {
     const inp = document.querySelector('input[name="q"]');
     if (inp && inp.value && inp.value.trim()) return inp.value.trim();
@@ -680,6 +728,8 @@
         this.nodes.push({
           x, y, z,
           label: hasLabel ? MULTILINGUAL_TOKENS[(i * 7) % MULTILINGUAL_TOKENS.length] : '',
+          targetLabel: hasLabel ? MULTILINGUAL_TOKENS[(i * 7) % MULTILINGUAL_TOKENS.length] : '',
+          morphStart: 0,
           nextFlip: performance.now() + 900 + Math.random() * 3200,
           flipFlash: 0
         });
@@ -1106,16 +1156,36 @@
           lctx.fill();
         }
 
-        // 多國語言變換文字（依真實 3D 球面法線判斷可見性與透視縮放）
+        // 多國語言變換文字（依真實 3D 球面法線判斷可見性 + 380ms 逐字亂碼解碼過渡 + 多字體混排）
         for (let i = 0; i < this.nodes.length; i++) {
           const n = this.nodes[i];
           if (!n.label) continue;
           if (now >= n.nextFlip) {
-            n.label = MULTILINGUAL_TOKENS[Math.floor(Math.random() * MULTILINGUAL_TOKENS.length)];
-            n.nextFlip = now + 1400 + Math.random() * 2800;
+            n.targetLabel = MULTILINGUAL_TOKENS[Math.floor(Math.random() * MULTILINGUAL_TOKENS.length)];
+            n.morphStart = now;
+            n.nextFlip = now + 1700 + Math.random() * 2900;
             n.flipFlash = 1.0;
           }
-          if (n.flipFlash > 0) n.flipFlash = Math.max(0, n.flipFlash - dt * 2.5);
+          if (n.flipFlash > 0) n.flipFlash = Math.max(0, n.flipFlash - dt * 2.2);
+
+          // 380ms 字元逐字解碼收斂
+          let displayText = n.targetLabel || n.label;
+          if (n.morphStart > 0) {
+            const mp = (now - n.morphStart) / 380;
+            if (mp >= 1) {
+              n.label = n.targetLabel;
+              n.morphStart = 0;
+              displayText = n.label;
+            } else {
+              const tgt = n.targetLabel;
+              const locked = Math.floor(mp * tgt.length);
+              let buf = '';
+              for (let k = 0; k < tgt.length; k++) {
+                buf += k < locked ? tgt[k] : CIPHER_GLYPHS[(i + k + Math.floor(now / 45)) % CIPHER_GLYPHS.length];
+              }
+              displayText = buf;
+            }
+          }
 
           // 計算球面法線在視空間的 Z 分量（>0 朝向相機，<0 在行星背面被物理遮擋）
           const vn = mat4TransformVec3(rot, n.x, n.y, n.z);
@@ -1123,17 +1193,17 @@
 
           const p = this._projectToScreen(mvp, modelView, n.x * 1.08, n.y * 1.08, n.z * 1.08);
           const facing = Math.min(1, (vn.z - 0.08) / 0.92);
-          const fontSize = 8.4 + facing * 4.4;
-          lctx.font = `${facing > 0.55 ? '600 ' : ''}${fontSize.toFixed(1)}px "Inter","Noto Sans TC",sans-serif`;
+          const fontSize = 8.4 + facing * 4.6;
+          lctx.font = fontForToken(n.targetLabel || n.label, fontSize, facing > 0.55);
           const alpha = 0.22 + facing * 0.78;
-          if (facing > 0.6) {
-            lctx.shadowColor = n.flipFlash > 0.15 ? 'rgba(255, 236, 165, 0.9)' : 'rgba(92, 225, 230, 0.75)';
-            lctx.shadowBlur = 9;
+          if (facing > 0.58) {
+            lctx.shadowColor = n.flipFlash > 0.15 ? 'rgba(255, 236, 165, 0.92)' : 'rgba(92, 225, 230, 0.78)';
+            lctx.shadowBlur = n.flipFlash > 0.15 ? 12 : 8;
           }
           lctx.fillStyle = n.flipFlash > 0.15
             ? `rgba(255, 248, 212, ${alpha.toFixed(2)})`
             : `rgba(226, 248, 255, ${alpha.toFixed(2)})`;
-          lctx.fillText(n.label, p.sx, p.sy);
+          lctx.fillText(displayText, p.sx, p.sy);
           lctx.shadowBlur = 0;
         }
       }
@@ -1194,15 +1264,17 @@
     el.innerHTML = `
       <button type="button" class="awakening-skip" id="awakening-skip-btn">SKIP [ESC]</button>
       <div class="awakening-bloom"></div>
+      <div class="codex-subtitle" id="codex-subtitle">星海靜默，靜候密鑰之光喚醒雙眸。</div>
       <div id="awakening-camera">
         <canvas id="awakening-stars"></canvas>
+        <div class="dsh-bg-banner" aria-hidden="true">MEMEDETECTIVE // NEURAL ARCHIVE 019</div>
         <div class="dsh-grid"></div>
         <div class="dsh-frame"></div>
         <div class="codex-scanline"></div>
 
         <aside class="boot-console" aria-live="polite">
-          <div class="boot-kicker">DSH-BOOT // MEMEDETECTIVE 3D NEURAL OS</div>
-          <h2 class="boot-title">觀測者<span>神經覺醒</span></h2>
+          <div class="boot-kicker" id="boot-kicker-text">DSH-BOOT // MEMEDETECTIVE 3D NEURAL OS<span class="boot-cursor"></span></div>
+          <h2 class="boot-title" id="boot-title-text">觀測者<span>神經覺醒</span></h2>
           <p class="boot-sub" id="boot-sub-text">正在檢核後端 API 金鑰與 3D 星軌神經核心狀態。唯有成功連接 API，觀測者之眼方會開啟。</p>
           <div class="boot-card">
             <div class="boot-log-line" data-step="1"><span>[01] WEBGL 3D STARFIELD OPTICS</span><span class="ok">LOCKED</span></div>
@@ -1297,6 +1369,16 @@
       try { sessionStorage.setItem('md_awakened', '1'); } catch (_) {}
     }
 
+    function setSubtitle(text) {
+      const el = document.getElementById('codex-subtitle');
+      if (!el) return;
+      el.classList.add('swap');
+      timers.push(setTimeout(() => {
+        el.textContent = text;
+        el.classList.remove('swap');
+      }, 220));
+    }
+
     function runAwakenSequence(labelText) {
       if (!stage || runningSequence) return;
       runningSequence = true;
@@ -1313,14 +1395,19 @@
 
       if (actions) actions.style.opacity = '0.35';
       if (subText) subText.textContent = '已接收 API 金鑰握手信號，正在同步 3D 星軌神經核心並喚醒觀測者之眼…';
+      setSubtitle('信號已接通 —— 正在同步多語神經星圖。');
+      cipherReveal(document.getElementById('boot-title-text'), 520);
 
       stage.querySelectorAll('.boot-log-line').forEach((line, idx) => {
-        timers.push(setTimeout(() => line.classList.add('lit'), idx * 140));
+        timers.push(setTimeout(() => {
+          line.classList.add('lit');
+          cipherReveal(line.firstElementChild, 300);
+        }, idx * 140));
       });
       timers.push(setTimeout(() => stage.classList.add('lines-drawn'), 80));
 
       timers.push(setTimeout(() => {
-        if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; }
+        if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 260); }
         if (bar) bar.style.width = '58%';
       }, 650));
 
@@ -1329,6 +1416,7 @@
         if (eyeEl) { eyeEl.textContent = 'AWAKENING…'; eyeEl.className = 'warn'; }
         if (eyeTag) eyeTag.textContent = 'OPTIC MATRIX // RESONATING';
         if (bar) bar.style.width = '84%';
+        setSubtitle('視界校準中 —— 觀測者意識甦醒。');
       }, 1250));
 
       timers.push(setTimeout(() => {
@@ -1337,6 +1425,7 @@
         if (eyeEl) { eyeEl.textContent = 'OPEN · 3D PLANET LOCKED'; eyeEl.className = 'ok'; }
         if (eyeTag) eyeTag.textContent = 'OCULAR 3D UNIVERSE // ACTIVE';
         if (bar) bar.style.width = '100%';
+        setSubtitle('雙眸既啟，萬語星辰盡收眼底。');
         const eyeCanvas = document.getElementById('eye-cosmos-canvas');
         if (eyeCanvas && !eyeCosmos) eyeCosmos = new OrbitalCosmos3D(eyeCanvas, { mini: true });
       }, 2050));
@@ -1345,6 +1434,7 @@
         alignCameraToEye();
         if (starCtrl) starCtrl.setWarp(1.65);
         stage.classList.add('phase-dive');
+        setSubtitle('躍遷開始 —— 進入 MemeDetective 觀測核心。');
       }, 3650));
 
       timers.push(setTimeout(() => {
@@ -1405,9 +1495,14 @@
           : (apiState === 'REPLAY' ? 'DEMO REPLAY ✓' : 'ONLINE ✓');
         runAwakenSequence(badge);
       } else {
+        setSubtitle('星海靜默，靜候密鑰之光喚醒雙眸。');
+        cipherReveal(document.getElementById('boot-title-text'), 580);
         timers.push(setTimeout(() => stage.classList.add('lines-drawn'), 80));
         stage.querySelectorAll('.boot-log-line').forEach((line, idx) => {
-          timers.push(setTimeout(() => line.classList.add('lit'), idx * 180));
+          timers.push(setTimeout(() => {
+            line.classList.add('lit');
+            cipherReveal(line.firstElementChild, 340);
+          }, idx * 180));
         });
         const apiEl = document.getElementById('boot-api-status');
         const eyeEl = document.getElementById('boot-eye-status');
@@ -1443,6 +1538,15 @@
   document.addEventListener('DOMContentLoaded', () => {
     const bgCanvas = document.getElementById('starfield-canvas');
     if (bgCanvas) createStarfield(bgCanvas, { count: 220 });
+
+    // 進頁字體解碼揭幕（DSH 風格：眉標、主標與星圖 HUD 徽章快速收斂定格）
+    const eyebrow = document.querySelector('main .eyebrow');
+    const heroH1 = document.querySelector('main h1');
+    if (eyebrow) cipherReveal(eyebrow, 480);
+    if (heroH1) cipherReveal(heroH1, 620);
+    document.querySelectorAll('.orbital-hud-badge').forEach((b, i) => {
+      setTimeout(() => cipherReveal(b, 420), i * 140);
+    });
 
     const inlineCanvas = document.getElementById('orbital-globe-inline');
     const inlineLabels = document.getElementById('orbital-labels-inline');
