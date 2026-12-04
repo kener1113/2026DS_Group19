@@ -1439,20 +1439,20 @@ footer a:hover { color: var(--cyan); }
   100% { top: 96%; opacity: 0; }
 }
 
-/* 左側：DSH 風格冷啟動終端面板 */
+/* 左側：DSH 風格冷啟動終端面板（讓位給右側滿屏大畫幅觀測者） */
 .boot-console {
   position: absolute;
-  left: clamp(28px, 6vw, 84px);
-  top: 50%;
+  left: clamp(24px, 4vw, 64px);
+  top: 52%;
   transform: translateY(-50%);
-  width: min(460px, 44vw);
-  z-index: 5;
+  width: min(415px, 36vw);
+  z-index: 8;
   transition: opacity 0.65s ease, transform 0.65s ease;
 }
 #awakening-stage.phase-open .boot-console,
 #awakening-stage.phase-dive .boot-console {
-  opacity: 0.15;
-  transform: translateY(-50%) translateX(-26px);
+  opacity: 0.08;
+  transform: translateY(-50%) translateX(-32px);
 }
 
 .boot-kicker {
@@ -1613,25 +1613,27 @@ footer a:hover { color: var(--cyan); }
   border-color: var(--cyan);
 }
 
-/* 右側：高精細銀白星際觀測者插畫（閉眼 -> 睜眼 -> 瞳孔映照行星衛星 -> 穿梭） */
+/* 右側：Codex 級滿屏大畫幅銀白星際觀測者（頂天立地大比例構圖，無小圓裁切） */
 .watcher-stage {
   position: absolute;
-  right: 0;
+  right: -3vw;
   top: 0;
-  width: min(64vw, 820px);
-  height: 100%;
+  width: 78vw;
+  height: 100vh;
   display: flex;
   align-items: center;
-  justify-content: center;
-  perspective: 1100px;
+  justify-content: flex-end;
+  perspective: 1200px;
   z-index: 4;
+  overflow: visible;
 }
 
 .watcher-wrap {
   position: relative;
-  width: min(640px, 60vw);
+  height: 108vh;
+  width: 108vh;
+  max-width: 92vw;
   aspect-ratio: 1 / 1;
-  max-height: 92vh;
   transform-style: preserve-3d;
   transition: transform 1.25s cubic-bezier(0.22, 1, 0.36, 1), filter 0.6s ease;
   transform-origin: 45.45% 43.99%;
@@ -1643,20 +1645,26 @@ footer a:hover { color: var(--cyan); }
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 50%;
-  -webkit-mask-image: radial-gradient(circle at 50% 48%, #000 54%, rgba(0,0,0,0.85) 68%, transparent 94%);
-  mask-image: radial-gradient(circle at 50% 48%, #000 54%, rgba(0,0,0,0.85) 68%, transparent 94%);
+  /* 左側自然漸隱融入深空星海，保留滿高髮絲與肩線的大畫幅氣勢 */
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.45) 14%, #000 32%, #000 88%, rgba(0,0,0,0.6) 100%),
+    linear-gradient(180deg, rgba(0,0,0,0.7) 0%, #000 10%, #000 84%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.45) 14%, #000 32%, #000 88%, rgba(0,0,0,0.6) 100%),
+    linear-gradient(180deg, rgba(0,0,0,0.7) 0%, #000 10%, #000 84%, transparent 100%);
+  mask-composite: intersect;
   pointer-events: none;
   user-select: none;
 }
 
 .watcher-img-closed {
   opacity: 0;
-  filter: brightness(0.92) contrast(1.04) saturate(1.08);
+  filter: brightness(0.94) contrast(1.05) saturate(1.08);
   transition: opacity 0.95s ease;
 }
 #awakening-stage.lines-drawn .watcher-img-closed {
-  opacity: 0.96;
+  opacity: 0.98;
 }
 
 .watcher-img-open {
@@ -1668,9 +1676,9 @@ footer a:hover { color: var(--cyan); }
   opacity: 1;
 }
 
-/* 睜眼時柔和推鏡至絕美星眸特寫，清楚展現眼裡的多語文字神經行星與四衛星 */
+/* 睜眼時柔和推鏡至絕美星眸滿屏特寫，清楚展現眼裡的 3D 多語文字神經行星 */
 #awakening-stage.phase-open .watcher-wrap {
-  transform: scale(2.15);
+  transform: scale(1.85);
 }
 
 /* Codex 感星軌 HUD 準星疊層（鎖定主眼 45.45%, 43.99%） */
@@ -1820,12 +1828,15 @@ footer a:hover { color: var(--cyan); }
     transform: translateY(20px);
   }
   .watcher-stage {
-    width: 100%;
-    height: 55%;
-    top: 24px;
+    width: 100vw;
+    right: 0;
+    height: 68vh;
+    top: 0;
+    justify-content: center;
   }
   .watcher-wrap {
-    width: min(360px, 84vw);
+    width: min(92vw, 68vh);
+    height: min(92vw, 68vh);
   }
   #awakening-camera {
     transform-origin: 50% 30%;
