@@ -59,5 +59,11 @@ class SearchPageTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("data-api-ready=\"true\"")))
                 .andExpect(content().string(containsString("orbital-globe-inline")));
+
+        MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/search"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"search-form\"")))
+                .andExpect(content().string(containsString("每個關鍵字")));
     }
 }

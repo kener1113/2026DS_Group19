@@ -17,10 +17,10 @@
     {
       id: 'search',
       code: 'HW8 · BASELINE',
-      urlLabel: '127.0.0.1/',
+      urlLabel: '/search',
       title: '全網主搜尋',
       sub: 'Tavily 即時全網線索探測',
-      href: '/',
+      href: '/search',
       color: '#5ce1e6',
       rgb: [0.36, 0.88, 0.90],
       glow: 'rgba(92, 225, 230, 0.5)',
@@ -158,16 +158,6 @@
   }
 
   function warpNavigate(baseHref, satId) {
-    const activePage = document.body.dataset.page || '';
-    if (satId === 'search' && activePage === 'search') {
-      const modal = document.getElementById('hub-modal');
-      if (modal) modal.classList.remove('open');
-      const form = document.getElementById('search-form');
-      const input = document.getElementById('q');
-      if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      if (input) setTimeout(() => input.focus(), 320);
-      return;
-    }
     const target = buildTargetHref(baseHref);
     const warp = document.getElementById('warp-transition');
     if (warp) {
@@ -1552,6 +1542,7 @@
 
     // 三個子分頁專屬的迷你 WebGL 3D 衛星核心球體（依分頁套用專屬大氣色調）
     const SUB_ORB_TINTS = {
+      search: [0.36, 0.90, 0.95],
       pages: [0.98, 0.75, 0.22],
       sites: [0.38, 0.68, 1.0],
       images: [0.78, 0.52, 1.0]
@@ -1626,7 +1617,7 @@
     const hasQuery = !!(document.body.dataset.hasResults === 'true' || new URLSearchParams(window.location.search).get('q'));
     let seen = false;
     try { seen = sessionStorage.getItem('md_awakened') === '1'; } catch (_) {}
-    if (page === 'search' && !hasQuery && !seen) {
+    if (page === 'hub' && !hasQuery && !seen) {
       awakening.open({ forceSimulate: false });
     }
   });

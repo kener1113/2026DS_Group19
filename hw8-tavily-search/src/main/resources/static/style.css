@@ -871,6 +871,23 @@ footer a:hover { color: var(--cyan); }
    中央多語文字神經網絡行星 ＋ 四顆衛星軌道中樞（Orbital Hub）
    ===================================================================== */
 /* 無邊界整體深空宇宙舞台（移除所有外框與底盒，讓 3D 行星與四張分頁直接漂浮於全站星空中） */
+/* 純地球儀入口主分頁（/）：滿屏置中展現 3D 多語文字神經網絡地球儀與四張衛星分頁 */
+.hub-only-main {
+  max-width: 100%;
+  padding: 0 24px;
+  min-height: calc(100vh - 122px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.orbital-section.hub-full {
+  width: min(1240px, 100%);
+  margin: 0 auto;
+}
+.orbital-section.hub-full .orbital-stage {
+  height: clamp(540px, calc(100vh - 150px), 780px);
+}
+
 .orbital-section {
   position: relative;
   margin: -16px calc(50% - min(50vw, 620px)) 14px;

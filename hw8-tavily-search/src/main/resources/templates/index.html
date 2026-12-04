@@ -1,33 +1,50 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · 星軌搜尋線索</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
-<body data-page="search" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q},data-has-results=${results != null or error != null}">
+<body th:attr="data-page=${showSearchPage} ? 'search' : 'hub',data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q},data-has-results=${results != null or error != null}">
 <th:block th:replace="~{fragments :: cosmic-shell}"></th:block>
 <header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
 <div th:replace="~{fragments :: modes('search', ${q})}"></div>
-<main>
-<section class="orbital-section" th:if="${results == null and error == null}">
-  <div class="orbital-stage">
-    <canvas class="globe-canvas" id="orbital-globe-inline" aria-label="不斷變換多國語言文字的 3D 圓形神經網絡行星與四顆搜尋衛星"></canvas>
-    <canvas class="label-canvas" id="orbital-labels-inline" aria-hidden="true"></canvas>
-    <div class="sat-layer" id="orbital-sats-inline"></div>
-    <div class="orbital-hud-bottom only-controls">
-      <span class="orbital-turn-controls">
-        <button type="button" class="orbital-turn-btn" data-turn-inline="-1" aria-label="逆時針轉動">◀</button>
-        <button type="button" class="orbital-turn-btn" data-turn-inline="1" aria-label="順時針轉動">▶</button>
-      </span>
-    </div>
-  </div>
-</section>
 
-<section class="hero"><h1>每個關鍵字，<br>都是一條<span>新線索。</span></h1><p class="intro">從梗圖靈感到 Java 知識，在多語文字神經星系中搜尋你想知道的事。<br>由 Tavily Search API 尋找真實網頁，並可透過四顆衛星切換重排引擎。</p>
-<form action="/" method="get" id="search-form"><label for="q" class="sr-only">搜尋關鍵字</label><div class="search"><input id="q" name="q" type="search" placeholder="輸入關鍵字，開始找線索…" th:value="${q}" required maxlength="300"><button type="submit">搜尋 ↗</button></div><p class="hint">試試看：Java 資料結構、貓咪梗圖、國立政治大學</p></form></section>
-<section class="notice" th:if="${error != null}" role="alert"><h2>暫時無法搜尋</h2><p th:text="${error}"></p></section>
-<section class="results" th:if="${results != null}" aria-live="polite"><div class="result-head"><h2>搜尋結果</h2><span th:text="|${results.size()} 筆 · Tavily 即時回傳|"></span></div>
-<a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/pages(q=${q})}">用 Java 抓取這些網頁並依關鍵字重新排名 →</a>
-<a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/sites(q=${q})}">探索前 5 個網站並依 SiteScore 重新排名 →</a>
-<a class="rank-link" th:href="@{/images(q=${q})}">用同樣的描述找圖片候選 →</a>
-<div class="notice" th:if="${results.isEmpty()}"><h3>沒有找到結果</h3><p>換個關鍵字或縮短搜尋內容，再試一次吧。</p></div>
-<article th:each="result : ${results}"><p class="url" th:text="${result.url}"></p><h3><a th:href="${result.url}" th:text="${result.title}" target="_blank" rel="noopener noreferrer"></a></h3><p class="summary" th:text="${result.content}"></p></article></section>
-</main><footer><span>MemeDetective</span><span>Tavily · HW8</span></footer>
+<!-- 入口主分頁（/）：畫面純粹只呈現滿屏 3D 多語文字神經網絡地球儀與環繞它的四個子分頁 -->
+<main class="hub-only-main" th:unless="${showSearchPage}">
+  <section class="orbital-section hub-full">
+    <div class="orbital-stage">
+      <canvas class="globe-canvas" id="orbital-globe-inline" aria-label="不斷變換多國語言文字的 3D 圓形神經網絡行星與四個子分頁"></canvas>
+      <canvas class="label-canvas" id="orbital-labels-inline" aria-hidden="true"></canvas>
+      <div class="sat-layer" id="orbital-sats-inline"></div>
+      <div class="orbital-hud-bottom only-controls">
+        <span class="orbital-turn-controls">
+          <button type="button" class="orbital-turn-btn" data-turn-inline="-1" aria-label="逆時針轉動">◀</button>
+          <button type="button" class="orbital-turn-btn" data-turn-inline="1" aria-label="順時針轉動">▶</button>
+        </span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 全網主搜尋子分頁（/search 或帶查詢參數的 /?q=...）：原本主搜尋文字與表單完整收納至此 -->
+<main th:if="${showSearchPage}">
+  <section class="sub-hero">
+    <div class="sub-hero-copy">
+      <h1>每個關鍵字，<br>都是一條<span>新線索。</span></h1>
+      <p class="intro">從梗圖靈感到 Java 知識，搜尋你想知道的事。<br>由 Tavily Search API 尋找真實網頁。</p>
+    </div>
+    <div class="sub-orb-frame" data-open-hub="true" title="點擊開啟完整 3D 星圖中樞切換衛星">
+      <canvas class="sub-orb-canvas" data-sub-orb="search"></canvas>
+    </div>
+  </section>
+  <section class="hero">
+    <form action="/search" method="get" id="search-form"><label for="q" class="sr-only">搜尋關鍵字</label><div class="search"><input id="q" name="q" type="search" placeholder="輸入關鍵字，開始找線索…" th:value="${q}" required maxlength="300"><button type="submit">搜尋 ↗</button></div><p class="hint">試試看：Java 資料結構、貓咪梗圖、國立政治大學</p></form>
+  </section>
+  <section class="notice" th:if="${error != null}" role="alert"><h2>暫時無法搜尋</h2><p th:text="${error}"></p></section>
+  <section class="results" th:if="${results != null}" aria-live="polite"><div class="result-head"><h2>搜尋結果</h2><span th:text="|${results.size()} 筆 · Tavily 即時回傳|"></span></div>
+    <a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/pages(q=${q})}">用 Java 抓取這些網頁並依關鍵字重新排名 →</a>
+    <a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/sites(q=${q})}">探索前 5 個網站並依 SiteScore 重新排名 →</a>
+    <a class="rank-link" th:href="@{/images(q=${q})}">用同樣的描述找圖片候選 →</a>
+    <div class="notice" th:if="${results.isEmpty()}"><h3>沒有找到結果</h3><p>換個關鍵字或縮短搜尋內容，再試一次吧。</p></div>
+    <article th:each="result : ${results}"><p class="url" th:text="${result.url}"></p><h3><a th:href="${result.url}" th:text="${result.title}" target="_blank" rel="noopener noreferrer"></a></h3><p class="summary" th:text="${result.content}"></p></article>
+  </section>
+</main>
+<footer th:if="${showSearchPage}"><span>MemeDetective</span><span>Tavily · HW8</span></footer>
 <script src="/cosmic.js"></script>
-<script>document.getElementById('search-form').addEventListener('submit', function(){const b=this.querySelector('button');b.disabled=true;b.textContent='搜尋中…';});window.addEventListener('pageshow',()=>{const b=document.querySelector('#search-form button');if(b){b.disabled=false;b.textContent='搜尋 ↗';}});</script></body></html>
+<script>const sf=document.getElementById('search-form');if(sf){sf.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='搜尋中…';});window.addEventListener('pageshow',()=>{const b=sf.querySelector('button');if(b){b.disabled=false;b.textContent='搜尋 ↗';}});}</script></body></html>

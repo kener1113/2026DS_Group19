@@ -12,7 +12,16 @@ public class SearchController {
  public SearchController(TavilySearchService service, DemoCache demo) { this.service = service; this.demo = demo; }
  @GetMapping("/")
  public String index(@RequestParam(defaultValue="") String q, Model model) {
-  String query = QueryText.clean(q); model.addAttribute("q", query);
+  return renderSearch(q, !q.isEmpty(), model);
+ }
+ @GetMapping("/search")
+ public String searchPage(@RequestParam(defaultValue="") String q, Model model) {
+  return renderSearch(q, true, model);
+ }
+ private String renderSearch(String q, boolean showSearchPage, Model model) {
+  String query = QueryText.clean(q);
+  model.addAttribute("q", query);
+  model.addAttribute("showSearchPage", showSearchPage);
   if (!q.isEmpty() && query.isEmpty()) model.addAttribute("error", "請輸入搜尋關鍵字。");
   else if (query.length() > 300) model.addAttribute("error", "關鍵字請勿超過 300 個字。");
   else if (!query.isEmpty()) {
