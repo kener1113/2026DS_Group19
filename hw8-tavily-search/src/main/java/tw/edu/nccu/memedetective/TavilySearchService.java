@@ -27,6 +27,8 @@ public class TavilySearchService {
  private DemoCache demo = DemoCache.off();
  @org.springframework.beans.factory.annotation.Autowired(required = false)
  public void setDemoCache(DemoCache demo) { this.demo = demo; }
+ /** 僅回報後端是否已具備 API 金鑰且啟用搜尋（絕不暴露金鑰內容給前端）。 */
+ public boolean isApiConfigured() { return enabled && key != null && !key.isBlank(); }
  public record Result(String title, String url, String content) {}
  public List<Result> search(String query) {
   return search(query, 8, List.of());

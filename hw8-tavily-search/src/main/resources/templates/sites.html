@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · Site Ranking</title><link rel="stylesheet" href="/style.css"></head>
-<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">STAGE 2–3 — BFS SITE RANKING</span></header>
+<body data-page="sites" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">SAT-03 · STAGE 2–3 — BFS SITE RANKING</span></header>
 <div th:replace="~{fragments :: modes('sites', ${q})}"></div>
 <main>
 <section><p class="eyebrow">PAGENODE · PAGETREE · BFS</p><h1>從一頁出發，<span>逐層探索。</span></h1>
@@ -54,4 +54,5 @@
 </section>
 
 </main><footer><span>MemeDetective / Site Ranking</span><span><a href="/pages">Page Ranking</a> · <a href="/images">Image Search</a> · <a href="/">搜尋</a></span></footer>
+<script src="/cosmic.js"></script>
 <script>document.querySelectorAll('a[href^="#site-"]').forEach(a=>a.addEventListener('click',()=>{const d=document.querySelector(a.getAttribute('href'));if(d)d.open=true;}));const sf=document.getElementById('site-form');if(sf){sf.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='BFS 探索中…';});window.addEventListener('pageshow',()=>{const b=sf.querySelector('button');b.disabled=false;b.textContent='BFS 探索並排名 ↗';});}</script></body></html>

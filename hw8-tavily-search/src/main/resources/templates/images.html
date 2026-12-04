@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · 圖片搜尋</title><link rel="stylesheet" href="/style.css"></head>
-<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">IMAGE SEARCH · RE-RANKING</span></header>
+<body data-page="images" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">SAT-04 · IMAGE SEARCH · RE-RANKING</span></header>
 <div th:replace="~{fragments :: modes('images', ${q})}"></div>
 <main>
 <section><p class="eyebrow">CANDIDATE RETRIEVAL → EXACT-VERSION RANKING</p><h1>描述一張梗圖，<span>找出那一版。</span></h1>
@@ -50,4 +50,5 @@
 <p class="desc" th:if="${!c.apiDescription().isEmpty()}" th:text="|Tavily 描述（非網頁原文）：${c.apiDescription()}|"></p></figcaption></figure>
 </div></section>
 </main><footer><span>MemeDetective / Images</span><span><a href="/pages">Page Ranking</a> · <a href="/sites">Site Ranking</a> · <a href="/">搜尋</a></span></footer>
+<script src="/cosmic.js"></script>
 <script>const imf=document.getElementById('image-form');if(imf){imf.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='重排中…';});window.addEventListener('pageshow',()=>{const b=imf.querySelector('button');b.disabled=false;b.textContent='找圖片 ↗';});}</script></body></html>

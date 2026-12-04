@@ -1,11 +1,15 @@
 package tw.edu.nccu.memedetective;
+import java.util.Map;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 @Controller
 public class SearchController {
  private final TavilySearchService service;
- public SearchController(TavilySearchService service) { this.service = service; }
+ private final DemoCache demo;
+ SearchController(TavilySearchService service) { this(service, DemoCache.off()); }
+ @org.springframework.beans.factory.annotation.Autowired
+ public SearchController(TavilySearchService service, DemoCache demo) { this.service = service; this.demo = demo; }
  @GetMapping("/")
  public String index(@RequestParam(defaultValue="") String q, Model model) {
   String query = QueryText.clean(q); model.addAttribute("q", query);
@@ -16,5 +20,12 @@ public class SearchController {
    catch (TavilySearchService.SearchException e) { model.addAttribute("error", e.getMessage()); }
   }
   return "index";
+ }
+ @GetMapping("/api/status")
+ @ResponseBody
+ public Map<String, Object> apiStatus() {
+  boolean ready = demo.replay() || service.isApiConfigured();
+  String state = demo.replay() ? "REPLAY" : (service.isApiConfigured() ? "ONLINE" : "STANDBY");
+  return Map.of("ready", ready, "state", state, "demoMode", demo.mode().name());
  }
 }

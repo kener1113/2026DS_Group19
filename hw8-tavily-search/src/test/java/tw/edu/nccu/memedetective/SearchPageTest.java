@@ -44,4 +44,20 @@ class SearchPageTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("沒有找到結果")));
     }
+
+    @Test
+    void apiStatusEndpointReportsReadyBooleanWithoutExposingKey() throws Exception {
+        when(service.isApiConfigured()).thenReturn(true);
+        MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/api/status"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"ready\":true")))
+                .andExpect(content().string(containsString("\"state\":\"ONLINE\"")));
+
+        MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-api-ready=\"true\"")))
+                .andExpect(content().string(containsString("orbital-globe-inline")));
+    }
 }

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · Page Ranking</title><link rel="stylesheet" href="/style.css"></head>
-<body><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">STAGE 0 · 1 · 3 — PAGE RANKING</span></header>
+<body data-page="pages" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">SAT-02 · STAGE 0 · 1 · 3 — PAGE RANKING</span></header>
 <div th:replace="~{fragments :: modes('pages', ${q})}"></div>
 <main>
 <section><p class="eyebrow">KEYWORD COUNTING · PAGE RANKING</p><h1>真實網頁，<span>實際計數。</span></h1>
@@ -41,4 +41,5 @@
 </section>
 
 </main><footer><span>MemeDetective / Page Ranking</span><span><a href="/sites">Site Ranking</a> · <a href="/">← 回到搜尋</a></span></footer>
+<script src="/cosmic.js"></script>
 <script>const f=document.getElementById('rank-form');if(f){f.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='抓取排名中…';});window.addEventListener('pageshow',()=>{const b=f.querySelector('button');b.disabled=false;b.textContent='抓取並排名 ↗';});}</script></body></html>
