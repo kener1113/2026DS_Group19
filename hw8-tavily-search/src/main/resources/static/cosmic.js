@@ -902,7 +902,6 @@
         });
         a.addEventListener('click', (e) => {
           e.preventDefault();
-          if (this.dragMoved > 8) return;
           warpNavigate(def.href, def.id);
         });
         this.satLayer.appendChild(a);
@@ -917,7 +916,8 @@
 
       const stage = this.stageEl;
       stage.addEventListener('pointerdown', (e) => {
-        if (e.target.closest('button')) return;
+        // 點擊卡片或按鈕時不啟動拖曳，確保點擊任一分頁卡片 100% 立即跳轉不偏移
+        if (e.target.closest('button, .sat-page-card')) return;
         this.dragging = true;
         this.dragMoved = 0;
         this.targetRotY = null;
