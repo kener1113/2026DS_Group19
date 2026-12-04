@@ -8,7 +8,7 @@
 
 ### API 狀態聯動與觀測者睜眼穿梭入場（DSH + Codex 美學融合）
 - **後端安全狀態輸出**：於 `TavilySearchService`、`DemoModeAdvice` 與 `SearchController` 新增 `isApiConfigured()`、`apiReady`、`apiState` 及 `GET /api/status` 端點，僅回傳就緒布林與狀態碼（`ONLINE / REPLAY / STANDBY`），絕不將 `TAVILY_API_KEY` 外洩至前端。
-- **DSH 風格極簡啟動 → 星際穿越與打字機歡迎詞 → 正面雙眸右眼傳送門開場（`eyes-front-closed.jpg` / `eyes-front-open.jpg`）**：
+- **DSH 風格極簡啟動 → 星際穿越與打字機歡迎詞 → 透明背景正面雙眸右眼傳送門開場（`eyes-front-closed.png` / `eyes-front-open.png`）**：
   - 待機畫面移除舊側臉人像，改以純淨深空終端呈現「系統尚未啟動」與 `/api/status` 狀態輪詢。
   - 接通 API（或點擊預覽）後，依序執行：「系統尚未啟動」編碼亂碼切換為「已成功連上系統」→ 面板淡出並展開第一段 3D 星際穿越特效 → 穿越中段居中打字機大字逐字打出 **「歡迎回來，迷因偵探」** 並以編碼色散特效消散 → 正面直視使用者的銀白眼眸於畫面中央浮現並緩緩睜開，於右眼虹膜切出透明窗口直接映現底層真實 3D 神經網絡頁 → 鏡頭滑進右眼並以第二段星際穿越無縫抵達主頁。
 

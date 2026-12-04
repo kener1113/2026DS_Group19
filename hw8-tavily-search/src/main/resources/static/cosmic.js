@@ -2016,19 +2016,19 @@
 
   function createAwakeningController(hooks = {}) {
     const getInlineCosmos = typeof hooks.getInlineCosmos === 'function' ? hooks.getInlineCosmos : () => null;
-    // 純懸浮雙眸（1640x460，完全移除皮膚、鼻子、頭髮與臉輪廓，閉眼與睜眼皆採超大比例）右側瞳孔精準座標
-    const EYES_ASPECT = 1640 / 460;
-    const EYE_U = 0.7573;
-    const EYE_V = 0.5024;
-    const EYE_RX = 0.0885;
-    const EYE_RY = 0.2240;
+    // 高精細透明背景純雙眸 PNG（1376x421，僅保留一雙發光銀睫星眸，背景完全透明融入星空）右側瞳孔精準座標
+    const EYES_ASPECT = 1376 / 421;
+    const EYE_U = 0.7333;
+    const EYE_V = 0.5475;
+    const EYE_RX = 0.0805;
+    const EYE_RY = 0.2580;
     const WELCOME_MSG = '歡迎回來，迷因偵探';
 
-    // 預載正面雙眸閉眼／睜眼高清特寫（零解碼卡頓）
+    // 預載透明背景閉眼／睜眼高清 PNG（零解碼卡頓）
     const imgClosed = new Image();
-    imgClosed.src = '/img/eyes-front-closed.jpg';
+    imgClosed.src = '/img/eyes-front-closed.png';
     const imgOpen = new Image();
-    imgOpen.src = '/img/eyes-front-open.jpg';
+    imgOpen.src = '/img/eyes-front-open.png';
 
     let stage = null;
     let canvas = null;
@@ -2115,8 +2115,8 @@
     }
 
     function computeBaseEyesRect() {
-      // 閉眼即採滿寬巨大雙眸比例（非睜開才變大）：在 1080p 下雙眸橫跨 ~1880px，右眼虹膜達 ~335px 寬！
-      const bw = Math.min(W * 0.98, H * 2.48);
+      // 閉眼即採滿寬超大比例：在 1080p 下雙眸寬達 ~1840px，右眼虹膜達 ~300px 正圓窗口，清楚透見眼內神經球與四張子分頁
+      const bw = Math.min(W * 0.96, H * 2.25);
       const bh = bw / EYES_ASPECT;
       return { w: bw, h: bh, x: (W - bw) * 0.5, y: (H - bh) * 0.5 };
     }
@@ -2330,17 +2330,15 @@
         ctx.fillStyle = bgAura2;
         ctx.fillRect(0, 0, W, H);
 
-        // 待機深空微星（在未進入星際穿越前緩慢閃爍）
-        if (eyesPresence < 0.92) {
-          const starVis = (1 - eyesPresence) * (1 - warpIntensity * 0.7);
-          for (let i = 0; i < idleStars.length; i++) {
-            const s = idleStars[i];
-            const tw = 0.45 + 0.55 * Math.sin(tSec * s.sp + s.ph);
-            ctx.fillStyle = `rgba(210, 236, 255, ${(tw * 0.72 * starVis).toFixed(2)})`;
-            ctx.beginPath();
-            ctx.arc(s.x * W + parallaxX * 0.4 * pxScale, s.y * H + parallaxY * 0.4 * pxScale, s.r, 0, Math.PI * 2);
-            ctx.fill();
-          }
+        // 深空微星始終在透明雙眸周圍與睫毛縫隙閃爍（因雙眸為透明 PNG，星空可完整透出）
+        const starVis = 1 - warpIntensity * 0.55;
+        for (let i = 0; i < idleStars.length; i++) {
+          const s = idleStars[i];
+          const tw = 0.45 + 0.55 * Math.sin(tSec * s.sp + s.ph);
+          ctx.fillStyle = `rgba(210, 236, 255, ${(tw * 0.76 * starVis).toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(s.x * W + parallaxX * 0.4 * pxScale, s.y * H + parallaxY * 0.4 * pxScale, s.r, 0, Math.PI * 2);
+          ctx.fill();
         }
 
         // 正面雙眸特寫：僅在打字機消散後浮現於畫面正中央，先閉眼再睜眼
