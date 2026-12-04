@@ -2016,12 +2016,12 @@
 
   function createAwakeningController(hooks = {}) {
     const getInlineCosmos = typeof hooks.getInlineCosmos === 'function' ? hooks.getInlineCosmos : () => null;
-    // 正面雙眸特寫（1376x768）右側瞳孔精準座標與虹膜半徑
-    const EYES_ASPECT = 1376 / 768;
-    const EYE_U = 0.6788;
-    const EYE_V = 0.4167;
-    const EYE_RX = 0.0465;
-    const EYE_RY = 0.0660;
+    // 正面純雙眸特寫（1536x378，僅保留巨大眼眸、無鼻無臉無額頭）右側瞳孔精準座標與虹膜半徑
+    const EYES_ASPECT = 1536 / 378;
+    const EYE_U = 0.7721;
+    const EYE_V = 0.5540;
+    const EYE_RX = 0.0790;
+    const EYE_RY = 0.2950;
     const WELCOME_MSG = '歡迎回來，迷因偵探';
 
     // 預載正面雙眸閉眼／睜眼高清特寫（零解碼卡頓）
@@ -2115,8 +2115,8 @@
     }
 
     function computeBaseEyesRect() {
-      // 正面雙眸居中呈現：大器電影寬銀幕特寫比例
-      const bw = Math.min(W * 0.94, H * 1.52);
+      // 純雙眸超大銀幕特寫：撐滿畫面中段，讓右眼虹膜達 ~280px 寬，清楚透見眼內神經球與四張子分頁
+      const bw = Math.min(W * 0.96, H * 2.15);
       const bh = bw / EYES_ASPECT;
       return { w: bw, h: bh, x: (W - bw) * 0.5, y: (H - bh) * 0.5 };
     }
@@ -2199,83 +2199,82 @@
 
       if (runningSequence) {
         const t = (now - seqStart) / 1000;
-        pxScale = Math.max(0, 1 - smoothstep(0.75, 1.25, t));
+        pxScale = Math.max(0, 1 - smoothstep(1.10, 1.85, t));
 
-        // 階段 1（0.00s -> 1.05s）：左側「系統尚未啟動」編碼切換為「已成功連上系統」，隨後淡出面板
-        // 階段 2（1.02s -> 3.55s）：第一段星際穿越特效（中段打出居中打字機「歡迎回來，迷因偵探」）
-        const warp1In = smoothstep(1.02, 1.48, t);
-        const warp1Out = 1.0 - smoothstep(2.98, 3.58, t);
+        // 階段 1（0.00s -> 1.72s）：左側「系統尚未啟動」從容編碼解碼為「已成功連上系統」並停頓辨識
+        // 階段 2（1.68s -> 5.35s）：第一段星際穿越特效（步調舒緩具電影沉浸感）
+        const warp1In = smoothstep(1.68, 2.32, t);
+        const warp1Out = 1.0 - smoothstep(4.55, 5.35, t);
         const warp1 = warp1In * warp1Out;
 
-        // 階段 3（1.48s -> 3.45s）：居中打字機大字「歡迎回來，迷因偵探」＋編碼色散消散
+        // 階段 3（2.40s -> 5.20s）：穿越中段居中打字機大字「歡迎回來，迷因偵探」＋編碼色散消散
         const wtBox = document.getElementById('welcome-typewriter');
         const wtTxt = document.getElementById('wt-text');
         if (wtBox && wtTxt) {
-          if (t >= 1.48 && t < 2.95) {
+          if (t >= 2.40 && t < 4.55) {
             if (welcomePhase === 0) {
               welcomePhase = 1;
               wtBox.classList.remove('is-dissolving');
               wtBox.classList.add('is-visible');
             }
-            const chars = Math.min(WELCOME_MSG.length, Math.floor(((t - 1.48) / 0.88) * WELCOME_MSG.length) + 1);
+            const chars = Math.min(WELCOME_MSG.length, Math.floor(((t - 2.40) / 1.40) * WELCOME_MSG.length) + 1);
             if (chars !== lastTypedChars) {
               lastTypedChars = chars;
               wtTxt.textContent = WELCOME_MSG.slice(0, chars);
             }
-          } else if (t >= 2.95 && t < 3.48) {
+          } else if (t >= 4.55 && t < 5.22) {
             if (welcomePhase < 2) {
               welcomePhase = 2;
               wtBox.classList.add('is-dissolving');
             }
-            // 消散瞬間伴隨短促 DSH 字元亂碼擾動
-            const dp = clamp01((t - 2.95) / 0.48);
-            const step = Math.floor(now / 38);
+            const dp = clamp01((t - 4.55) / 0.64);
+            const step = Math.floor(now / 42);
             let scrambled = '';
             for (let k = 0; k < WELCOME_MSG.length; k++) {
               const corrupt = dp > (k / WELCOME_MSG.length) * 0.55;
               scrambled += corrupt ? CIPHER_GLYPHS[(k * 5 + step) % CIPHER_GLYPHS.length] : WELCOME_MSG[k];
             }
             wtTxt.textContent = scrambled;
-          } else if (t >= 3.48 && welcomePhase < 3) {
+          } else if (t >= 5.22 && welcomePhase < 3) {
             welcomePhase = 3;
             wtBox.classList.remove('is-visible', 'is-dissolving');
             wtTxt.textContent = '';
           }
         }
 
-        // 階段 4（3.28s -> 4.38s）：正面雙眸在螢幕中央浮現（先閉眼），隨後面對使用者緩緩睜開
-        eyesPresence = smoothstep(3.28, 3.72, t);
-        const openP = smoothstep(3.72, 4.38, t);
+        // 階段 4（4.95s -> 6.95s）：純雙眸超大特寫於螢幕正中央浮現，緩慢睜開直視使用者
+        eyesPresence = smoothstep(4.95, 5.75, t);
+        const openP = smoothstep(5.75, 6.95, t);
         openMix = openP;
-        portalOpen = smoothstep(3.78, 4.35, t);
+        portalOpen = smoothstep(5.86, 6.90, t);
         anamorphicFlash = Math.sin(openP * Math.PI);
 
-        // 階段 5（4.38s -> 5.82s）：凝視右眼內真實神經網絡頁，隨後俯衝穿入右眼瞳孔
-        const gentlePush = smoothstep(4.32, 4.82, t) * 0.22;
-        const diveP = easeInOutCubic((t - 4.82) / 0.98);
-        eyesZoom = 1.0 + gentlePush + diveP * 6.0;
-        centerP = easeInOutCubic((t - 4.55) / 1.05);
-        portalBoost = 1.0 + Math.pow(clamp01((t - 5.24) / 0.56), 2.0) * 5.8;
-        veilAlpha = 1.0 - smoothstep(5.36, 5.82, t);
-        irisGlowAlpha = portalOpen * (1.0 - smoothstep(5.18, 5.72, t));
+        // 階段 5（6.95s -> 9.85s）：充裕凝視巨大右眼內的神經網絡球與四張子分頁，隨後緩慢加速穿入瞳孔
+        const gentlePush = smoothstep(6.85, 8.15, t) * 0.24;
+        const diveP = easeInOutCubic((t - 8.15) / 1.70);
+        eyesZoom = 1.0 + gentlePush + diveP * 5.6;
+        centerP = easeInOutCubic((t - 7.75) / 1.70);
+        portalBoost = 1.0 + Math.pow(clamp01((t - 8.95) / 0.90), 2.0) * 5.6;
+        veilAlpha = 1.0 - smoothstep(9.10, 9.85, t);
+        irisGlowAlpha = portalOpen * (1.0 - smoothstep(8.85, 9.65, t));
 
-        // 階段 6（5.50s -> 7.05s）：最終星際穿越進入主畫面
-        const warp2In = smoothstep(5.50, 5.90, t);
-        const warp2Out = 1.0 - smoothstep(6.35, 7.05, t);
+        // 階段 6（9.35s -> 11.75s）：最終星際穿越特效，從容滑入主頁神經網絡球
+        const warp2In = smoothstep(9.35, 9.95, t);
+        const warp2Out = 1.0 - smoothstep(10.65, 11.75, t);
         const warp2 = warp2In * warp2Out;
         warpIntensity = Math.max(warp1, warp2);
 
-        // 同步操控底層真實神經網絡頁：閉眼時藏於右眼後方，睜眼即可直視，穿越後還原 1:1
+        // 同步操控底層真實神經網絡頁：放大至 0.255 鎖進巨大右眼，直接透過眼睛即可清楚看到裡面的四張子分頁！
         const camX = baseEyeX + (globeCx - baseEyeX) * centerP;
         const camY = baseEyeY + (globeCy - baseEyeY) * centerP;
 
         let hubScale;
-        if (t < 4.82) {
-          hubScale = 0.145 + smoothstep(4.32, 4.82, t) * 0.030;
-        } else if (t < 5.80) {
-          hubScale = 0.175 + diveP * 0.405;
+        if (t < 8.15) {
+          hubScale = 0.225 + smoothstep(6.85, 8.15, t) * 0.050;
+        } else if (t < 9.82) {
+          hubScale = 0.275 + diveP * 0.385;
         } else {
-          hubScale = 0.58 + easeOutCubic((t - 5.80) / 1.25) * 0.42;
+          hubScale = 0.660 + easeOutCubic((t - 9.82) / 1.83) * 0.340;
         }
         if (hubEl) {
           const tx = camX - globeCx;
@@ -2283,18 +2282,18 @@
           hubEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${hubScale.toFixed(4)})`;
         }
 
-        // 讓神經網絡球＋360° 星海伴隨入場自轉，從星際隧道中滑入定格
+        // 讓神經網絡球＋360° 全景星海緩緩轉動進場，於主頁優雅定格
         const cosmos = getInlineCosmos();
         if (cosmos) {
-          const rotP = easeOutQuart((t - 3.95) / 3.05);
+          const rotP = easeOutQuart((t - 6.10) / 5.55);
           cosmos.rotY = finalRotY - (1.0 - rotP) * 1.35;
         }
 
-        if (t >= 6.42 && !revealedChrome) {
+        if (t >= 10.75 && !revealedChrome) {
           revealedChrome = true;
           document.body.classList.add('portal-intro-reveal');
         }
-        if (t >= 7.18) {
+        if (t >= 11.90) {
           close();
           return;
         }
@@ -2477,7 +2476,7 @@
           ctx.stroke();
         }
 
-        const stepZ = dt * (0.45 + warpIntensity * 3.9);
+        const stepZ = dt * (0.35 + warpIntensity * 2.95);
         ctx.lineCap = 'round';
         for (let i = 0; i < warpStars.length; i++) {
           const s = warpStars[i];
@@ -2537,9 +2536,9 @@
 
       if (actions) actions.style.opacity = '0.35';
       if (subText) subText.textContent = '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
-      if (titleEl) cancelTitleMorph = cipherMorphTitle(titleEl, '已成功', '連上系統', 660);
-      if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 360); }
-      if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; cipherReveal(eyeEl, 420); }
+      if (titleEl) cancelTitleMorph = cipherMorphTitle(titleEl, '已成功', '連上系統', 1020);
+      if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 520); }
+      if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; cipherReveal(eyeEl, 620); }
       if (bar) bar.style.width = '100%';
       stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
 
@@ -2547,10 +2546,10 @@
       document.body.classList.add('portal-intro-active');
       document.body.classList.remove('portal-intro-reveal');
 
-      // 待編碼變換完成「已成功連上系統」後，淡出左側狀態面板並立即展開星際穿越
+      // 待編碼變換從容完成「已成功連上系統」並停頓辨識後，淡出左側狀態面板並展開星際穿越
       timers.push(setTimeout(() => {
         if (stage) stage.classList.add('phase-running');
-      }, 1000));
+      }, 1700));
 
       seqStart = performance.now();
       if (rafId == null) startLoop();
