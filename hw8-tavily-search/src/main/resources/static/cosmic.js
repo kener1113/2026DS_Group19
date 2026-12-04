@@ -1276,29 +1276,28 @@
     el.innerHTML = `
       <button type="button" class="awakening-skip" id="awakening-skip-btn">SKIP [ESC]</button>
       <div class="awakening-bloom"></div>
-      <div class="codex-subtitle" id="codex-subtitle">星海靜默，靜候密鑰之光喚醒雙眸。</div>
       <div id="awakening-camera">
         <canvas id="awakening-stars"></canvas>
-        <div class="dsh-bg-banner" aria-hidden="true">MEMEDETECTIVE // NEURAL ARCHIVE 019</div>
+        <div class="dsh-bg-banner" aria-hidden="true">MEMEDETECTIVE // ARCHIVE 019</div>
         <div class="dsh-grid"></div>
         <div class="dsh-frame"></div>
         <div class="codex-scanline"></div>
 
         <aside class="boot-console" aria-live="polite">
-          <div class="boot-kicker" id="boot-kicker-text">DSH-BOOT // MEMEDETECTIVE 3D NEURAL OS<span class="boot-cursor"></span></div>
-          <h2 class="boot-title" id="boot-title-text">觀測者<span>神經覺醒</span></h2>
-          <p class="boot-sub" id="boot-sub-text">正在檢核後端 API 金鑰與 3D 星軌神經核心狀態。唯有成功連接 API，觀測者之眼方會開啟。</p>
+          <div class="boot-kicker" id="boot-kicker-text">MEMEDETECTIVE // SYSTEM INIT<span class="boot-cursor"></span></div>
+          <h2 class="boot-title" id="boot-title-text">系統<span>啟動狀態</span></h2>
+          <p class="boot-sub" id="boot-sub-text">正在檢查後端 Tavily API 金鑰與搜尋服務連線狀態。</p>
           <div class="boot-card">
-            <div class="boot-log-line" data-step="1"><span>[01] WEBGL 3D STARFIELD OPTICS</span><span class="ok">LOCKED</span></div>
-            <div class="boot-log-line" data-step="2"><span>[02] MULTILINGUAL NEURAL PLANET</span><span class="ok">READY</span></div>
-            <div class="boot-log-line" data-step="3"><span>[03] 4-PAGE 3D ORBITAL ARRAY</span><span class="ok">STANDBY</span></div>
-            <div class="boot-log-line" data-step="4"><span>[04] TAVILY_API_KEY UPLINK</span><span id="boot-api-status" class="warn">CHECKING…</span></div>
-            <div class="boot-log-line" data-step="5"><span>[05] OCULAR NEURAL PORTAL</span><span id="boot-eye-status" class="err">CLOSED</span></div>
+            <div class="boot-log-line" data-step="1"><span>[01] WEBGL 3D RENDERER</span><span class="ok">READY</span></div>
+            <div class="boot-log-line" data-step="2"><span>[02] NEURAL NETWORK GLOBE</span><span class="ok">READY</span></div>
+            <div class="boot-log-line" data-step="3"><span>[03] SEARCH &amp; RANKING MODULES</span><span class="ok">STANDBY</span></div>
+            <div class="boot-log-line" data-step="4"><span>[04] TAVILY_API_KEY</span><span id="boot-api-status" class="warn">CHECKING…</span></div>
+            <div class="boot-log-line" data-step="5"><span>[05] SEARCH SERVICE UPLINK</span><span id="boot-eye-status" class="err">OFFLINE</span></div>
             <div class="boot-progress-wrap"><div class="boot-progress-bar" id="boot-progress-bar"></div></div>
           </div>
           <div class="boot-actions" id="boot-actions">
-            <button type="button" id="boot-preview-btn">⚡ 模擬接通並預覽睜眼穿梭</button>
-            <button type="button" class="ghost" id="boot-enter-btn">直接進入搜尋介面</button>
+            <button type="button" id="boot-preview-btn">預覽啟動動畫</button>
+            <button type="button" class="ghost" id="boot-enter-btn">直接進入介面</button>
           </div>
         </aside>
 
@@ -1380,16 +1379,6 @@
       try { sessionStorage.setItem('md_awakened', '1'); } catch (_) {}
     }
 
-    function setSubtitle(text) {
-      const el = document.getElementById('codex-subtitle');
-      if (!el) return;
-      el.classList.add('swap');
-      timers.push(setTimeout(() => {
-        el.textContent = text;
-        el.classList.remove('swap');
-      }, 220));
-    }
-
     function runAwakenSequence(labelText) {
       if (!stage || runningSequence) return;
       runningSequence = true;
@@ -1398,15 +1387,13 @@
       const apiEl = document.getElementById('boot-api-status');
       const eyeEl = document.getElementById('boot-eye-status');
       const bar = document.getElementById('boot-progress-bar');
-      const eyeTag = document.getElementById('watcher-eye-tag');
       const subText = document.getElementById('boot-sub-text');
       const actions = document.getElementById('boot-actions');
       const wrap = document.getElementById('watcher-wrap');
       if (wrap) wrap.style.transform = '';
 
       if (actions) actions.style.opacity = '0.35';
-      if (subText) subText.textContent = '已接收 API 金鑰握手信號，正在同步 3D 星軌神經核心並喚醒觀測者之眼…';
-      setSubtitle('信號已接通 —— 正在同步多語神經星圖。');
+      if (subText) subText.textContent = '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
       cipherReveal(document.getElementById('boot-title-text'), 520);
 
       stage.querySelectorAll('.boot-log-line').forEach((line, idx) => {
@@ -1424,19 +1411,15 @@
 
       timers.push(setTimeout(() => {
         stage.classList.add('phase-scan', 'phase-glitch');
-        if (eyeEl) { eyeEl.textContent = 'AWAKENING…'; eyeEl.className = 'warn'; }
-        if (eyeTag) eyeTag.textContent = 'OPTIC MATRIX // RESONATING';
+        if (eyeEl) { eyeEl.textContent = 'CONNECTING…'; eyeEl.className = 'warn'; }
         if (bar) bar.style.width = '84%';
-        setSubtitle('視界校準中 —— 觀測者意識甦醒。');
       }, 1250));
 
       timers.push(setTimeout(() => {
         stage.classList.remove('phase-glitch');
         stage.classList.add('eye-open', 'phase-open');
-        if (eyeEl) { eyeEl.textContent = 'OPEN · 3D PLANET LOCKED'; eyeEl.className = 'ok'; }
-        if (eyeTag) eyeTag.textContent = 'OCULAR 3D UNIVERSE // ACTIVE';
+        if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; }
         if (bar) bar.style.width = '100%';
-        setSubtitle('雙眸既啟，萬語星辰盡收眼底。');
         const eyeCanvas = document.getElementById('eye-cosmos-canvas');
         if (eyeCanvas && !eyeCosmos) eyeCosmos = new OrbitalCosmos3D(eyeCanvas, { mini: true });
       }, 2050));
@@ -1445,7 +1428,6 @@
         alignCameraToEye();
         if (starCtrl) starCtrl.setWarp(1.65);
         stage.classList.add('phase-dive');
-        setSubtitle('躍遷開始 —— 進入 MemeDetective 觀測核心。');
       }, 3650));
 
       timers.push(setTimeout(() => {
@@ -1506,7 +1488,6 @@
           : (apiState === 'REPLAY' ? 'DEMO REPLAY ✓' : 'ONLINE ✓');
         runAwakenSequence(badge);
       } else {
-        setSubtitle('星海靜默，靜候密鑰之光喚醒雙眸。');
         cipherReveal(document.getElementById('boot-title-text'), 580);
         timers.push(setTimeout(() => stage.classList.add('lines-drawn'), 80));
         stage.querySelectorAll('.boot-log-line').forEach((line, idx) => {
@@ -1519,10 +1500,10 @@
         const eyeEl = document.getElementById('boot-eye-status');
         const subText = document.getElementById('boot-sub-text');
         timers.push(setTimeout(() => {
-          if (apiEl) { apiEl.textContent = 'MISSING KEY [STANDBY]'; apiEl.className = 'err'; }
-          if (eyeEl) { eyeEl.textContent = 'LOCKED · CLOSED'; eyeEl.className = 'err'; }
+          if (apiEl) { apiEl.textContent = 'NOT SET'; apiEl.className = 'err'; }
+          if (eyeEl) { eyeEl.textContent = 'STANDBY'; eyeEl.className = 'err'; }
           if (bar) bar.style.width = '36%';
-          if (subText) subText.textContent = '尚未偵測到 TAVILY_API_KEY，右側觀測者保持閉眼待機。請於終端機設定金鑰後重啟，或點擊下方預覽喚醒動畫。';
+          if (subText) subText.textContent = '尚未設定環境變數 TAVILY_API_KEY，目前無法執行即時搜尋。請於終端機設定金鑰後重新啟動伺服器。';
         }, 720));
 
         pollId = setInterval(() => {

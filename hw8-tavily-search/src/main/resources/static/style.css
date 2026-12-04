@@ -1443,34 +1443,6 @@ footer a:hover { color: var(--cyan); }
   to { transform: translateX(-14%); }
 }
 
-/* Codex 風格電影式居中開機詩意字幕 */
-.codex-subtitle {
-  position: fixed;
-  left: 50%;
-  bottom: 34px;
-  transform: translateX(-50%);
-  z-index: 1208;
-  font-family: var(--font-display);
-  font-size: clamp(13.5px, 1.55vw, 17px);
-  font-weight: 600;
-  letter-spacing: 0.26em;
-  color: rgba(232, 246, 255, 0.92);
-  text-align: center;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.95), 0 0 20px rgba(92, 225, 230, 0.45);
-  padding: 8px 24px;
-  border-top: 1px solid rgba(92, 225, 230, 0.25);
-  border-bottom: 1px solid rgba(92, 225, 230, 0.25);
-  background: linear-gradient(90deg, transparent, rgba(5, 11, 28, 0.72) 20%, rgba(5, 11, 28, 0.72) 80%, transparent);
-  pointer-events: none;
-  transition: opacity 0.45s ease, transform 0.45s ease, filter 0.45s ease;
-  white-space: nowrap;
-}
-.codex-subtitle.swap {
-  opacity: 0;
-  filter: blur(4px);
-  transform: translateX(-50%) translateY(6px);
-}
-
 .boot-cursor {
   display: inline-block;
   width: 7px;
