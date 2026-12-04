@@ -3,8 +3,23 @@
 <body data-page="pages" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">SAT-02 · STAGE 0 · 1 · 3 — PAGE RANKING</span></header>
 <div th:replace="~{fragments :: modes('pages', ${q})}"></div>
 <main>
-<section><p class="eyebrow">KEYWORD COUNTING · PAGE RANKING</p><h1>真實網頁，<span>實際計數。</span></h1>
-<p class="intro">PageScore(p) = Σ count(k,p) × weight(k)。抓取失敗的網頁會保留原因，不給分、不排名。<br>只填「搜尋詞」時，會先用 Tavily 取得真實網址，再用 Java 重新排序。</p>
+<section class="sub-hero">
+  <div class="sub-hero-copy">
+    <p class="eyebrow">SAT-02 · KEYWORD COUNTING · PAGE RANKING</p>
+    <h1>真實網頁，<span>實際計數。</span></h1>
+    <p class="intro">PageScore(p) = Σ count(k,p) × weight(k)。抓取失敗的網頁會保留原因，不給分、不排名。<br>只填「搜尋詞」時，會先用 Tavily 取得真實網址，再用 Java 重新排序。</p>
+    <div class="telemetry-strip">
+      <span class="tele-chip"><i></i>FORMULA · Σ count × weight</span>
+      <span class="tele-chip"><i></i>STRUCTURE · Max-Heap PQ</span>
+      <span class="tele-chip"><i></i>MODE · Meme-First / Raw</span>
+    </div>
+  </div>
+  <div class="sub-orb-frame" data-open-hub="true" title="點擊開啟完整 3D 星圖中樞切換衛星">
+    <canvas class="sub-orb-canvas" data-sub-orb="pages"></canvas>
+    <span class="sub-orb-caption">SAT-02 · PAGE CORE</span>
+  </div>
+</section>
+<section class="console-section">
 <form action="/pages" method="get" id="rank-form" class="rank-form">
 <label>搜尋詞（用 Tavily 取得網址，可留空）<input name="q" th:value="${q}" maxlength="300" placeholder="例如：this is fine meme"></label>
 <label>網址（每行一個，最多 10 個；有填就不呼叫 Tavily）<textarea name="urls" rows="4" th:text="${q.isEmpty()} ? ${urls} : ''" placeholder="https://knowyourmeme.com/memes/this-is-fine"></textarea></label>

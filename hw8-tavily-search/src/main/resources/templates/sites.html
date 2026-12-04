@@ -3,9 +3,24 @@
 <body data-page="sites" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a><span class="tag">SAT-03 · STAGE 2–3 — BFS SITE RANKING</span></header>
 <div th:replace="~{fragments :: modes('sites', ${q})}"></div>
 <main>
-<section><p class="eyebrow">PAGENODE · PAGETREE · BFS</p><h1>從一頁出發，<span>逐層探索。</span></h1>
-<p class="intro" th:text="|SiteScore = RootScore + ${alpha} × 平均(Top-${topN} 相關子頁 PageScore)。同 host、深度 ≤ ${limits.maxDepth()}、每站 ≤ ${limits.maxPages()} 頁、每頁 ≤ ${limits.maxLinksPerPage()} 個新連結，並遵守 robots.txt。|"></p>
-<p class="hint">樹是 BFS「第一次發現」的關係，不是網站完整結構；有限深度的探索不代表涵蓋整個網站。</p>
+<section class="sub-hero">
+  <div class="sub-hero-copy">
+    <p class="eyebrow">SAT-03 · PAGENODE · PAGETREE · BFS</p>
+    <h1>從一頁出發，<span>逐層探索。</span></h1>
+    <p class="intro" th:text="|SiteScore = RootScore + ${alpha} × 平均(Top-${topN} 相關子頁 PageScore)。同 host、深度 ≤ ${limits.maxDepth()}、每站 ≤ ${limits.maxPages()} 頁、每頁 ≤ ${limits.maxLinksPerPage()} 個新連結，並遵守 robots.txt。|"></p>
+    <p class="hint">樹是 BFS「第一次發現」的關係，不是網站完整結構；有限深度的探索不代表涵蓋整個網站。</p>
+    <div class="telemetry-strip">
+      <span class="tele-chip" th:text="|DEPTH ≤ ${limits.maxDepth()}|">DEPTH ≤ 2</span>
+      <span class="tele-chip" th:text="|MAX PAGES · ${limits.maxPages()}|">MAX PAGES · 12</span>
+      <span class="tele-chip">ROBOTS.TXT · COMPLIANT</span>
+    </div>
+  </div>
+  <div class="sub-orb-frame" data-open-hub="true" title="點擊開啟完整 3D 星圖中樞切換衛星">
+    <canvas class="sub-orb-canvas" data-sub-orb="sites"></canvas>
+    <span class="sub-orb-caption">SAT-03 · BFS CORE</span>
+  </div>
+</section>
+<section class="console-section">
 <form action="/sites" method="get" id="site-form" class="rank-form">
 <label>搜尋（Stage 3：取搜尋引擎前 5 個不同網站重新排名）<input name="q" th:value="${q}" placeholder="this is fine meme"></label>
 <label>或手動輸入網站起始網址（每行一個，最多 5 個；有填就不搜尋）<textarea name="urls" rows="4" th:text="${q.isEmpty()} ? ${urls} : ''" placeholder="https://imgflip.com/memetemplate/This-Is-Fine"></textarea></label>

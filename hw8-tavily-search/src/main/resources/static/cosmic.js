@@ -542,16 +542,17 @@
 
   const GL_ATMO_FS = `
     precision mediump float;
+    uniform vec3 uTint;
     varying vec3 vViewPos;
     varying vec3 vViewNormal;
     void main() {
       vec3 N = normalize(vViewNormal);
       vec3 V = normalize(-vViewPos);
       vec3 L = normalize(vec3(-0.68, 0.48, 0.56));
-      float rim = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 3.2);
+      float rim = pow(clamp(1.0 - abs(dot(N, V)), 0.0, 1.0), 3.1);
       float sunSide = 0.35 + 0.65 * smoothstep(-0.4, 0.8, dot(N, L));
-      vec3 col = mix(vec3(0.26, 0.42, 0.95), vec3(0.42, 0.90, 1.0), sunSide);
-      gl_FragColor = vec4(col, rim * sunSide * 0.72);
+      vec3 col = mix(uTint * 0.65, uTint, sunSide);
+      gl_FragColor = vec4(col, rim * sunSide * 0.78);
     }
   `;
 
@@ -673,6 +674,7 @@
       this.labelCanvas = opts.labelCanvas || null;
       this.labelCtx = this.labelCanvas ? this.labelCanvas.getContext('2d') : null;
       this.mini = !!opts.mini;
+      this.tint = opts.tint || [0.42, 0.90, 1.0];
       this.satLayer = opts.satLayer || null;
       this.stageEl = opts.stageEl || glCanvas.parentElement;
       this.dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1113,6 +1115,7 @@
           gl.useProgram(this.atmoProg);
           gl.uniformMatrix4fv(gl.getUniformLocation(this.atmoProg, 'uProj'), false, proj);
           gl.uniformMatrix4fv(gl.getUniformLocation(this.atmoProg, 'uModelView'), false, modelView);
+          gl.uniform3fv(gl.getUniformLocation(this.atmoProg, 'uTint'), this.tint);
           const apLoc = gl.getAttribLocation(this.atmoProg, 'aPos');
           gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
           gl.enableVertexAttribArray(apLoc);
@@ -1539,13 +1542,39 @@
     const bgCanvas = document.getElementById('starfield-canvas');
     if (bgCanvas) createStarfield(bgCanvas, { count: 220 });
 
-    // 進頁字體解碼揭幕（DSH 風格：眉標、主標與星圖 HUD 徽章快速收斂定格）
+    // 進頁字體解碼揭幕（DSH 風格：眉標、主標、軌道識別牌與星圖 HUD 徽章快速收斂定格）
     const eyebrow = document.querySelector('main .eyebrow');
     const heroH1 = document.querySelector('main h1');
+    const orbitCurrent = document.querySelector('.orbit-current');
     if (eyebrow) cipherReveal(eyebrow, 480);
     if (heroH1) cipherReveal(heroH1, 620);
-    document.querySelectorAll('.orbital-hud-badge').forEach((b, i) => {
-      setTimeout(() => cipherReveal(b, 420), i * 140);
+    if (orbitCurrent) cipherReveal(orbitCurrent, 440);
+    document.querySelectorAll('.orbital-hud-badge, .tele-chip').forEach((b, i) => {
+      setTimeout(() => cipherReveal(b, 380), i * 110);
+    });
+
+    // 三個子分頁專屬的迷你 WebGL 3D 衛星核心球體（依分頁套用專屬大氣色調）
+    const SUB_ORB_TINTS = {
+      pages: [0.98, 0.75, 0.22],
+      sites: [0.38, 0.68, 1.0],
+      images: [0.78, 0.52, 1.0]
+    };
+    document.querySelectorAll('.sub-orb-canvas[data-sub-orb]').forEach(cv => {
+      const kind = cv.dataset.subOrb;
+      new OrbitalCosmos3D(cv, { mini: true, tint: SUB_ORB_TINTS[kind] || [0.42, 0.90, 1.0] });
+    });
+
+    // 寫實 3D 光學卡片微傾角（套用於 /images 圖片卡片、搜尋結果卡與子頁迷你 3D 球框）
+    document.querySelectorAll('.grid .card, .sub-orb-frame').forEach(card => {
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        const nx = ((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2;
+        const ny = ((e.clientY - r.top) / Math.max(1, r.height) - 0.5) * 2;
+        card.style.transform = `perspective(820px) rotateY(${(nx * 6.5).toFixed(2)}deg) rotateX(${(-ny * 5.5).toFixed(2)}deg) translateY(-3px)`;
+      });
+      card.addEventListener('pointerleave', () => {
+        card.style.transform = '';
+      });
     });
 
     const inlineCanvas = document.getElementById('orbital-globe-inline');
