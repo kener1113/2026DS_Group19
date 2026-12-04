@@ -504,13 +504,13 @@
       float landMask = smoothstep(0.49, 0.575, cont);
 
       // 流動科氏力雲層 + 雲頂立體受光 + 雲層投射至地表的實體陰影
-      float cloudRaw = fluidCloudField(objN, uTime);
-      float cloudMask = smoothstep(0.50, 0.76, cloudRaw) * 0.72;
-      vec3 shadowSampleDir = normalize(objN + lightObj * 0.028);
-      float cloudShadowRaw = fluidCloudField(shadowSampleDir, uTime);
-      float cloudShadow = smoothstep(0.50, 0.76, cloudShadowRaw) * 0.56;
+      float cloudRaw = fluidCloudField(objN, uTime * 1.45);
+      float cloudMask = smoothstep(0.47, 0.74, cloudRaw) * 0.78;
+      vec3 shadowSampleDir = normalize(objN + lightObj * 0.032);
+      float cloudShadowRaw = fluidCloudField(shadowSampleDir, uTime * 1.45);
+      float cloudShadow = smoothstep(0.47, 0.74, cloudShadowRaw) * 0.60;
       // 雲頂凹凸受光（向陽側雲脊更明亮，背陽側帶柔和藍灰雲影）
-      float cloudSelfLit = clamp(0.68 + (cloudRaw - cloudShadowRaw) * 2.6, 0.25, 1.35);
+      float cloudSelfLit = clamp(0.72 + (cloudRaw - cloudShadowRaw) * 3.1, 0.28, 1.42);
 
       // 寫實深海與星際大陸色澤（含海岸淺水與高原微差）
       vec3 oceanCol = mix(vec3(0.024, 0.095, 0.235), vec3(0.045, 0.165, 0.335), smoothstep(0.36, 0.49, cont));
@@ -526,15 +526,15 @@
       float ndotv = clamp(dot(N, V), 0.0, 1.0);
       float spec = pow(max(dot(N, H), 0.0), 48.0) * (1.0 - landMask * 0.85) * (1.0 - cloudMask * 0.92) * max(ndotl, 0.0);
 
-      // 地表受雲影遮蔽 + 晨昏暖色餘暉
+      // 地表受雲影遮蔽 + 晨昏暖色餘暉（收斂過濃橘紅，保留優雅物理日落光帶）
       float groundLight = (0.12 + 1.18 * diff * (1.0 - cloudShadow));
-      vec3 sunsetTint = vec3(1.0, 0.48, 0.20) * twilight * 0.34;
-      vec3 dayColor = albedo * groundLight + sunsetTint * (1.0 - cloudShadow * 0.65) + vec3(0.66, 0.88, 1.0) * spec * 0.62;
+      vec3 sunsetTint = vec3(1.0, 0.54, 0.26) * twilight * 0.22;
+      vec3 dayColor = albedo * groundLight + sunsetTint * (1.0 - cloudShadow * 0.65) + vec3(0.66, 0.88, 1.0) * spec * 0.68;
 
-      // 流動雲層本體：受向陽白光、晨昏暖橘散射、以及暗面微弱大氣反照著色
-      vec3 cloudLitCol = mix(vec3(0.22, 0.38, 0.62), vec3(0.84, 0.93, 1.0), diff) * cloudSelfLit;
-      cloudLitCol += vec3(1.0, 0.56, 0.26) * twilight * 0.58 * cloudSelfLit;
-      dayColor = mix(dayColor, cloudLitCol * (0.14 + 0.94 * diff + twilight * 0.32), cloudMask);
+      // 流動雲層本體：受向陽白光、晨昏柔和暖橘散射、以及暗面大氣反照著色
+      vec3 cloudLitCol = mix(vec3(0.24, 0.44, 0.72), vec3(0.88, 0.96, 1.0), diff) * cloudSelfLit;
+      cloudLitCol += vec3(1.0, 0.60, 0.30) * twilight * 0.38 * cloudSelfLit;
+      dayColor = mix(dayColor, cloudLitCol * (0.15 + 0.96 * diff + twilight * 0.24), cloudMask);
 
       // 夜間暗面神經城市燈火網（透過雲層縫隙自然透出）
       float nightMask = smoothstep(0.14, -0.28, ndotl);
@@ -689,41 +689,41 @@
         float twA = (cosSun - 0.02) / 0.22;
         float twilight = exp(-twA * twA);
 
-        // 流動平流層氣流與卷雲流紋（隨緯度分速繞轉並具微幅湍流波動）
-        float flowAng = uTime * (0.11 + sin(dirObj.y * 5.0) * 0.055);
+        // 流動平流層氣流與卷雲流紋（隨緯度分速繞轉並具鮮明流體絲帶感）
+        float flowAng = uTime * (0.18 + sin(dirObj.y * 5.0) * 0.085);
         float fc = cos(flowAng), fs = sin(flowAng);
         vec3 fp = vec3(fc * dirObj.x - fs * dirObj.z, dirObj.y, fs * dirObj.x + fc * dirObj.z);
-        float stream1 = fbmAtmo(fp * 3.8 + vec3(uTime * 0.06, -uTime * 0.04, 0.0));
-        float stream2 = fbmAtmo(fp * 6.8 + vec3(stream1 * 1.4, uTime * 0.09, -stream1 * 1.1));
-        float wispFlow = 0.68 + 0.62 * smoothstep(0.32, 0.78, stream2);
+        float stream1 = fbmAtmo(fp * 3.6 + vec3(uTime * 0.10, -uTime * 0.06, 0.0));
+        float stream2 = fbmAtmo(fp * 6.4 + vec3(stream1 * 1.65, uTime * 0.14, -stream1 * 1.35));
+        float wispFlow = 0.58 + 0.88 * smoothstep(0.28, 0.76, stream2);
 
-        // 瑞利 + 米氏層疊散射（晨昏帶因短波被散射而呈暖橘琥珀色光弧）
-        vec3 scatterR = mix(rayleighTint, vec3(1.0, 0.50, 0.22), twilight * 0.68) * densR * phaseR * (0.16 + 0.92 * sunLit);
-        vec3 scatterM = mix(mieTint, vec3(1.0, 0.62, 0.30), twilight * 0.55) * densM * (0.28 + 0.22 * phaseM) * (0.12 + 0.95 * sunLit) * wispFlow;
+        // 瑞利 + 米氏層疊散射（向陽青藍大氣光環＋晨昏線柔和暖金夕陽紅移）
+        vec3 scatterR = mix(rayleighTint, vec3(1.0, 0.56, 0.26), twilight * 0.46) * densR * phaseR * (0.18 + 0.96 * sunLit);
+        vec3 scatterM = mix(mieTint, vec3(1.0, 0.66, 0.36), twilight * 0.38) * densM * (0.30 + 0.26 * phaseM) * (0.14 + 0.98 * sunLit) * wispFlow;
 
         // 磁極高空電離層極光簾幕（於兩極高緯度、海拔 0.03~0.11 間搖曳起舞）
-        float polar = smoothstep(0.58, 0.78, abs(dirObj.y)) * (1.0 - smoothstep(0.86, 0.98, abs(dirObj.y)));
-        float altArg = (alt - 0.055) / 0.036;
+        float polar = smoothstep(0.56, 0.76, abs(dirObj.y)) * (1.0 - smoothstep(0.86, 0.98, abs(dirObj.y)));
+        float altArg = (alt - 0.055) / 0.038;
         float altAur = exp(-altArg * altArg);
-        float curtain = smoothstep(0.42, 0.78, fbmAtmo(vec3(dirObj.x * 6.4 + uTime * 0.24, alt * 12.0 - uTime * 0.32, dirObj.z * 6.4 - uTime * 0.18)));
-        float aurVis = polar * altAur * curtain * (0.35 + 0.65 * smoothstep(0.35, -0.35, cosSun));
-        vec3 aurora = mix(vec3(0.14, 0.98, 0.72), vec3(0.68, 0.34, 1.0), clamp(alt * 9.5, 0.0, 1.0)) * aurVis * 1.35;
+        float curtain = smoothstep(0.38, 0.76, fbmAtmo(vec3(dirObj.x * 6.4 + uTime * 0.32, alt * 12.0 - uTime * 0.42, dirObj.z * 6.4 - uTime * 0.24)));
+        float aurVis = polar * altAur * curtain * (0.42 + 0.68 * smoothstep(0.40, -0.30, cosSun));
+        vec3 aurora = mix(vec3(0.14, 0.98, 0.76), vec3(0.70, 0.36, 1.0), clamp(alt * 9.5, 0.0, 1.0)) * aurVis * 1.58;
 
         // 高空神經電離氣輝脈動波紋
-        float ionWave = 0.86 + 0.14 * sin(dirObj.y * 16.0 - uTime * 2.1 + stream1 * 6.0);
+        float ionWave = 0.84 + 0.16 * sin(dirObj.y * 16.0 - uTime * 2.5 + stream1 * 6.5);
 
-        accumCol += (scatterR * 0.78 + scatterM * 0.52 + aurora) * ionWave * stepLen;
-        accumAlpha += (densR * 0.62 + densM * 0.44 + aurVis * 0.55) * stepLen;
+        accumCol += (scatterR * 0.86 + scatterM * 0.62 + aurora) * ionWave * stepLen;
+        accumAlpha += (densR * 0.68 + densM * 0.48 + aurVis * 0.62) * stepLen;
       }
 
       // 外球殼邊界平滑衰減至 0（杜絕硬邊接縫）
       float dClosest = sqrt(max(0.0, d2));
-      float outerEdge = smoothstep(R_ATMO, R_ATMO - 0.065, dClosest);
+      float outerEdge = smoothstep(R_ATMO, R_ATMO - 0.068, dClosest);
       // 行星正面碟盤上稍微收斂，避免過度遮蓋地表城市光網，同時保留真實地平線亮環與流動高空霧氣
-      float diskSoft = hitPlanet ? (0.42 + 0.58 * pow(clamp(dClosest / R_PLANET, 0.0, 1.0), 2.4)) : 1.0;
+      float diskSoft = hitPlanet ? (0.46 + 0.54 * pow(clamp(dClosest / R_PLANET, 0.0, 1.0), 2.2)) : 1.0;
 
-      vec3 finalAtmo = accumCol * outerEdge * diskSoft * 1.38;
-      float finalAlpha = clamp(accumAlpha * outerEdge * diskSoft * 0.92, 0.0, 0.94);
+      vec3 finalAtmo = accumCol * outerEdge * diskSoft * 1.52;
+      float finalAlpha = clamp(accumAlpha * outerEdge * diskSoft * 0.95, 0.0, 0.96);
       gl_FragColor = vec4(finalAtmo, finalAlpha);
     }
   `;
@@ -949,15 +949,15 @@
       col += amberNeb * wAmber * (0.34 + smoothstep(0.22, 0.76, n1) * 0.74) * (1.0 - dust * 0.34);
 
       // 地標 A（/sites 右上空）：廣義相對論史瓦西測地線光線追蹤寫實黑洞（Interstellar Gargantua 級物理吸積盤、愛因斯坦光子環、都卜勒紅藍移與重力透鏡彎折背景星光）
-      vec3 bhDir = normalize(vec3(-0.32, 0.40, 0.86));
+      vec3 bhDir = normalize(vec3(-0.36, 0.06, 0.93));
       float bhDot = dot(d, bhDir);
-      if (bhDot > 0.78) {
+      if (bhDot > 0.70) {
         vec3 bhU = normalize(cross(vec3(0.0, 1.0, 0.0), bhDir));
         vec3 bhV = cross(bhDir, bhU);
         vec2 bxy = vec2(dot(d, bhU), dot(d, bhV)) / max(0.2, bhDot);
         float bc = 0.961, bs = 0.276;
         vec2 q = vec2(bc * bxy.x - bs * bxy.y, bs * bxy.x + bc * bxy.y);
-        float bhFade = smoothstep(0.78, 0.87, bhDot);
+        float bhFade = smoothstep(0.70, 0.80, bhDot);
 
         // 黑洞局部 3D 相機與史瓦西時空（r_s = 1.0, 光子球 r = 1.5, 臨界撞擊參數 b_crit = 2.598）
         const float CAM_D = 18.0;
@@ -967,7 +967,7 @@
         vec3 fwd = vec3(0.0, -TILT_SIN, -TILT_COS);
         vec3 rgt = vec3(1.0, 0.0, 0.0);
         vec3 upv = vec3(0.0, TILT_COS, -TILT_SIN);
-        vec3 rdBH = normalize(fwd + (q.x * rgt + q.y * upv) * 2.02);
+        vec3 rdBH = normalize(fwd + (q.x * rgt + q.y * upv) * 1.58);
 
         vec3 pos = ro;
         vec3 vel = rdBH;
@@ -1209,8 +1209,8 @@
       [1.0, 0.82, 0.64],
       [0.82, 0.74, 1.0]
     ];
-    const bhLen = Math.hypot(-0.32, 0.40, 0.86);
-    const bhX = -0.32 / bhLen, bhY = 0.40 / bhLen, bhZ = 0.86 / bhLen;
+    const bhLen = Math.hypot(-0.36, 0.06, 0.93);
+    const bhX = -0.36 / bhLen, bhY = 0.06 / bhLen, bhZ = 0.93 / bhLen;
     for (let i = 0; i < STAR_COUNT; i++) {
       let x = 0, y = 0, z = 0;
       for (let tries = 0; tries < 6; tries++) {
