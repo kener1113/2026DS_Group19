@@ -45,21 +45,43 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* 三個子分頁的專屬衛星光譜主題 */
+/* 四個子分頁依各自星空面向差分專屬星譜主題與底色氛圍 */
+body[data-page="search"] {
+  background:
+    radial-gradient(ellipse 80% 60% at 22% 18%, rgba(28, 128, 178, 0.26), transparent 62%),
+    radial-gradient(ellipse 70% 55% at 82% 72%, rgba(56, 189, 248, 0.16), transparent 64%),
+    #020918;
+  background-attachment: fixed;
+}
 body[data-page="pages"] {
   --accent: #fbbf24;
   --accent-rgb: 251, 191, 36;
   --accent-grad: linear-gradient(110deg, #fef3c7 0%, #fbbf24 32%, #f59e0b 58%, #fde68a 86%, #fffbeb 100%);
+  background:
+    radial-gradient(ellipse 75% 58% at 78% 16%, rgba(217, 119, 6, 0.28), transparent 62%),
+    radial-gradient(ellipse 70% 55% at 20% 66%, rgba(180, 56, 78, 0.18), transparent 64%),
+    #120806;
+  background-attachment: fixed;
 }
 body[data-page="sites"] {
   --accent: #60a5fa;
   --accent-rgb: 96, 165, 250;
   --accent-grad: linear-gradient(110deg, #dbeafe 0%, #60a5fa 32%, #38bdf8 58%, #93c5fd 86%, #eff6ff 100%);
+  background:
+    radial-gradient(ellipse 78% 58% at 74% 18%, rgba(37, 99, 235, 0.28), transparent 62%),
+    radial-gradient(ellipse 70% 55% at 22% 40%, rgba(56, 189, 248, 0.18), transparent 64%),
+    #02071b;
+  background-attachment: fixed;
 }
 body[data-page="images"] {
   --accent: #c084fc;
   --accent-rgb: 192, 132, 252;
   --accent-grad: linear-gradient(110deg, #f3e8ff 0%, #c084fc 30%, #818cf8 56%, #5ce1e6 82%, #f5d0fe 100%);
+  background:
+    radial-gradient(ellipse 78% 58% at 76% 20%, rgba(168, 85, 247, 0.30), transparent 62%),
+    radial-gradient(ellipse 72% 55% at 22% 58%, rgba(217, 70, 239, 0.20), transparent 64%),
+    #0b041c;
+  background-attachment: fixed;
 }
 
 /* 常駐動態星空背景 */

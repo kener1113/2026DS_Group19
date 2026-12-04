@@ -720,95 +720,119 @@
       vec3 rd = normalize(vec3(p * 0.72, -1.0));
       vec3 d = normalize(rotY3(rotX3(rd, -uRotX), -uRotY));
 
-      // 深空黑曜石基底
-      vec3 col = mix(vec3(0.012, 0.022, 0.055), vec3(0.024, 0.044, 0.105), clamp(d.y * 0.5 + 0.5, 0.0, 1.0));
+      // 四大方位的星海色譜權重（隨球體 360° 旋轉與四大子分頁面向做鮮明差分）
+      float wAzure  = pow(max(0.0, dot(d, normalize(vec3(0.0, 0.22, -0.97)))), 1.35);
+      float wViolet = pow(max(0.0, dot(d, normalize(vec3(0.97, 0.22, 0.0)))), 1.35);
+      float wCobalt = pow(max(0.0, dot(d, normalize(vec3(0.0, 0.22, 0.97)))), 1.35);
+      float wAmber  = pow(max(0.0, dot(d, normalize(vec3(-0.97, 0.22, 0.0)))), 1.35);
+
+      // 依四大星空面向差分深空底色（青藍深淵 / 極光紫夜 / 皇家鈷藍 / 暖金琥珀）
+      float elev = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+      vec3 col = mix(vec3(0.009, 0.014, 0.032), vec3(0.018, 0.028, 0.062), elev);
+      col += wAzure  * vec3(0.014, 0.072, 0.135);
+      col += wViolet * vec3(0.088, 0.018, 0.145);
+      col += wCobalt * vec3(0.012, 0.044, 0.138);
+      col += wAmber  * vec3(0.112, 0.044, 0.012);
 
       // 3D 程序化星雲絲狀雲氣與暗塵裂谷
       float n1 = fbm3(d * 2.8 + vec3(uTime * 0.008, 0.0, -uTime * 0.006));
       float n2 = fbm3(d * 5.6 + vec3(n1 * 1.45, -n1 * 0.95, uTime * 0.005));
       float dust = smoothstep(0.45, 0.74, fbm3(d * 4.5 + vec3(3.1, 1.7, 5.3)));
 
-      // 貫穿 360° 穹頂的傾斜銀河帶
-      vec3 gNormal = normalize(vec3(0.28, 0.88, 0.38));
+      // 貫穿 360° 穹頂的傾斜銀河帶（在 /search 面向最為耀眼壯闊）
+      vec3 gNormal = normalize(vec3(0.32, 0.86, 0.39));
       float gLat = dot(d, gNormal);
-      float milkyBand = exp(-gLat * gLat * 11.5);
-      float milkyCore = milkyBand * smoothstep(0.26, 0.78, n2) * (1.0 - dust * 0.62);
+      float milkyBand = exp(-gLat * gLat * 10.5);
+      float milkyCore = milkyBand * smoothstep(0.24, 0.78, n2) * (1.0 - dust * 0.58);
 
-      // 四大方位的星海色譜權重（隨球體 360° 旋轉自然無縫變換）
-      float wAzure  = pow(max(0.0, dot(d, normalize(vec3(-0.15, 0.22, -0.96)))), 1.7);
-      float wViolet = pow(max(0.0, dot(d, normalize(vec3(0.95, 0.22, -0.18)))), 1.6);
-      float wCobalt = pow(max(0.0, dot(d, normalize(vec3(0.10, 0.18, 0.98)))), 1.6);
-      float wAmber  = pow(max(0.0, dot(d, normalize(vec3(-0.95, 0.24, 0.18)))), 1.6);
+      // 1. /search 青藍銀河星域（Sector 1: -Z）
+      vec3 azureNeb = mix(vec3(0.04, 0.30, 0.58), vec3(0.22, 0.85, 0.98), smoothstep(0.30, 0.78, n2));
+      col += azureNeb * (milkyCore * (0.45 + wAzure * 0.62) + wAzure * smoothstep(0.26, 0.76, n1) * 0.58);
+      col += vec3(0.72, 0.92, 1.0) * milkyBand * pow(max(0.0, n2), 2.8) * (0.24 + wAzure * 0.34) * (1.0 - dust * 0.62);
 
-      // 1. 青藍銀河核心（Sector 1）
-      vec3 azureNeb = mix(vec3(0.05, 0.26, 0.52), vec3(0.24, 0.76, 0.95), smoothstep(0.32, 0.78, n2));
-      col += azureNeb * (milkyCore * 0.58 + wAzure * smoothstep(0.30, 0.76, n1) * 0.42);
-
-      // 2. 極光紫羅蘭與玫紅電離星雲（Sector 2）
+      // 2. /images 極光紫羅蘭與玫紅電離星雲海（Sector 2: +X）
       float ridge = 1.0 - abs(n2 * 2.0 - 1.0);
-      vec3 violetNeb = mix(vec3(0.34, 0.11, 0.62), vec3(0.86, 0.34, 0.88), smoothstep(0.35, 0.82, n2));
-      violetNeb += vec3(0.22, 0.84, 0.94) * pow(ridge, 3.2) * 0.48;
-      col += violetNeb * wViolet * (0.28 + smoothstep(0.24, 0.76, n1) * 0.66) * (1.0 - dust * 0.42);
+      vec3 violetNeb = mix(vec3(0.38, 0.09, 0.68), vec3(0.92, 0.32, 0.86), smoothstep(0.32, 0.80, n2));
+      violetNeb += vec3(0.20, 0.88, 0.95) * pow(ridge, 2.8) * 0.72;
+      col += violetNeb * wViolet * (0.34 + smoothstep(0.22, 0.76, n1) * 0.78) * (1.0 - dust * 0.36);
 
-      // 3. 深海電光藍星雲帷幕（Sector 3）
-      vec3 cobaltNeb = mix(vec3(0.06, 0.16, 0.46), vec3(0.28, 0.58, 1.0), smoothstep(0.28, 0.76, n2));
-      col += cobaltNeb * wCobalt * (0.22 + smoothstep(0.28, 0.78, n1) * 0.46);
+      // 3. /sites 深海電光藍星雲帷幕（Sector 3: +Z）
+      vec3 cobaltNeb = mix(vec3(0.05, 0.18, 0.54), vec3(0.26, 0.64, 1.0), smoothstep(0.26, 0.76, n2));
+      cobaltNeb += vec3(0.54, 0.82, 1.0) * pow(ridge, 3.4) * 0.34;
+      col += cobaltNeb * wCobalt * (0.28 + smoothstep(0.26, 0.76, n1) * 0.54) * (1.0 - dust * 0.38);
 
-      // 4. 琥珀金星塵雲海（Sector 4）
-      vec3 amberNeb = mix(vec3(0.54, 0.22, 0.12), vec3(0.98, 0.68, 0.26), smoothstep(0.30, 0.76, n2));
-      amberNeb += vec3(0.95, 0.38, 0.52) * smoothstep(0.55, 0.85, n1) * 0.35;
-      col += amberNeb * wAmber * (0.26 + smoothstep(0.25, 0.76, n1) * 0.64) * (1.0 - dust * 0.38);
+      // 4. /pages 黃金超巨星琥珀星塵海（Sector 4: -X）
+      vec3 amberNeb = mix(vec3(0.58, 0.20, 0.08), vec3(1.0, 0.72, 0.24), smoothstep(0.28, 0.76, n2));
+      amberNeb += vec3(0.98, 0.36, 0.48) * smoothstep(0.48, 0.84, n1) * 0.48;
+      col += amberNeb * wAmber * (0.34 + smoothstep(0.22, 0.76, n1) * 0.74) * (1.0 - dust * 0.34);
 
-      // 銀河中央銀白星塵微光
-      col += vec3(0.68, 0.86, 1.0) * milkyBand * pow(max(0.0, n2), 3.0) * 0.34 * (1.0 - dust * 0.65);
-
-      // 地標 A：遙遠側視 3D 旋渦星系（Sector 3: +Z 偏右上，避免被中央地球遮住核心）
-      vec3 galDir = normalize(vec3(0.34, 0.34, 0.88));
+      // 地標 A1（/sites 右上空）：大型側視 3D 雙旋臂旋渦星系
+      vec3 galDir = normalize(vec3(-0.34, 0.42, 0.84));
       float galDot = dot(d, galDir);
-      if (galDot > 0.72) {
+      if (galDot > 0.66) {
         vec3 galU = normalize(cross(vec3(0.0, 1.0, 0.0), galDir));
         vec3 galV = cross(galDir, galU);
         vec2 gxy = vec2(dot(d, galU), dot(d, galV)) / max(0.2, galDot);
-        float gc = 0.883, gs = -0.469;
-        vec2 gr = vec2(gc * gxy.x - gs * gxy.y, (gs * gxy.x + gc * gxy.y) * 2.35);
+        float gc = 0.875, gs = -0.485;
+        vec2 gr = vec2(gc * gxy.x - gs * gxy.y, (gs * gxy.x + gc * gxy.y) * 2.25);
         float dist = length(gr);
         float ang = dist > 0.0001 ? atan(gr.y, gr.x) : 0.0;
         float swirl = noise3(d * 9.5 + vec3(uTime * 0.02)) * 1.9;
-        float arms = sin(2.0 * ang - 7.4 * log(dist + 0.045) + swirl);
-        float armGlow = smoothstep(-0.12, 0.95, arms) * exp(-dist * 7.2) * smoothstep(0.014, 0.075, dist);
-        float disk = exp(-dist * 6.2) * 0.24;
-        float bulge = exp(-dist * 24.0) * 1.55 + exp(-dist * 10.5) * 0.52;
-        vec3 galCol = vec3(0.42, 0.74, 1.0) * (armGlow * 1.05 + disk)
-                    + vec3(0.95, 0.96, 1.0) * bulge;
-        col += galCol * smoothstep(0.72, 0.86, galDot);
+        float arms = sin(2.0 * ang - 7.2 * log(dist + 0.048) + swirl);
+        float armGlow = smoothstep(-0.14, 0.95, arms) * exp(-dist * 5.8) * smoothstep(0.014, 0.075, dist);
+        float disk = exp(-dist * 5.0) * 0.30;
+        float bulge = exp(-dist * 21.0) * 1.65 + exp(-dist * 9.2) * 0.58;
+        vec3 galCol = vec3(0.38, 0.74, 1.0) * (armGlow * 1.18 + disk)
+                    + vec3(1.0, 0.96, 0.88) * bulge;
+        col += galCol * smoothstep(0.66, 0.82, galDot);
       }
 
-      // 地標 B：黃金超巨星日冕與變形光斑（Sector 4: -X 偏左上，自地球邊緣探出光芒）
-      vec3 sunDir = normalize(vec3(-0.91, 0.34, 0.22));
+      // 地標 A2（/sites 左上空）：電光藍行星狀環狀星雲（Ring Nebula）
+      vec3 ringDir = normalize(vec3(0.42, 0.38, 0.82));
+      float ringDot = dot(d, ringDir);
+      if (ringDot > 0.82) {
+        float rr = acos(clamp(ringDot, -1.0, 1.0));
+        float shell = exp(-pow((rr - 0.085) * 34.0, 2.0));
+        float innerGlow = exp(-rr * 18.0) * 0.45;
+        float coreStar = exp(-rr * 95.0) * 1.6;
+        vec3 ringCol = vec3(0.26, 0.78, 1.0) * shell * 0.95
+                     + vec3(0.52, 0.46, 1.0) * exp(-pow((rr - 0.105) * 26.0, 2.0)) * 0.55
+                     + vec3(0.75, 0.92, 1.0) * (innerGlow + coreStar);
+        col += ringCol * smoothstep(0.82, 0.90, ringDot);
+      }
+
+      // 地標 B（/pages 右上空）：黃金超巨星日冕、旋轉光芒與水平變形鏡頭光斑
+      vec3 sunDir = normalize(vec3(-0.85, 0.44, -0.28));
       float sunDot = dot(d, sunDir);
-      if (sunDot > 0.52) {
+      if (sunDot > 0.48) {
         vec3 sunU = normalize(cross(vec3(0.0, 1.0, 0.0), sunDir));
         vec3 sunV = cross(sunDir, sunU);
         vec2 sxy = vec2(dot(d, sunU), dot(d, sunV)) / max(0.2, sunDot);
         float sr = length(sxy);
         float sang = sr > 0.0001 ? atan(sxy.y, sxy.x) : 0.0;
-        float rays = 0.56 + 0.44 * sin(sang * 6.0 + uTime * 0.16) * sin(sang * 11.0 - 0.7);
-        float core = exp(-sr * 34.0) * 1.9;
-        float corona = exp(-sr * 6.8) * (0.55 + 0.45 * rays);
-        float anamorphic = exp(-abs(sxy.y) * 52.0) * exp(-abs(sxy.x) * 4.0) * 0.72;
-        vec3 sunCol = vec3(1.0, 0.98, 0.90) * core
-                    + vec3(1.0, 0.72, 0.28) * corona * 0.78
-                    + vec3(1.0, 0.85, 0.56) * anamorphic;
-        col += sunCol * smoothstep(0.52, 0.74, sunDot);
+        float rays = 0.54 + 0.46 * sin(sang * 6.0 + uTime * 0.18) * sin(sang * 11.0 - 0.7);
+        float core = exp(-sr * 30.0) * 2.1;
+        float corona = exp(-sr * 5.8) * (0.55 + 0.45 * rays);
+        float anamorphic = exp(-abs(sxy.y) * 46.0) * exp(-abs(sxy.x) * 3.4) * 0.85;
+        vec3 sunCol = vec3(1.0, 0.98, 0.88) * core
+                    + vec3(1.0, 0.70, 0.24) * corona * 0.92
+                    + vec3(1.0, 0.84, 0.52) * anamorphic;
+        col += sunCol * smoothstep(0.48, 0.72, sunDot);
       }
 
-      // 地標 C：極光紫星雲內的亮青星團脈衝（Sector 2: +X 偏右上）
-      vec3 nebKnot = normalize(vec3(0.92, 0.30, -0.24));
-      float knotDot = dot(d, nebKnot);
-      if (knotDot > 0.78) {
-        float kr = acos(clamp(knotDot, -1.0, 1.0));
+      // 地標 C（/images 左右上空）：極光紫星雲雙核心星團脈衝
+      vec3 nebKnot1 = normalize(vec3(0.84, 0.42, -0.34));
+      float kDot1 = dot(d, nebKnot1);
+      if (kDot1 > 0.74) {
+        float kr = acos(clamp(kDot1, -1.0, 1.0));
         float pulse = 0.88 + 0.12 * sin(uTime * 1.6);
-        col += (vec3(0.45, 0.94, 1.0) * exp(-kr * 16.0) * 0.72 + vec3(0.92, 0.56, 1.0) * exp(-kr * 7.5) * 0.45) * pulse;
+        col += (vec3(0.36, 0.95, 1.0) * exp(-kr * 15.0) * 0.92 + vec3(0.94, 0.42, 0.96) * exp(-kr * 6.8) * 0.62) * pulse;
+      }
+      vec3 nebKnot2 = normalize(vec3(0.86, 0.36, 0.34));
+      float kDot2 = dot(d, nebKnot2);
+      if (kDot2 > 0.78) {
+        float kr2 = acos(clamp(kDot2, -1.0, 1.0));
+        col += (vec3(0.98, 0.46, 0.84) * exp(-kr2 * 13.0) * 0.78 + vec3(0.62, 0.36, 1.0) * exp(-kr2 * 6.5) * 0.52);
       }
 
       // 轉動加速時的微妙能量流光
@@ -906,10 +930,16 @@
       sPos[i * 3 + 1] = y * 10.0;
       sPos[i * 3 + 2] = z * 10.0;
 
-      const c = palette[i % palette.length];
-      sCol[i * 3] = c[0];
-      sCol[i * 3 + 1] = c[1];
-      sCol[i * 3 + 2] = c[2];
+      // 依恆星所在天球象限微調色溫，讓四大星空面向的星群光澤各具辨識度
+      const baseC = palette[i % palette.length];
+      let tintR = 1.0, tintG = 1.0, tintB = 1.0;
+      if (z < -0.25) { tintR = 0.78; tintG = 0.96; tintB = 1.0; }       // -Z: 青藍銀河星群
+      else if (x > 0.25) { tintR = 0.96; tintG = 0.78; tintB = 1.0; }   // +X: 極光紫羅蘭星群
+      else if (z > 0.25) { tintR = 0.78; tintG = 0.88; tintB = 1.0; }   // +Z: 電光鈷藍星群
+      else if (x < -0.25) { tintR = 1.0; tintG = 0.88; tintB = 0.68; }  // -X: 琥珀金巨星星群
+      sCol[i * 3] = baseC[0] * 0.62 + tintR * 0.38;
+      sCol[i * 3 + 1] = baseC[1] * 0.62 + tintG * 0.38;
+      sCol[i * 3 + 2] = baseC[2] * 0.62 + tintB * 0.38;
 
       const isBright = i < 48;
       sMeta[i * 3] = isBright ? (11.5 + Math.random() * 8.0) : (1.5 + Math.random() * 2.9);
