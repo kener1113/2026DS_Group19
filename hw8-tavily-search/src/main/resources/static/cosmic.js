@@ -1876,54 +1876,64 @@
     _buildNodes() {
       const N = this.horizon ? 140 : (this.mini ? 40 : 104);
       const golden = Math.PI * (3 - Math.sqrt(5));
-      const labeledIdx = [];
+      const allIdx = [];
+      const now0 = performance.now();
       for (let i = 0; i < N; i++) {
         const y = 1 - (i / (N - 1)) * 2;
         const r = Math.sqrt(Math.max(0, 1 - y * y));
         const theta = golden * i;
         const x = Math.cos(theta) * r;
         const z = Math.sin(theta) * r;
-        const hasLabel = this.horizon ? (i % 3 === 0) : (this.mini ? (i % 5 === 0) : (i % 3 === 0 || i < 12));
-        if (hasLabel) labeledIdx.push(i);
+        allIdx.push(i);
         this.nodes.push({
           x, y, z,
           label: '',
           targetLabel: '',
           isUserKeyword: false,
           morphStart: 0,
-          nextFlip: performance.now() + 1400 + Math.random() * 3600,
+          nextFlip: 0,
           flipFlash: 0
         });
       }
 
-      // 將最近各子分頁的唯一搜尋關鍵字（不同網頁同名僅計算一次）隨機分配至神經網絡球面節點
+      // 所有節點皆可隨機承載文字（取消固定節點限制），並於執行期間持續在全體節點間動態躍遷
       const recentKws = loadRecentKeywords();
       this._userKwSet = new Set(recentKws.map(s => s.toLowerCase()));
-      // Fisher-Yates 隨機打亂文字節點順序，讓搜尋關鍵字自然散落於整顆 3D 球體
-      for (let i = labeledIdx.length - 1; i > 0; i--) {
+      for (let i = allIdx.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        const tmp = labeledIdx[i];
-        labeledIdx[i] = labeledIdx[j];
-        labeledIdx[j] = tmp;
+        const tmp = allIdx[i];
+        allIdx[i] = allIdx[j];
+        allIdx[j] = tmp;
       }
       const fillerPool = MULTILINGUAL_TOKENS.filter(t => !this._userKwSet.has(t.toLowerCase()));
       let fillerCursor = Math.floor(Math.random() * Math.max(1, fillerPool.length));
+      const activeCount = Math.min(N, Math.max(recentKws.length, this.horizon ? 46 : (this.mini ? 10 : 38)));
 
-      for (let k = 0; k < labeledIdx.length; k++) {
-        const node = this.nodes[labeledIdx[k]];
+      for (let k = 0; k < activeCount; k++) {
+        const node = this.nodes[allIdx[k]];
         if (k < recentKws.length) {
           node.label = recentKws[k];
           node.targetLabel = recentKws[k];
           node.isUserKeyword = true;
-          node.nextFlip = Infinity; // 保留使用者最近搜尋關鍵字且全宇宙唯一不重複
+          node.nextFlip = now0 + 4200 + Math.random() * 4800; // 定期隨機躍遷至其他空節點，且全場維持唯一不重複
         } else if (fillerPool.length > 0) {
           const tok = fillerPool[fillerCursor % fillerPool.length];
           fillerCursor++;
           node.label = tok;
           node.targetLabel = tok;
           node.isUserKeyword = false;
+          node.nextFlip = now0 + 1800 + Math.random() * 3400;
         }
       }
+    }
+
+    _pickEmptyNode(excludeIndex) {
+      const empties = [];
+      for (let j = 0; j < this.nodes.length; j++) {
+        if (j !== excludeIndex && !this.nodes[j].label) empties.push(j);
+      }
+      if (!empties.length) return null;
+      return this.nodes[empties[Math.floor(Math.random() * empties.length)]];
     }
 
     _initGL() {
@@ -2499,19 +2509,53 @@
         lctx.textBaseline = 'middle';
         lctx.lineJoin = 'round';
 
-        // 多國語言變換文字＋跨頁唯一最近搜尋關鍵字（放大字級並加柔暗描邊成為球體視覺主體）
+        // 多國語言變換文字＋跨頁唯一最近搜尋關鍵字（在全體節點間動態隨機躍遷出現，不綁定固定節點）
         for (let i = 0; i < this.nodes.length; i++) {
           const n = this.nodes[i];
           if (!n.label) continue;
-          if (!n.isUserKeyword && now >= n.nextFlip) {
-            let pick = MULTILINGUAL_TOKENS[Math.floor(Math.random() * MULTILINGUAL_TOKENS.length)];
-            if (this._userKwSet && this._userKwSet.has(pick.toLowerCase())) {
-              pick = MULTILINGUAL_TOKENS[(i * 11 + 3) % MULTILINGUAL_TOKENS.length];
+          if (now >= n.nextFlip) {
+            const dest = this._pickEmptyNode(i);
+            if (n.isUserKeyword) {
+              if (dest) {
+                dest.label = n.label;
+                dest.targetLabel = n.label;
+                dest.isUserKeyword = true;
+                dest.morphStart = now;
+                dest.flipFlash = 1.0;
+                dest.nextFlip = now + 4500 + Math.random() * 4800;
+                n.label = '';
+                n.targetLabel = '';
+                n.isUserKeyword = false;
+                n.morphStart = 0;
+                n.flipFlash = 0;
+                continue;
+              } else {
+                n.nextFlip = now + 4500 + Math.random() * 4800;
+              }
+            } else {
+              let pick = MULTILINGUAL_TOKENS[Math.floor(Math.random() * MULTILINGUAL_TOKENS.length)];
+              if (this._userKwSet && this._userKwSet.has(pick.toLowerCase())) {
+                pick = MULTILINGUAL_TOKENS[(i * 11 + 3) % MULTILINGUAL_TOKENS.length];
+              }
+              if (dest) {
+                dest.label = pick;
+                dest.targetLabel = pick;
+                dest.isUserKeyword = false;
+                dest.morphStart = now;
+                dest.flipFlash = 1.0;
+                dest.nextFlip = now + 2200 + Math.random() * 3400;
+                n.label = '';
+                n.targetLabel = '';
+                n.morphStart = 0;
+                n.flipFlash = 0;
+                continue;
+              } else {
+                n.targetLabel = pick;
+                n.morphStart = now;
+                n.nextFlip = now + 2200 + Math.random() * 3400;
+                n.flipFlash = 1.0;
+              }
             }
-            n.targetLabel = pick;
-            n.morphStart = now;
-            n.nextFlip = now + 2000 + Math.random() * 3200;
-            n.flipFlash = 1.0;
           }
           if (n.flipFlash > 0) n.flipFlash = Math.max(0, n.flipFlash - dt * 2.2);
 
@@ -3587,6 +3631,11 @@
     document.querySelectorAll('[data-replay-awakening]').forEach(btn => {
       btn.addEventListener('click', () => {
         awakening.open({ forceSimulate: false });
+      });
+    });
+    document.querySelectorAll('[data-go-hub]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        warpNavigate('/', 'hub', false);
       });
     });
 
