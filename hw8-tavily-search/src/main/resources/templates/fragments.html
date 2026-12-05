@@ -11,28 +11,21 @@
   <div class="horizon-sat-layer" id="planet-horizon-sats"></div>
   <div class="horizon-turn-controls">
     <button type="button" class="orbital-turn-btn" data-turn-horizon="-1" aria-label="逆時針轉動地平線星軌">◀</button>
+    <button type="button" class="orbital-turn-btn orbital-home-btn" data-replay-awakening="true" aria-label="開啟啟動畫面" title="啟動畫面">⌂</button>
     <button type="button" class="orbital-turn-btn" data-turn-horizon="1" aria-label="順時針轉動地平線星軌">▶</button>
   </div>
 </div>
 <div id="warp-transition" aria-hidden="true"></div>
 </th:block>
 
-<!-- 極簡右上角隱藏下拉式系統選單（預設僅顯示低調狀態膠囊，懸停或點擊下拉展開「啟動畫面」） -->
-<nav class="modes" th:fragment="modes(active, q)" aria-label="星際控制台">
+<!-- 極簡右上角狀態顯示（啟動畫面按鈕已整合至右下角左右鍵中間的 Home 鍵） -->
+<nav class="modes" th:fragment="modes(active, q)" aria-label="星際狀態列">
   <div class="modes-tools">
     <span class="demo-flag" th:if="${demoMode == 'REPLAY'}" title="不連網，使用彩排時錄下的存檔">● 離線重播模式</span>
     <span class="demo-flag rec" th:if="${demoMode == 'RECORD'}" title="即時連網，並把結果存檔供離線重播">● 錄製中</span>
-    <div class="sys-dropdown" id="sys-dropdown">
-      <button type="button" class="api-pill sys-dropdown-trigger" id="sys-dropdown-trigger" aria-haspopup="true" aria-expanded="false" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiReady} ? 'Tavily API 已連線就緒（點擊或懸停開啟選單）' : '尚未設定 TAVILY_API_KEY（點擊或懸停開啟選單）'">
-        <i class="dot"></i><span th:text="|API ${apiState}|">API STANDBY</span><span class="sys-caret" aria-hidden="true">▾</span>
-      </button>
-      <div class="sys-dropdown-panel" role="menu" aria-label="系統控制選單">
-        <button type="button" class="sys-menu-item" role="menuitem" data-replay-awakening="true">
-          <span class="sys-menu-icon" aria-hidden="true">👁</span>
-          <span>啟動畫面</span>
-        </button>
-      </div>
-    </div>
+    <span class="api-pill" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiReady} ? 'Tavily API 已連線就緒' : '尚未設定 TAVILY_API_KEY，等待設定後重啟'">
+      <i class="dot"></i><span th:text="|API ${apiState}|">API STANDBY</span>
+    </span>
   </div>
 </nav>
 </body></html>
