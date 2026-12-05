@@ -12,7 +12,7 @@
     'Veritas', 'Imago', 'Lumen', 'Clavis', 'Netz', 'Étoile'
   ];
 
-  // 四個子分頁以寫實 3D 透視玻璃網頁形式固定環繞在 3D 神經行星四周；唯有轉動球體才同步 3D 環繞
+  // 四個子分頁以緊密曲面光學玻璃環形式包圍在 3D 神經行星赤道四周（自然沿環切面彎曲並隨星體 3D 公轉）
   const SATELLITES_DEF = [
     {
       id: 'search',
@@ -24,8 +24,8 @@
       color: '#5ce1e6',
       rgb: [0.36, 0.88, 0.90],
       glow: 'rgba(92, 225, 230, 0.5)',
-      baseAngle: -0.72,
-      elevY: 0.34,
+      baseAngle: -Math.PI * 0.25,
+      elevY: 0.0,
       previewHtml: `
         <div class="mini-search-input"><span>白貓 蛤 梗圖…</span><span class="mini-search-btn"></span></div>
         <div class="mini-res-row"><span></span><span style="width:94%"></span></div>
@@ -41,8 +41,8 @@
       color: '#c084fc',
       rgb: [0.75, 0.52, 0.99],
       glow: 'rgba(192, 132, 252, 0.52)',
-      baseAngle: 0.85,
-      elevY: 0.28,
+      baseAngle: Math.PI * 0.25,
+      elevY: 0.0,
       previewHtml: `
         <div class="mini-img-grid">
           <div class="mini-img-tile" data-rank="#1"></div>
@@ -60,8 +60,8 @@
       color: '#60a5fa',
       rgb: [0.38, 0.65, 0.98],
       glow: 'rgba(96, 165, 250, 0.5)',
-      baseAngle: 2.42,
-      elevY: -0.34,
+      baseAngle: Math.PI * 0.75,
+      elevY: 0.0,
       previewHtml: `
         <svg class="mini-bfs-svg" viewBox="0 0 140 42" xmlns="http://www.w3.org/2000/svg">
           <g stroke="rgba(96,165,250,0.55)" stroke-width="1.1" fill="none">
@@ -87,8 +87,8 @@
       color: '#fbbf24',
       rgb: [0.98, 0.75, 0.14],
       glow: 'rgba(251, 191, 36, 0.5)',
-      baseAngle: 3.99,
-      elevY: -0.30,
+      baseAngle: Math.PI * 1.25,
+      elevY: 0.0,
       previewHtml: `
         <div class="mini-rank-row"><span>#1</span><span class="mini-rank-bar"><i style="width:92%"></i></span><span>14.4</span></div>
         <div class="mini-rank-row"><span>#2</span><span class="mini-rank-bar"><i style="width:68%"></i></span><span>9.6</span></div>
@@ -949,7 +949,7 @@
       col += amberNeb * wAmber * (0.34 + smoothstep(0.22, 0.76, n1) * 0.74) * (1.0 - dust * 0.34);
 
       // 地標 A（/sites 右上空）：廣義相對論史瓦西測地線光線追蹤寫實黑洞（Interstellar Gargantua 級物理吸積盤、愛因斯坦光子環、都卜勒紅藍移與重力透鏡彎折背景星光）
-      vec3 bhDir = normalize(vec3(-0.36, 0.06, 0.93));
+      vec3 bhDir = normalize(vec3(-0.46, 0.08, 0.88));
       float bhDot = dot(d, bhDir);
       if (bhDot > 0.70) {
         vec3 bhU = normalize(cross(vec3(0.0, 1.0, 0.0), bhDir));
@@ -1209,8 +1209,8 @@
       [1.0, 0.82, 0.64],
       [0.82, 0.74, 1.0]
     ];
-    const bhLen = Math.hypot(-0.36, 0.06, 0.93);
-    const bhX = -0.36 / bhLen, bhY = 0.06 / bhLen, bhZ = 0.93 / bhLen;
+    const bhLen = Math.hypot(-0.46, 0.08, 0.88);
+    const bhX = -0.46 / bhLen, bhY = 0.08 / bhLen, bhZ = 0.88 / bhLen;
     for (let i = 0; i < STAR_COUNT; i++) {
       let x = 0, y = 0, z = 0;
       for (let tries = 0; tries < 6; tries++) {
@@ -1639,6 +1639,7 @@
           a.innerHTML = `
             <div class="sat-card-spin">
               <div class="sat-card-face sat-card-front">
+                <span class="sat-ring-rail top" aria-hidden="true"></span>
                 <div class="sat-page-bar">
                   <span class="sat-dots"><i></i><i></i><i></i></span>
                   <span class="sat-url-pill">${def.urlLabel}</span>
@@ -1650,11 +1651,14 @@
                   <div class="sat-page-desc">${def.sub}</div>
                   <div class="sat-preview">${def.previewHtml}</div>
                 </div>
+                <span class="sat-ring-rail bottom" aria-hidden="true"></span>
               </div>
               <div class="sat-card-face sat-card-back" aria-hidden="true">
+                <span class="sat-ring-rail top"></span>
                 <div class="sat-back-ring"></div>
                 <div class="sat-back-title">${def.title}</div>
                 <div class="sat-back-route">${def.urlLabel}</div>
+                <span class="sat-ring-rail bottom"></span>
               </div>
             </div>`;
         }
@@ -1726,9 +1730,8 @@
         ));
         // 子分頁：拖曳空白處可轉動地平線星球與 360° 星海；直接點擊底右星球本身則躍遷返回主頁 /
         document.addEventListener('pointerdown', (e) => {
-          const hubModal = document.getElementById('hub-modal');
           const awake = document.getElementById('awakening-stage');
-          if ((hubModal && hubModal.classList.contains('open')) || (awake && awake.classList.contains('active'))) return;
+          if (awake && awake.classList.contains('active')) return;
           if (isInteractiveEl(e.target)) return;
           this.dragging = true;
           this.dragMoved = 0;
@@ -1741,9 +1744,8 @@
         });
         window.addEventListener('pointermove', (e) => {
           if (!this.dragging) {
-            const hubModal = document.getElementById('hub-modal');
             const awake = document.getElementById('awakening-stage');
-            if ((hubModal && hubModal.classList.contains('open')) || (awake && awake.classList.contains('active'))) {
+            if (awake && awake.classList.contains('active')) {
               document.body.style.cursor = '';
               return;
             }
@@ -1774,9 +1776,8 @@
         window.addEventListener('pointercancel', endDrag);
 
         window.addEventListener('wheel', (e) => {
-          const hubModal = document.getElementById('hub-modal');
           const awake = document.getElementById('awakening-stage');
-          if ((hubModal && hubModal.classList.contains('open')) || (awake && awake.classList.contains('active'))) return;
+          if (awake && awake.classList.contains('active')) return;
           if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
             e.preventDefault();
             this.targetRotY = null;
@@ -2053,31 +2054,27 @@
         lctx.textAlign = 'center';
         lctx.textBaseline = 'middle';
 
-        // 牽引光線連接 3D 球面錨點與前景卡片（horizon 模式無周圍卡片）
+        // 3D 赤道雙光軌環（精準包圍神經網絡行星，銜接四片緊密曲面子分頁成為完整環帶）
         if (!this.horizon) {
-          for (const def of SATELLITES_DEF) {
-            const rOrb = 2.28;
-            const sx3 = Math.sin(def.baseAngle) * rOrb;
-            const sy3 = def.elevY;
-            const sz3 = Math.cos(def.baseAngle) * rOrb;
-            const pCard = this._projectToScreen(satMvp, satModelView, sx3, sy3, sz3);
-            const pSurf = this._projectToScreen(satMvp, satModelView, sx3 / rOrb * 1.08, sy3 * 0.45, sz3 / rOrb * 1.08);
-            const isFront = pCard.vz > -this.camDist;
-            if (!isFront) continue;
-            const grad = lctx.createLinearGradient(pSurf.sx, pSurf.sy, pCard.sx, pCard.sy);
-            grad.addColorStop(0, 'rgba(155, 232, 255, 0.12)');
-            grad.addColorStop(1, def.color + '88');
-            lctx.strokeStyle = grad;
-            lctx.lineWidth = 1.1;
-            lctx.beginPath();
-            lctx.moveTo(pSurf.sx, pSurf.sy);
-            lctx.lineTo(pCard.sx, pCard.sy);
-            lctx.stroke();
-
-            lctx.fillStyle = def.color;
-            lctx.beginPath();
-            lctx.arc(pSurf.sx, pSurf.sy, 2.3, 0, Math.PI * 2);
-            lctx.fill();
+          const rRing = 1.54;
+          const railOffsets = [-0.36, 0.36];
+          const segs = 72;
+          for (const ryOff of railOffsets) {
+            for (let k = 0; k < segs; k++) {
+              const a0 = (k / segs) * Math.PI * 2;
+              const a1 = ((k + 1) / segs) * Math.PI * 2;
+              const p0 = this._projectToScreen(satMvp, satModelView, Math.sin(a0) * rRing, ryOff, Math.cos(a0) * rRing);
+              const p1 = this._projectToScreen(satMvp, satModelView, Math.sin(a1) * rRing, ryOff, Math.cos(a1) * rRing);
+              const midZ = (p0.vz + p1.vz) * 0.5 + this.camDist;
+              if (midZ < -0.05) continue; // 前半弧於球前發光（後半弧自然藏於星球背面）
+              const frontFade = Math.max(0, Math.min(1, (midZ + 0.05) / (rRing + 0.1)));
+              lctx.strokeStyle = `rgba(116, 232, 255, ${(0.12 + frontFade * 0.42).toFixed(3)})`;
+              lctx.lineWidth = 1.15 + frontFade * 0.7;
+              lctx.beginPath();
+              lctx.moveTo(p0.sx, p0.sy);
+              lctx.lineTo(p1.sx, p1.sy);
+              lctx.stroke();
+            }
           }
         }
 
@@ -2170,7 +2167,8 @@
             item.el.style.zIndex = String(42 + Math.round(depthNorm * 14));
           }
         } else {
-          const rOrb = 2.28;
+          const rOrb = 1.54;
+          const tiltXDeg = -(this.rotX * 180) / Math.PI;
           for (let sIdx = 0; sIdx < this.satEls.length; sIdx++) {
             const item = this.satEls[sIdx];
             const def = item.def;
@@ -2182,30 +2180,28 @@
             const relZ = p.vz + this.camDist; // > 0 在球體前方，< 0 在球體後方！
             const depthNorm = Math.max(0, Math.min(1, (relZ + rOrb) / (rOrb * 2)));
 
-            const padX = Math.min(162, this.w * 0.20);
-            const padY = Math.min(122, this.h * 0.22);
-            const cxCard = Math.max(padX, Math.min(this.w - padX, p.sx));
-            const cyCard = Math.max(padY, Math.min(this.h - padY, p.sy));
+            const cxCard = Math.max(54, Math.min(this.w - 54, p.sx));
+            const cyCard = Math.max(76, Math.min(this.h - 76, p.sy));
 
-            const cardScale = 0.76 + depthNorm * 0.34;
-            const isFront = relZ >= -0.08;
-            // 公轉全程保持頁面正面朝向使用者（僅帶柔和立體視差與微幅浮動傾斜，滑鼠移入自動回正）
-            const gentleSwayY = item.hovered ? 0 : Math.sin(tSec * 1.15 + sIdx * 1.55) * 4.0;
-            const gentleSwayX = item.hovered ? 0 : Math.cos(tSec * 0.92 + sIdx * 1.85) * 2.5;
-            const baseYaw = item.hovered ? 0 : -Math.max(-10, Math.min(10, (p.vx / rOrb) * 9));
-            const basePitch = item.hovered ? 0 : Math.max(-7, Math.min(7, (p.vy / rOrb) * 7));
-            const finalYaw = baseYaw + gentleSwayY + item.hoverTiltY;
-            const finalPitch = basePitch + gentleSwayX + item.hoverTiltX;
-            const depthBlur = isFront ? 0 : ((1 - depthNorm) * 1.6);
-            const bright = 0.70 + depthNorm * 0.34;
+            // 沿圓環切面 360° 自然包圍中央神經網絡球（取消強制面向使用者，隨公轉與球面傾角貼合環面！）
+            const theta = def.baseAngle + this.rotY + this.orbitPhase;
+            const tangentYawDeg = (theta * 180) / Math.PI;
+            const cardScale = (0.78 + depthNorm * 0.30) * (item.hovered ? 1.04 : 1.0);
+            const isFront = relZ >= -0.06;
+            const hoverPitch = item.hovered ? item.hoverTiltX * 0.35 : 0;
+            const hoverYaw = item.hovered ? item.hoverTiltY * 0.35 : 0;
+            const depthBlur = isFront ? 0 : ((1 - depthNorm) * 1.4);
+            const bright = 0.72 + depthNorm * 0.34;
 
             item.el.style.transform =
               `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) scale(${cardScale.toFixed(3)})`;
             if (item.spinEl) {
               item.spinEl.style.transform =
-                `perspective(1050px) rotateY(${finalYaw.toFixed(1)}deg) rotateX(${finalPitch.toFixed(1)}deg)`;
+                `perspective(960px) rotateX(${(tiltXDeg + hoverPitch).toFixed(1)}deg) rotateY(${(tangentYawDeg + hoverYaw).toFixed(1)}deg)`;
+              // 動態曲面高光帶隨環面切角滑動，呈現真實圓柱曲面玻璃反光
+              item.spinEl.style.setProperty('--curve-light', `${(50 - Math.sin(theta) * 32).toFixed(1)}%`);
             }
-            item.el.style.opacity = (0.56 + depthNorm * 0.44).toFixed(2);
+            item.el.style.opacity = (0.58 + depthNorm * 0.42).toFixed(2);
             item.el.style.filter = depthBlur > 0.15
               ? `blur(${depthBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`
               : `brightness(${bright.toFixed(2)})`;
@@ -2242,7 +2238,15 @@
       <div class="welcome-typewriter" id="welcome-typewriter" aria-live="polite">
         <span class="wt-text" id="wt-text"></span><span class="wt-cursor" aria-hidden="true"></span>
       </div>
-      <button type="button" class="awakening-skip" id="awakening-skip-btn">SKIP [ESC]</button>
+      <div class="boot-hmenu" id="boot-hmenu" aria-label="啟動選單">
+        <div class="boot-hmenu-tray" role="menu">
+          <button type="button" class="boot-hmenu-btn primary" id="boot-preview-btn" role="menuitem">▶ 預覽啟動動畫</button>
+          <button type="button" class="boot-hmenu-btn" id="boot-enter-btn" role="menuitem">直接進入 ↗</button>
+        </div>
+        <button type="button" class="boot-hmenu-toggle" id="boot-hmenu-toggle" aria-expanded="false" aria-label="展開右上角選單" title="展開選單（預覽動畫／直接進入）">
+          <span class="hmenu-arrow" aria-hidden="true">‹</span>
+        </button>
+      </div>
       <aside class="boot-console" aria-live="polite">
         <div class="boot-kicker" id="boot-kicker-text">MEMEDETECTIVE // SYSTEM INIT<span class="boot-cursor"></span></div>
         <h2 class="boot-title is-standby" id="boot-title-text">系統<span>尚未啟動</span></h2>
@@ -2254,10 +2258,6 @@
           <div class="boot-log-line" data-step="4"><span>[04] TAVILY_API_KEY</span><span id="boot-api-status" class="warn">CHECKING…</span></div>
           <div class="boot-log-line" data-step="5"><span>[05] SEARCH SERVICE UPLINK</span><span id="boot-eye-status" class="err">OFFLINE</span></div>
           <div class="boot-progress-wrap"><div class="boot-progress-bar" id="boot-progress-bar"></div></div>
-        </div>
-        <div class="boot-actions" id="boot-actions">
-          <button type="button" id="boot-preview-btn">預覽啟動動畫</button>
-          <button type="button" class="ghost" id="boot-enter-btn">直接進入介面</button>
         </div>
       </aside>
     `;
@@ -2877,9 +2877,11 @@
       const eyeEl = document.getElementById('boot-eye-status');
       const bar = document.getElementById('boot-progress-bar');
       const subText = document.getElementById('boot-sub-text');
-      const actions = document.getElementById('boot-actions');
+      const hmenu = document.getElementById('boot-hmenu');
+      const hmenuToggle = document.getElementById('boot-hmenu-toggle');
 
-      if (actions) actions.style.opacity = '0.35';
+      if (hmenu) hmenu.classList.remove('is-open');
+      if (hmenuToggle) hmenuToggle.setAttribute('aria-expanded', 'false');
       if (subText) subText.textContent = '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
       if (titleEl) cancelTitleMorph = cipherMorphTitle(titleEl, '已成功', '連上系統', 1020);
       if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 520); }
@@ -2905,7 +2907,21 @@
         stage = buildAwakeningOverlay();
         canvas = document.getElementById('awakening-portal-canvas');
         ctx = canvas.getContext('2d');
-        document.getElementById('awakening-skip-btn').addEventListener('click', close);
+        const hmenu = document.getElementById('boot-hmenu');
+        const hmenuToggle = document.getElementById('boot-hmenu-toggle');
+        if (hmenu && hmenuToggle) {
+          hmenuToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isOpen = hmenu.classList.toggle('is-open');
+            hmenuToggle.setAttribute('aria-expanded', String(isOpen));
+          });
+          stage.addEventListener('click', (e) => {
+            if (!hmenu.contains(e.target) && hmenu.classList.contains('is-open')) {
+              hmenu.classList.remove('is-open');
+              hmenuToggle.setAttribute('aria-expanded', 'false');
+            }
+          });
+        }
         document.getElementById('boot-enter-btn').addEventListener('click', close);
         document.getElementById('boot-preview-btn').addEventListener('click', () => {
           runAwakenSequence('DEMO PREVIEW ✓');
@@ -2942,8 +2958,10 @@
       }
       const bar = document.getElementById('boot-progress-bar');
       if (bar) bar.style.width = '22%';
-      const actions = document.getElementById('boot-actions');
-      if (actions) actions.style.opacity = '1';
+      const hmenu = document.getElementById('boot-hmenu');
+      const hmenuToggle = document.getElementById('boot-hmenu-toggle');
+      if (hmenu) hmenu.classList.remove('is-open');
+      if (hmenuToggle) hmenuToggle.setAttribute('aria-expanded', 'false');
       stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.remove('lit'));
 
       startLoop();
@@ -3027,8 +3045,6 @@
       sites: Math.PI,
       pages: -Math.PI / 2
     };
-    const hubModal = document.getElementById('hub-modal');
-    const isModalOpen = () => !!(hubModal && hubModal.classList.contains('open'));
     const hasPanorama = !!(bgSky && typeof bgSky.setAngles === 'function');
     const horizonGl = document.getElementById('planet-horizon-gl');
     const horizonLabels = document.getElementById('planet-horizon-labels');
@@ -3047,7 +3063,7 @@
         hasDynamicSky: hasPanorama,
         dynamicTint: true,
         tint: SUB_ORB_TINTS[activePageName] || [0.42, 0.90, 1.0],
-        onRotate: hasPanorama ? (ry, rx, spd) => { if (!isModalOpen()) bgSky.setAngles(ry, rx, spd); } : null
+        onRotate: hasPanorama ? (ry, rx, spd) => bgSky.setAngles(ry, rx, spd) : null
       });
       document.querySelectorAll('[data-turn-horizon]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3080,7 +3096,7 @@
         stageEl: document.querySelector('.hub-only-main') || inlineCanvas.parentElement,
         hasDynamicSky: hasPanorama,
         dynamicTint: true,
-        onRotate: hasPanorama ? (ry, rx, spd) => { if (!isModalOpen()) bgSky.setAngles(ry, rx, spd); } : null
+        onRotate: hasPanorama ? (ry, rx, spd) => bgSky.setAngles(ry, rx, spd) : null
       });
       document.querySelectorAll('[data-turn-inline]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -3089,44 +3105,33 @@
       });
     }
 
-    let modalCosmos = null;
-    function openHubModal() {
-      if (!hubModal) return;
-      hubModal.classList.add('open');
-      const mc = document.getElementById('orbital-globe-modal');
-      const ml = document.getElementById('orbital-labels-modal');
-      const ms = document.getElementById('orbital-sats-modal');
-      if (mc && ms && !modalCosmos) {
-        modalCosmos = new OrbitalCosmos3D(mc, {
-          labelCanvas: ml,
-          satLayer: ms,
-          hasDynamicSky: hasPanorama,
-          dynamicTint: true,
-          onRotate: hasPanorama ? (ry, rx, spd) => { if (isModalOpen()) bgSky.setAngles(ry, rx, spd); } : null
-        });
-        document.querySelectorAll('[data-turn-modal]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            modalCosmos.turnBy(Number(btn.dataset.turnModal) * (Math.PI / 2));
-          });
-        });
-      } else if (modalCosmos) {
-        modalCosmos.resize();
-      }
+    // 右上角隱藏下拉式系統選單（支援點擊切換、外部點擊關閉與 ESC 收合）
+    const sysDropdown = document.getElementById('sys-dropdown');
+    const sysTrigger = document.getElementById('sys-dropdown-trigger');
+    function closeSysDropdown() {
+      if (sysDropdown) sysDropdown.classList.remove('is-open');
+      if (sysTrigger) sysTrigger.setAttribute('aria-expanded', 'false');
     }
-    function closeHubModal() {
-      if (hubModal) hubModal.classList.remove('open');
-    }
-    document.querySelectorAll('[data-open-hub]').forEach(btn => btn.addEventListener('click', openHubModal));
-    const closeHubBtn = document.getElementById('hub-modal-close');
-    if (closeHubBtn) closeHubBtn.addEventListener('click', closeHubModal);
-    if (hubModal) {
-      hubModal.addEventListener('click', (e) => { if (e.target === hubModal) closeHubModal(); });
-      window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeHubModal(); });
+    if (sysDropdown && sysTrigger) {
+      sysTrigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = sysDropdown.classList.toggle('is-open');
+        sysTrigger.setAttribute('aria-expanded', String(isOpen));
+      });
+      document.addEventListener('click', (e) => {
+        if (!sysDropdown.contains(e.target)) closeSysDropdown();
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeSysDropdown();
+      });
     }
 
     const awakening = createAwakeningController({ getInlineCosmos: () => inlineCosmos || horizonCosmos });
     document.querySelectorAll('[data-replay-awakening]').forEach(btn => {
-      btn.addEventListener('click', () => awakening.open({ forceSimulate: false }));
+      btn.addEventListener('click', () => {
+        closeSysDropdown();
+        awakening.open({ forceSimulate: false });
+      });
     });
 
     const page = document.body.dataset.page || '';

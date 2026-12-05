@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><body>
-<!-- 全站共用深空背景層、躍遷層與彈出式 3D 星圖中樞 -->
+<!-- 全站共用深空背景層、底右星球地平線切換座與躍遷層 -->
 <th:block th:fragment="cosmic-shell">
 <canvas id="starfield-canvas" aria-hidden="true"></canvas>
 <div class="planet-horizon-layer" aria-hidden="true">
@@ -15,32 +15,24 @@
   </div>
 </div>
 <div id="warp-transition" aria-hidden="true"></div>
-<div class="hub-modal" id="hub-modal" role="dialog" aria-modal="true" aria-label="多語文字神經行星與四張 3D 搜尋衛星分頁">
-  <div class="hub-modal-inner">
-    <button type="button" class="cosmic-btn hub-modal-close" id="hub-modal-close">✕ 關閉 [ESC]</button>
-    <div class="orbital-stage">
-      <canvas class="globe-canvas" id="orbital-globe-modal"></canvas>
-      <canvas class="label-canvas" id="orbital-labels-modal" aria-hidden="true"></canvas>
-      <div class="sat-layer" id="orbital-sats-modal"></div>
-      <div class="orbital-hud-bottom only-controls">
-        <span class="orbital-turn-controls">
-          <button type="button" class="orbital-turn-btn" data-turn-modal="-1" aria-label="逆時針轉動">◀</button>
-          <button type="button" class="orbital-turn-btn" data-turn-modal="1" aria-label="順時針轉動">▶</button>
-        </span>
-      </div>
-    </div>
-  </div>
-</div>
 </th:block>
 
-<!-- 極簡控制列：只保留實質功能（API 狀態、星圖中樞切換、覺醒演出重播與 Demo 模式標記） -->
+<!-- 極簡右上角隱藏下拉式系統選單（預設僅顯示低調狀態膠囊，懸停或點擊下拉展開「啟動畫面」） -->
 <nav class="modes" th:fragment="modes(active, q)" aria-label="星際控制台">
   <div class="modes-tools">
-    <span class="api-pill" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiReady} ? 'Tavily API 已連線就緒' : '尚未設定 TAVILY_API_KEY，等待設定後重啟'"><i class="dot"></i><span th:text="|API ${apiState}|">API STANDBY</span></span>
-    <button type="button" class="cosmic-btn primary" data-open-hub="true" title="開啟 3D 多語文字神經行星與四張衛星分頁切換">🪐 星圖中樞</button>
-    <button type="button" class="cosmic-btn" data-replay-awakening="true" title="檢視啟動狀態與開場動畫">👁 啟動畫面</button>
     <span class="demo-flag" th:if="${demoMode == 'REPLAY'}" title="不連網，使用彩排時錄下的存檔">● 離線重播模式</span>
     <span class="demo-flag rec" th:if="${demoMode == 'RECORD'}" title="即時連網，並把結果存檔供離線重播">● 錄製中</span>
+    <div class="sys-dropdown" id="sys-dropdown">
+      <button type="button" class="api-pill sys-dropdown-trigger" id="sys-dropdown-trigger" aria-haspopup="true" aria-expanded="false" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiReady} ? 'Tavily API 已連線就緒（點擊或懸停開啟選單）' : '尚未設定 TAVILY_API_KEY（點擊或懸停開啟選單）'">
+        <i class="dot"></i><span th:text="|API ${apiState}|">API STANDBY</span><span class="sys-caret" aria-hidden="true">▾</span>
+      </button>
+      <div class="sys-dropdown-panel" role="menu" aria-label="系統控制選單">
+        <button type="button" class="sys-menu-item" role="menuitem" data-replay-awakening="true">
+          <span class="sys-menu-icon" aria-hidden="true">👁</span>
+          <span>啟動畫面</span>
+        </button>
+      </div>
+    </div>
   </div>
 </nav>
 </body></html>
