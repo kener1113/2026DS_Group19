@@ -2804,19 +2804,19 @@
 
   function createAwakeningController(hooks = {}) {
     const getInlineCosmos = typeof hooks.getInlineCosmos === 'function' ? hooks.getInlineCosmos : () => null;
-    // 高精細紫魅星瞳透明背景正面雙眸 PNG（1351x291，純雙眸無髮絲皮膚、背景 100% 透明融入星空）右側虹膜精準座標
+    // 高精細金屬銀睫星瞳透明背景正面雙眸 PNG（1351x291，右眼虹膜本體已精準挖空、上銀睫完整覆蓋）右側虹膜座標
     const EYES_ASPECT = 1351 / 291;
-    const EYE_U = 0.7795;
-    const EYE_V = 0.5740;
-    const EYE_RX = 0.0645;
-    const EYE_RY = 0.2580;
+    const EYE_U = 0.7745;
+    const EYE_V = 0.5620;
+    const EYE_RX = 0.0785;
+    const EYE_RY = 0.3320;
     const WELCOME_MSG = '歡迎回來，迷因偵探';
 
-    // 預載透明背景紫魅星瞳閉眼／睜眼高清 PNG（附版本參數避免瀏覽器快取舊圖）
+    // 預載透明背景金屬銀睫閉眼／挖空右眼睜眼高清 PNG（附版本參數避免瀏覽器快取舊圖）
     const imgClosed = new Image();
-    imgClosed.src = '/img/eyes-front-closed.png?v=4';
+    imgClosed.src = '/img/eyes-front-closed.png?v=5';
     const imgOpen = new Image();
-    imgOpen.src = '/img/eyes-front-open.png?v=4';
+    imgOpen.src = '/img/eyes-front-open.png?v=5';
 
     let stage = null;
     let canvas = null;
@@ -3129,19 +3129,7 @@
           ctx.fill();
         }
 
-        // 正面雙眸特寫：僅在打字機消散後浮現於畫面正中央，先閉眼再睜眼
-        if (eyesPresence > 0.004) {
-          if (openMix < 0.995) {
-            ctx.globalAlpha = veilAlpha * eyesPresence * (1 - openMix * 0.92);
-            drawCroppedImage(ctx, imgClosed, drawX, drawY, drawW, drawH, W, H);
-          }
-          if (openMix > 0.005) {
-            ctx.globalAlpha = veilAlpha * eyesPresence * openMix;
-            drawCroppedImage(ctx, imgOpen, drawX, drawY, drawW, drawH, W, H);
-          }
-        }
-
-        // 睜眼後於右眼虹膜精準切出柔邊透明傳送門，讓底層真實神經網絡頁直接現身右眼之中！
+        // 先於深空黑幕遮罩上挖開右眼洞口（在繪製雙眸 PNG 之前挖空黑幕，確保銀色上睫毛與眼瞼完整保留覆蓋在星球前！）
         if (portalOpen > 0.004 && eyesPresence > 0.2) {
           const rx = Math.max(1, drawW * EYE_RX * portalOpen * portalBoost);
           const ry = Math.max(1, drawH * EYE_RY * portalOpen * portalBoost);
@@ -3152,8 +3140,8 @@
           ctx.scale(rx, ry);
           const hole = ctx.createRadialGradient(0, 0, 0.0, 0, 0, 1.0);
           hole.addColorStop(0.0, 'rgba(0,0,0,1)');
-          hole.addColorStop(0.76, 'rgba(0,0,0,1)');
-          hole.addColorStop(0.92, 'rgba(0,0,0,0.68)');
+          hole.addColorStop(0.84, 'rgba(0,0,0,1)');
+          hole.addColorStop(0.96, 'rgba(0,0,0,0.72)');
           hole.addColorStop(1.0, 'rgba(0,0,0,0)');
           ctx.fillStyle = hole;
           ctx.beginPath();
@@ -3161,74 +3149,126 @@
           ctx.fill();
           ctx.restore();
         }
+
+        // 正面銀睫雙眸特寫（右眼虹膜已於透明 PNG 精準挖空，自然覆蓋於黑幕洞口之上，上眼瞼與銀睫真實框住眼內星球！）
+        if (eyesPresence > 0.004) {
+          ctx.globalCompositeOperation = 'source-over';
+          if (openMix < 0.995) {
+            ctx.globalAlpha = veilAlpha * eyesPresence * (1 - openMix * 0.92);
+            drawCroppedImage(ctx, imgClosed, drawX, drawY, drawW, drawH, W, H);
+          }
+          if (openMix > 0.005) {
+            ctx.globalAlpha = veilAlpha * eyesPresence * openMix;
+            drawCroppedImage(ctx, imgOpen, drawX, drawY, drawW, drawH, W, H);
+          }
+        }
         ctx.restore();
       }
 
-      // 層 2：右眼虹膜寶石光圈、動漫角膜高光與睜眼瞬間橫向變形光束
+      // 層 2：右眼曲面角膜玻璃倒映質感（上眼瞼投影、球面角膜深度漸層、水潤下月牙微光與對應左眼的雙重高光點）
       if (eyesPresence > 0.2 && (irisGlowAlpha > 0.004 || anamorphicFlash > 0.004)) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
         const rx = Math.max(1, drawW * EYE_RX * Math.max(0.15, portalOpen) * portalBoost);
         const ry = Math.max(1, drawH * EYE_RY * Math.max(0.15, portalOpen) * portalBoost);
 
         if (irisGlowAlpha > 0.004) {
           ctx.save();
+          // 裁切於右眼挖空虹膜內，為底層真實神經網絡球覆上立體透明角膜倒映光影
+          ctx.beginPath();
+          ctx.ellipse(camCenterX, camCenterY, rx * 0.96, ry * 0.96, 0, 0, Math.PI * 2);
+          ctx.clip();
+
+          // 2A. 球面角膜邊緣景深暗暈（讓星球宛如內嵌於立體透明水潤眼球內部）
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.save();
           ctx.translate(camCenterX, camCenterY);
-          ctx.scale(rx * 1.16, ry * 1.16);
-          const rim = ctx.createRadialGradient(0, 0, 0.62, 0, 0, 1.0);
-          rim.addColorStop(0, 'rgba(92, 225, 230, 0)');
-          rim.addColorStop(0.56, `rgba(92, 235, 255, ${(irisGlowAlpha * 0.44).toFixed(3)})`);
-          rim.addColorStop(0.82, `rgba(218, 128, 255, ${(irisGlowAlpha * 0.34).toFixed(3)})`);
-          rim.addColorStop(1, 'rgba(192, 92, 252, 0)');
+          ctx.scale(rx, ry);
+          const depthGrad = ctx.createRadialGradient(0, 0.06, 0.45, 0, 0, 1.0);
+          depthGrad.addColorStop(0.0, 'rgba(6, 18, 42, 0)');
+          depthGrad.addColorStop(0.68, `rgba(12, 34, 72, ${(irisGlowAlpha * 0.22).toFixed(3)})`);
+          depthGrad.addColorStop(0.88, `rgba(8, 22, 54, ${(irisGlowAlpha * 0.50).toFixed(3)})`);
+          depthGrad.addColorStop(1.0, `rgba(3, 8, 22, ${(irisGlowAlpha * 0.78).toFixed(3)})`);
+          ctx.fillStyle = depthGrad;
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // 2B. 上眼瞼投射至角膜上緣的真實弧形暗影（核心倒映立體感關鍵！）
+          const lidGrad = ctx.createLinearGradient(camCenterX, camCenterY - ry, camCenterX, camCenterY + ry * 0.15);
+          lidGrad.addColorStop(0.0, `rgba(2, 6, 18, ${(irisGlowAlpha * 0.76).toFixed(3)})`);
+          lidGrad.addColorStop(0.36, `rgba(5, 14, 34, ${(irisGlowAlpha * 0.30).toFixed(3)})`);
+          lidGrad.addColorStop(0.68, 'rgba(5, 14, 34, 0)');
+          ctx.fillStyle = lidGrad;
+          ctx.fillRect(camCenterX - rx, camCenterY - ry, rx * 2, ry * 1.2);
+
+          // 2C. 水潤角膜反光（下緣微亮冰青反光月牙 + 與左眼完全呼應的銳利白色角膜高光點）
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.save();
+          ctx.translate(camCenterX, camCenterY + ry * 0.22);
+          ctx.scale(rx * 0.86, ry * 0.72);
+          const lowerCrescent = ctx.createRadialGradient(0, 0.25, 0.45, 0, 0.18, 1.0);
+          lowerCrescent.addColorStop(0, 'rgba(130, 232, 255, 0)');
+          lowerCrescent.addColorStop(0.72, `rgba(130, 232, 255, ${(irisGlowAlpha * 0.24).toFixed(3)})`);
+          lowerCrescent.addColorStop(0.92, `rgba(218, 246, 255, ${(irisGlowAlpha * 0.34).toFixed(3)})`);
+          lowerCrescent.addColorStop(1.0, 'rgba(218, 246, 255, 0)');
+          ctx.fillStyle = lowerCrescent;
+          ctx.beginPath();
+          ctx.arc(0, 0, 1.0, 0.12 * Math.PI, 0.88 * Math.PI);
+          ctx.fill();
+          ctx.restore();
+
+          // 主角膜彎月高光（左上角傾斜水潤反光，呈現玻璃瞳孔透視倒映）
+          ctx.save();
+          ctx.translate(camCenterX - rx * 0.38, camCenterY - ry * 0.34);
+          ctx.rotate(-0.42);
+          ctx.fillStyle = `rgba(255, 255, 255, ${(irisGlowAlpha * 0.84).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, Math.max(2.5, rx * 0.14), Math.max(1.5, ry * 0.068), 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // 副角膜星點反光（右上微點）
+          ctx.fillStyle = `rgba(232, 248, 255, ${(irisGlowAlpha * 0.72).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(camCenterX + rx * 0.36, camCenterY - ry * 0.44, Math.max(1.8, rx * 0.048), 0, Math.PI * 2);
+          ctx.fill();
+
+          // 柔和銀青外虹膜微光圈（貼合銀睫星眸色調）
+          ctx.save();
+          ctx.translate(camCenterX, camCenterY);
+          ctx.scale(rx * 1.04, ry * 1.04);
+          const rim = ctx.createRadialGradient(0, 0, 0.76, 0, 0, 1.0);
+          rim.addColorStop(0, 'rgba(180, 238, 255, 0)');
+          rim.addColorStop(0.62, `rgba(148, 232, 255, ${(irisGlowAlpha * 0.30).toFixed(3)})`);
+          rim.addColorStop(0.88, `rgba(218, 234, 250, ${(irisGlowAlpha * 0.22).toFixed(3)})`);
+          rim.addColorStop(1, 'rgba(218, 234, 250, 0)');
           ctx.fillStyle = rim;
           ctx.beginPath();
           ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
-          // 寫實角膜左上角柔和反光高光（讓神經網絡球真實融於水潤寫實瞳孔之中）
-          const hlX = camCenterX - rx * 0.34;
-          const hlY = camCenterY - ry * 0.34;
-          const hlR = Math.max(2.2, rx * 0.16);
-          const hlg = ctx.createRadialGradient(hlX, hlY, 0, hlX, hlY, hlR);
-          hlg.addColorStop(0, `rgba(255, 255, 255, ${(irisGlowAlpha * 0.58).toFixed(3)})`);
-          hlg.addColorStop(0.5, `rgba(205, 245, 255, ${(irisGlowAlpha * 0.24).toFixed(3)})`);
-          hlg.addColorStop(1, 'rgba(205, 245, 255, 0)');
-          ctx.fillStyle = hlg;
-          ctx.beginPath();
-          ctx.arc(hlX, hlY, hlR, 0, Math.PI * 2);
-          ctx.fill();
-
-          // 極細旋轉定位光環
-          ctx.strokeStyle = `rgba(92, 225, 230, ${(irisGlowAlpha * 0.38).toFixed(3)})`;
-          ctx.lineWidth = 1.1;
-          ctx.setLineDash([6, 10]);
-          ctx.save();
-          ctx.translate(camCenterX, camCenterY);
-          ctx.rotate(tSec * 0.45);
-          ctx.beginPath();
-          ctx.arc(0, 0, rx * 1.95, 0, Math.PI * 2);
-          ctx.stroke();
           ctx.restore();
-          ctx.setLineDash([]);
         }
 
-        // 睜眼瞬間橫跨雙眸的電影變形光束
+        // 睜眼瞬間橫跨雙眸的銀白冰青電影變形光束
         if (anamorphicFlash > 0.01) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
           const fw = drawW * 0.56 * (0.25 + anamorphicFlash * 0.75);
           const fh = Math.max(3, drawH * 0.010);
           const midY = drawY + drawH * EYE_V;
           const midX = drawX + drawW * 0.5;
           const fg = ctx.createLinearGradient(midX - fw, midY, midX + fw, midY);
-          fg.addColorStop(0, 'rgba(56, 189, 248, 0)');
-          fg.addColorStop(0.32, `rgba(92, 225, 230, ${(anamorphicFlash * 0.38).toFixed(3)})`);
-          fg.addColorStop(0.5, `rgba(235, 252, 255, ${(anamorphicFlash * 0.88).toFixed(3)})`);
-          fg.addColorStop(0.68, `rgba(192, 132, 252, ${(anamorphicFlash * 0.34).toFixed(3)})`);
-          fg.addColorStop(1, 'rgba(192, 132, 252, 0)');
+          fg.addColorStop(0, 'rgba(148, 210, 248, 0)');
+          fg.addColorStop(0.32, `rgba(148, 232, 255, ${(anamorphicFlash * 0.34).toFixed(3)})`);
+          fg.addColorStop(0.5, `rgba(245, 252, 255, ${(anamorphicFlash * 0.86).toFixed(3)})`);
+          fg.addColorStop(0.68, `rgba(203, 218, 236, ${(anamorphicFlash * 0.34).toFixed(3)})`);
+          fg.addColorStop(1, 'rgba(203, 218, 236, 0)');
           ctx.fillStyle = fg;
           ctx.fillRect(midX - fw, midY - fh * 0.5, fw * 2, fh);
+          ctx.restore();
         }
-        ctx.restore();
       }
 
       // 層 3：星際穿越特效（第一段：打字機歡迎背景穿越；第二段：穿過右眼抵達主畫面）
