@@ -49,17 +49,39 @@ public class ImageSearchController {
             return "images";
         }
         try {
-            ImageSearchResult result = service.searchImages(query, MAX_RESULTS);
             String memeQuery = doMemeFirst ? ImageRanker.memeQueryFor(query) : "";
-            if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
+            boolean runMemeQuery = !memeQuery.isEmpty() && memeQuery.length() <= 300;
+            ImageSearchResult result;
+            if (!runMemeQuery) {
+                result = service.searchImages(query, MAX_RESULTS);
+            } else {
+                // 原查詢與梗圖補強查詢並行送出，降低雙查詢延遲約一半
+                java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
                 try {
-                    ImageSearchResult memeResult = service.searchImages(memeQuery, MAX_RESULTS);
+                    java.util.concurrent.Future<ImageSearchResult> origFuture =
+                            pool.submit(() -> service.searchImages(query, MAX_RESULTS));
+                    java.util.concurrent.Future<ImageSearchResult> memeFuture = pool.submit(() -> {
+                        try {
+                            return service.searchImages(memeQuery, MAX_RESULTS);
+                        } catch (TavilySearchService.SearchException ignored) {
+                            return null;
+                        }
+                    });
+                    result = unwrapSearchFuture(origFuture);
+                    ImageSearchResult memeResult = null;
+                    try {
+                        memeResult = memeFuture.get();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    } catch (java.util.concurrent.ExecutionException ignored) {
+                        // 補強查詢失敗時退回原始查詢結果，不中斷搜尋
+                    }
                     if (memeResult != null && !memeResult.candidates().isEmpty()) {
                         result = ImageRanker.fuseRrf(query, result, memeResult);
                         model.addAttribute("memeQuery", memeQuery);
                     }
-                } catch (TavilySearchService.SearchException ignored) {
-                    // 補強查詢失敗時退回原始查詢結果，不中斷搜尋
+                } finally {
+                    pool.shutdownNow();
                 }
             }
             model.addAttribute("result", result);
@@ -68,6 +90,19 @@ public class ImageSearchController {
             model.addAttribute("error", e.getMessage());
         }
         return "images";
+    }
+
+    private static ImageSearchResult unwrapSearchFuture(java.util.concurrent.Future<ImageSearchResult> f) {
+        try {
+            return f.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TavilySearchService.SearchException("搜尋已中斷，請重試。");
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof TavilySearchService.SearchException se) throw se;
+            if (e.getCause() instanceof RuntimeException re) throw re;
+            throw new TavilySearchService.SearchException("搜尋連線逾時或回應異常，請檢查網路後重試。");
+        }
     }
 
     static double parseOr(String s, double fallback) {

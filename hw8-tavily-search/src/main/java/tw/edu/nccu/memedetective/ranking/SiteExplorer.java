@@ -35,6 +35,8 @@ public class SiteExplorer {
 
     private static final Pattern NON_HTML = Pattern.compile(
             "(?i).*\\.(jpe?g|png|gif|webp|svg|ico|bmp|mp4|webm|mp3|pdf|zip|gz|css|js|json|xml|rss)$");
+    private static final Pattern BOILERPLATE_PATH = Pattern.compile(
+            "(?i)^/(login|logout|signin|sign-in|signup|sign-up|register|privacy|terms|tos|about|contact|cookie|cookies|account|settings|help|faq|nav-?\\d*)(/|$)");
 
     private final HtmlHandler html;
 
@@ -117,6 +119,8 @@ public class SiteExplorer {
                 skippedByDepth += candidates.size();
                 continue;
             }
+            // 穩定排序：路徑含查詢關鍵字（0）→ 一般正文頁（1）→ 登入／條款／導覽列樣板頁（2），同優先級維持原本出現順序
+            candidates.sort(Comparator.comparingInt(link -> linkPriority(link, keywords)));
             int taken = 0;
             for (String link : candidates) {
                 if (taken >= limits.maxLinksPerPage()) {
@@ -224,5 +228,21 @@ public class SiteExplorer {
 
     private static boolean sameHost(String url, String host) {
         return host != null && host.equals(hostOf(url));
+    }
+
+    private static int linkPriority(String link, List<Keyword> keywords) {
+        String path = pathOf(link).toLowerCase(Locale.ROOT);
+        if (BOILERPLATE_PATH.matcher(path).find()) return 2;
+        String decoded = path;
+        try {
+            decoded = java.net.URLDecoder.decode(path, java.nio.charset.StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+        } catch (IllegalArgumentException ignored) {
+            // keep raw path
+        }
+        for (Keyword k : keywords) {
+            String t = KeywordCounter.normalize(k.term());
+            if (t.length() >= 2 && decoded.contains(t)) return 0;
+        }
+        return 1;
     }
 }

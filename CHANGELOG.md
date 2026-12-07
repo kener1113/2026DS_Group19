@@ -2,6 +2,23 @@
 
 本文件記錄 **MemeDetective** 各版本的主要功能與修正項目。
 
+## ver1.5（2026-12-08）
+
+多語系（Hybrid A+ 在地精準召回 ＋ 英文原圖橋接）與後端搜尋／爬蟲／重排全面升級（自動測試由 103 項增加至 112 項，全數通過；所有 HW8 與 Stage 0–6 課程公式維持 100% 相容）：
+
+### 多語系在地精準召回與跨語系橋接
+- **依 Unicode 腳本自動補在地梗圖詞（`SitePolicy.memeQueryFor`）**：修復含漢字日文被誤補繁中「梗圖」導致中文劫持的問題；改依腳本分流補齊（日文假名→`ミーム`、韓文→`밈`、西里爾→`мем`、漢字→`梗圖`、其餘拉丁語系→`meme`），並正確辨識各語系已有梗圖詞（`ネタ画像`、`짤`、`짤방`、`мем`、`mème`）以省去重複 API 呼叫。
+- **Unicode 空格語系字詞邊界與正規式快取（`KeywordCounter`）**：將字詞邊界擴展至拉丁含重音、西里爾、希臘、阿拉伯、希伯來語系，根除歐／俄／阿／韓單字子字串假陽性（如 `кот` 誤中 `которая`、`été` 誤中 `répété`、`짤` 誤中 `짤막한`）；同步正規化阿拉伯文母音符號並快取編譯正規式。
+- **查詢擴展與跨語系英文橋接（`QueryExpander` / `ImageRanker.matchLevel`）**：加入英／日／韓／法／西／德／俄多語停用詞與格式詞降權、無空格日文片假名切分（`猫ミーム面白い`）、高頻視覺概念跨英文原圖橋接，以及 `ImageRanker` 層的重音折疊（`drôle↔drole`）、平片假名互通（`ねこ↔ネコ`）與輕量英文單複數變體（`cats↔cat`）。
+- **全語系 Stage 4 相關關鍵字（`RelatedTermExtractor`）**：改採分腳本 Unicode 斷詞，解決歐語重音字被切出亂碼與日韓俄阿 0% 召回問題；新增多語停用詞、社群分享按鈕過濾（`facebook`/`pinterest`/`twitter`/`sns`），並修復 `coveredDf` 誤吞查詢相鄰有效詞的邊界漏洞。
+
+### 後端排序品質、防洗版與速度優化
+- **修復 `/pages` 與 `/sites` 冒號查詢崩潰**：自動拆詞改由 `PageRankingController.autoKeywordsFromQuery` 直接建置 `Keyword`，避免 `Re:Zero` 報錯或 `10:30` 權重遭竄改，同時去除詞首尾標點並在 `memeFirst` 下套用格式詞降權。
+- **同來源頁防洗版、全語系檔名與電商／素材站降權（`ImageRanker` / `SitePolicy`）**：加入同來源頁多樣性衰減（第 2/3/4+ 張依序 `×0.85/×0.72/×0.62`）；升級 `filenameText` 支援全語系並以 `O(n)` 線性時間濾除 UUID／長十六進位／TikTok `~tplv` 隨機雜湊；擴充多語系字典、小說、在地梗圖站與電商／去背素材／AI 提示詞農場降權（`amazon`、`ebay`、`shopee`、`redbubble`、`klipartz`、`pngegg`、`seaart.ai` 等）；修復 `fuseRrf` 合併保留雙邊 `resultPages`。
+- **並行雙查詢、Jsoup 編碼偵測、防刷分與 BFS 避開導覽列**：`ImageSearchController` 改以雙執行緒並行送出原查詢與補強查詢（實測平均省下 `3.4s`）；`HtmlHandler` 改用 Jsoup 自動偵測 `<meta charset>`（修復 `Shift_JIS`/`EUC-KR`/`Windows-1251` 亂碼）、索引 `srcset`/`data-src`、向上擷取 `<a>` 外層文字、正規化快取並加入 `inFlight` 去重與 `robots.txt` 快取；`RankingEngine` 封堵梗圖站零主題詞刷分；`SiteExplorer` 與 `HtmlHandler.extractLinks` 優先探索正文與關鍵字連結以避開導覽列餓死。
+
+---
+
 ## ver1.4（2026-12-04）
 
 全新寫實電影級「深空星象觀測站（Cosmic Observatory）」前端視覺改版與 API 狀態聯動覺醒演出（自動測試由 102 項增加至 103 項，全數通過；所有 HW8 與 Stage 0–6 功能與安全規則維持 100% 相容）：

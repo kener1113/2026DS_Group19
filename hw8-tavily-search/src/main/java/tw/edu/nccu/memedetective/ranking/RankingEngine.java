@@ -57,9 +57,14 @@ public class RankingEngine {
         return rank(nodes);
     }
 
-    /** 梗圖優先模式：防止字典／維基／翻譯／小說／新聞長文刷分，並給予梗圖站與梗圖特徵正向加權。 */
+    /** 梗圖優先模式：防止字典／維基／翻譯／小說／新聞長文刷分與梗圖站零主題詞刷分，並給予命中主題的梗圖站正向加權。 */
     static void applyMemeFirstPolicy(PageNode node, int keywordCount) {
         String memeReason = SitePolicy.memePageReason(node.getUrl(), node.getTitle());
+        boolean hasTopicTerms = node.getMatches().stream()
+                .anyMatch(m -> !tw.edu.nccu.memedetective.image.QueryExpander.isGenreTerm(m.keyword().term()));
+        boolean hitTopic = node.getMatches().stream()
+                .anyMatch(m -> m.count() > 0 && !tw.edu.nccu.memedetective.image.QueryExpander.isGenreTerm(m.keyword().term()));
+
         if (keywordCount >= 2) {
             long hit = node.getMatches().stream().filter(m -> m.count() > 0).count();
             if (hit > 0 && hit < keywordCount) {
@@ -67,17 +72,21 @@ public class RankingEngine {
                 node.applyScoreMultiplier(cov, "只命中 " + hit + "/" + keywordCount + " 詞 ×" + String.format(java.util.Locale.ROOT, "%.2f", cov));
             }
         }
-        // 非梗圖長文若靠單詞大量重複刷出高分（> 5），對超出部分做對數壓縮，避免長文輾壓短文本梗圖頁
-        if (memeReason.isEmpty() && node.getScore() > 5.0) {
+        // 非梗圖長文，或僅靠格式詞（meme/梗圖）洗頻而未命中主題詞的頁面，超出 5 分部分套用對數壓縮
+        if ((memeReason.isEmpty() || (hasTopicTerms && !hitTopic)) && node.getScore() > 5.0) {
             double raw = node.getScore();
             double compressed = 5.0 + Math.log1p(raw - 5.0) * 2.0;
             double factor = compressed / raw;
-            node.applyScoreMultiplier(factor, "非梗圖長文頻次壓縮 ×" + String.format(java.util.Locale.ROOT, "%.2f", factor));
+            String label = memeReason.isEmpty() ? "非梗圖長文頻次壓縮" : "未命中主題詞頻次壓縮";
+            node.applyScoreMultiplier(factor, label + " ×" + String.format(java.util.Locale.ROOT, "%.2f", factor));
+        }
+        if (hasTopicTerms && !hitTopic && node.getScore() > 0) {
+            node.applyScoreMultiplier(0.35, "僅命中格式詞、未命中主題詞 ×0.35");
         }
         SitePolicy.Penalty penalty = SitePolicy.nonMemePagePenalty(node.getUrl(), node.getTitle());
         if (penalty.applied()) {
             node.applyScoreMultiplier(penalty.factor(), penalty.reason() + " ×" + penalty.factor());
-        } else if (!memeReason.isEmpty()) {
+        } else if (!memeReason.isEmpty() && (!hasTopicTerms || hitTopic)) {
             node.applyScoreMultiplier(SitePolicy.PAGE_MEME_BOOST, memeReason + " ×" + SitePolicy.PAGE_MEME_BOOST);
         }
     }

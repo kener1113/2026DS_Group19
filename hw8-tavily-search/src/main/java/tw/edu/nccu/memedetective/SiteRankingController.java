@@ -99,8 +99,6 @@ public class SiteRankingController {
         model.addAttribute("topN", PageTree.DEFAULT_TOP_N);
         if (urls.isBlank() && query.isEmpty()) return "sites";
         try {
-            String keywordInput = keywords.isBlank() ? String.join(",", PageRankingController.keywordsFromQuery(query)) : keywords;
-            List<Keyword> parsed = KeywordParser.parse(keywordInput);
             List<String> list;
             boolean applyMemeFirst = false;
             if (!urls.isBlank()) {
@@ -142,6 +140,9 @@ public class SiteRankingController {
                 model.addAttribute("pickOrder", order);
                 model.addAttribute("source", "Tavily 搜尋「" + query + "」的前 " + list.size() + " 個不同網站");
             }
+            List<Keyword> parsed = keywords.isBlank()
+                    ? PageRankingController.autoKeywordsFromQuery(query, applyMemeFirst)
+                    : KeywordParser.parse(keywords);
             List<PageTree> trees;
             if (!slots.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
                 model.addAttribute("error", "目前有其他人正在跑網站排名，系統忙碌中，請稍後再試。");

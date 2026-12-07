@@ -31,7 +31,18 @@ public final class RelatedTermExtractor {
     /** 一個網頁：所屬網站（host）與可見文字。 */
     public record Doc(String host, String text) {}
 
-    private static final Pattern WORD = Pattern.compile("[a-z][a-z0-9'\\-]+");
+    /**
+     * 多語系單字匹配（各自獨立腳本，避免切斷帶重音歐語字或跨腳本誤拼）：
+     * 拉丁（含法德西重音）、西里爾（俄）、希臘、阿拉伯、韓文（≥2 字）、日文片假名／平假名（≥2 字）。
+     */
+    private static final Pattern WORD = Pattern.compile(
+            "[\\p{IsLatin}][\\p{IsLatin}\\p{Mn}0-9'\\-]+"
+                    + "|[\\p{IsCyrillic}][\\p{IsCyrillic}0-9'\\-]+"
+                    + "|[\\p{IsGreek}][\\p{IsGreek}0-9'\\-]+"
+                    + "|[\\p{IsArabic}][\\p{IsArabic}\\p{Mn}0-9]+"
+                    + "|[\\p{IsHangul}]{2,}"
+                    + "|[\\p{IsKatakana}ー]{2,}"
+                    + "|[\\p{IsHiragana}]{2,}");
     private static final Pattern HAN = Pattern.compile("\\p{IsHan}{2,}");
     /** 中文片段開頭或結尾若是這些虛字，多半跨了詞的邊界。 */
     private static final String CJK_EDGE = "的了是在和與也就都而及或之這那一不有我你他她它們個為到被把讓給從對很又再還要會能可以於其此";
@@ -45,8 +56,12 @@ public final class RelatedTermExtractor {
             "like", "get", "got", "here", "been", "being", "did", "does", "doing", "each", "other", "such", "own", "same",
             "many", "much", "may", "might", "use", "used", "new", "via", "per", "www", "com", "http", "https", "html",
             "login", "sign", "log", "menu", "home", "search", "share", "cookie", "cookies", "privacy", "policy", "terms",
-            "copyright", "rights", "reserved", "click", "read", "view", "next", "previous", "page", "post", "posts",
+            "copyright", "rights", "reserved", "click", "read", "view", "next", "previous", "prev", "page", "post", "posts",
             "comment", "comments", "reply", "follow", "subscribe", "download", "upload", "account", "advertisement",
+            // 跨語系網站常見社群分享按鈕與介面樣板字（實測俄／韓頁出現 facebook、pinterest、twitter、sns、keyboard 等）
+            "facebook", "twitter", "pinterest", "tumblr", "instagram", "tiktok", "youtube", "whatsapp", "reddit",
+            "linkedin", "telegram", "sns", "keyboard", "embed", "link", "links", "button", "copy", "paste",
+            "file", "files", "left", "right", "top", "bottom", "skip", "toggle", "loading", "save", "report",
             // 實測（this is fine meme）出現的一般用字：描述性很弱，換成任何主題都會出現
             "perfectly", "captures", "capture", "became", "become", "becomes", "life", "simple", "while", "core", "everyday",
             "people", "time", "times", "way", "ways", "thing", "things", "something", "anything", "everything", "really",
@@ -54,8 +69,34 @@ public final class RelatedTermExtractor {
             "first", "last", "best", "good", "great", "often", "always", "never", "every", "around", "through", "after",
             "before", "because", "though", "although", "without", "within", "between", "under", "again", "back", "now",
             "today", "year", "years", "day", "days", "online", "internet", "video", "videos", "image", "images", "photo",
-            "photos", "close", "open", "pro", "free", "more", "less", "show", "shows", "find", "help", "need", "want",
-            "take", "takes", "look", "looks", "come", "comes", "going", "using", "include", "includes", "including"));
+            "photos", "close", "open", "pro", "free", "less", "show", "shows", "find", "help", "need", "want",
+            "take", "takes", "look", "looks", "come", "comes", "going", "using", "include", "includes", "including",
+            // 法文停用詞
+            "le", "la", "les", "de", "du", "des", "et", "en", "ou", "où", "un", "une", "pour", "par", "sur", "avec",
+            "dans", "est", "sont", "que", "qui", "pas", "plus", "tout", "tous", "aux", "au", "ce", "cette", "ces",
+            "son", "sa", "ses", "nos", "vos", "leur", "leurs", "mais", "comme", "voir", "aussi", "très", "être", "avoir",
+            "vous", "nous", "ça", "ca", "blog",
+            // 西文停用詞
+            "el", "los", "las", "del", "por", "para", "con", "se", "su", "sus", "al", "lo", "como", "más", "mas",
+            "pero", "sin", "sobre", "entre", "este", "esta", "estos", "estas", "ese", "esa", "muy", "todo", "todos",
+            "una", "uno", "unos", "unas", "son", "fue", "ser", "hay", "ver", "aquí", "aqui", "gratis",
+            // 德文停用詞
+            "der", "die", "das", "und", "zu", "den", "von", "mit", "ist", "sind", "für", "auf", "ein", "eine", "einen",
+            "einem", "einer", "im", "nicht", "als", "auch", "es", "sich", "bei", "dem", "des", "wie", "oder", "aber",
+            "aus", "noch", "nur", "mehr", "sehr", "kann", "wird", "war", "haben", "werden", "alle",
+            // 俄文停用詞
+            "не", "на", "со", "что", "это", "как", "по", "но", "из", "за", "от", "для", "об", "до", "же", "бы", "то",
+            "все", "всё", "он", "она", "они", "мы", "вы", "его", "её", "их", "или", "если", "при", "так", "уже", "еще",
+            "ещё", "быть", "можно", "чтобы", "только", "даже", "когда", "очень", "этот", "эта", "эти", "того", "создать", "также",
+            // 日文平假名常見虛詞／接尾詞
+            "これ", "それ", "あれ", "ここ", "そこ", "ため", "こと", "もの", "よう", "から", "まで", "ので", "けど",
+            "です", "ます", "ました", "して", "いる", "ある", "なる", "できる", "ない", "する", "れる", "られる",
+            "について", "という", "として", "による", "における", "では", "には", "とは", "など", "また", "もっと",
+            "のある", "でよく", "よく",
+            // 韓文常見虛詞／介面字
+            "그리고", "하지만", "그러나", "그래서", "또는", "있는", "없는", "하는", "되는", "이런", "그런", "저런",
+            "여기", "거기", "저기", "모두", "아주", "정말", "너무", "그냥", "다시", "더보기", "로그인", "회원가입", "검색",
+            "주세요", "됩니다", "바로", "위에"));
 
     /**
      * 中文網站介面常用字。以網站為單位計數只能排除「單一網站」的選單；
@@ -100,7 +141,7 @@ public final class RelatedTermExtractor {
         // 先把每個候選詞的所有子詞登記「被包含時的最大 df」，避免兩兩比對。
         Map<String, Integer> coveredDf = new HashMap<>();
         for (var e : topStats.entrySet()) {
-            if (e.getValue()[0] < minDf) continue;
+            if (e.getValue()[0] < minDf || overlapsQuery(e.getKey(), query) || CJK_STOPWORDS.contains(e.getKey())) continue;
             for (String part : parts(e.getKey())) coveredDf.merge(part, e.getValue()[0], Math::max);
         }
         List<RelatedTerm> out = new ArrayList<>();
@@ -160,8 +201,10 @@ public final class RelatedTermExtractor {
             boolean ok = !STOPWORDS.contains(word) && !word.matches(".*\\d.*");
             if (ok) {
                 local.merge(word, 1, Integer::sum);
-                // 只有中間只隔空白時才算相鄰
-                if (prev != null && norm.substring(prevEnd, w.start()).isBlank()) local.merge(prev + " " + word, 1, Integer::sum);
+                // 拉丁語系相鄰兩字（中間只隔空白）組成片語，例如 kc green、burning room；不跨腳本拼接
+                if (prev != null && isLatin(prev) && isLatin(word) && norm.substring(prevEnd, w.start()).isBlank()) {
+                    local.merge(prev + " " + word, 1, Integer::sum);
+                }
                 prev = word;
             } else {
                 prev = null;
@@ -214,5 +257,9 @@ public final class RelatedTermExtractor {
 
     private static boolean isHan(String s) {
         return !s.isEmpty() && Character.UnicodeScript.of(s.codePointAt(0)) == Character.UnicodeScript.HAN;
+    }
+
+    private static boolean isLatin(String s) {
+        return !s.isEmpty() && Character.UnicodeScript.of(s.codePointAt(0)) == Character.UnicodeScript.LATIN;
     }
 }

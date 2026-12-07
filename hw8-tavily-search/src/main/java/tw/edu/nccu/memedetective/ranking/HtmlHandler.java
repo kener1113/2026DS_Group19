@@ -40,6 +40,9 @@ public class HtmlHandler {
     private final HttpClient client;
     private final Predicate<URI> hostAllowed;
     private final RecentPageCache recentCache;
+    private final RobotsCache robotsCache;
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<PageWithHtml>> inFlight =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     public HtmlHandler() {
         this(HttpClient.newBuilder()
@@ -56,6 +59,33 @@ public class HtmlHandler {
         this.client = client;
         this.hostAllowed = hostAllowed;
         this.recentCache = recentCache;
+        this.robotsCache = recentCache != null ? new RobotsCache(100, 15 * 60 * 1000L, System::currentTimeMillis) : null;
+    }
+
+    /** 短期 robots.txt 快取（15 分鐘，以 host 為鍵），避免 /sites 連續查詢重複抓取同站 robots.txt。 */
+    private static final class RobotsCache {
+        private record CachedRobots(String txt, long at) {}
+        private final int max;
+        private final long ttlMillis;
+        private final java.util.function.LongSupplier clock;
+        private final java.util.LinkedHashMap<String, CachedRobots> map = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, CachedRobots> e) { return size() > max; }
+        };
+
+        RobotsCache(int max, long ttlMillis, java.util.function.LongSupplier clock) {
+            this.max = max;
+            this.ttlMillis = ttlMillis;
+            this.clock = clock;
+        }
+
+        synchronized CachedRobots get(String key) {
+            CachedRobots e = map.get(key);
+            if (e == null) return null;
+            if (clock.getAsLong() - e.at() > ttlMillis) { map.remove(key); return null; }
+            return e;
+        }
+
+        synchronized void put(String key, String txt) { map.put(key, new CachedRobots(txt, clock.getAsLong())); }
     }
 
     /** 抓取並同時回傳原始 HTML（評估實驗存檔與 Demo 錄製共用）；失敗時 html 為 null。 */
@@ -99,28 +129,50 @@ public class HtmlHandler {
             }
             return new PageWithHtml(FetchedPage.failure(url, status, n.path("httpStatus").asInt(0), n.path("message").asText("")), null);
         }
+        String cacheKey = SiteExplorer.normalize(url == null ? "" : url.strip());
         if (recentCache != null && !demo.record()) {
-            PageWithHtml hit = recentCache.get(url);
+            PageWithHtml hit = recentCache.get(cacheKey);
             if (hit != null) return hit;
         }
-        PageWithHtml result = fetchLive(url);
-        if (recentCache != null && result.page().ok()) recentCache.put(url, result);
-        if (demo.record()) {
-            FetchedPage page = result.page();
-            var n = mapper.createObjectNode();
-            n.put("status", page.status().name());
-            n.put("httpStatus", page.httpStatus());
-            n.put("finalUrl", page.finalUrl());
-            n.put("message", page.message());
-            if (page.ok() && result.html() != null) n.put("html", result.html());
-            demo.put("page", url, n.toString());
+        java.util.concurrent.CompletableFuture<PageWithHtml> mine = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<PageWithHtml> running = inFlight.putIfAbsent(cacheKey, mine);
+        if (running != null) {
+            try {
+                return running.join();
+            } catch (Exception ignored) {
+                return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "抓取發生錯誤"), null);
+            }
         }
-        return result;
+        PageWithHtml result;
+        try {
+            result = fetchLive(url);
+            if (recentCache != null && result.page().ok()) recentCache.put(cacheKey, result);
+            if (demo.record()) {
+                FetchedPage page = result.page();
+                var n = mapper.createObjectNode();
+                n.put("status", page.status().name());
+                n.put("httpStatus", page.httpStatus());
+                n.put("finalUrl", page.finalUrl());
+                n.put("message", page.message());
+                if (page.ok() && result.html() != null) n.put("html", result.html());
+                demo.put("page", url, n.toString());
+            }
+            mine.complete(result);
+            return result;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            inFlight.remove(cacheKey, mine);
+        }
     }
 
     /** 由已取得的 HTML 建立抓取結果（即時抓取與存檔重播共用）。 */
     public static FetchedPage fromHtml(String requestedUrl, String finalUrl, int httpStatus, String html) {
-        Document doc = Jsoup.parse(html, finalUrl);
+        return fromDocument(requestedUrl, finalUrl, httpStatus, Jsoup.parse(html, finalUrl));
+    }
+
+    private static FetchedPage fromDocument(String requestedUrl, String finalUrl, int httpStatus, Document doc) {
         List<String> links = extractLinks(doc);
         List<ImageContext> images = extractImages(doc);
         return new FetchedPage(requestedUrl, finalUrl, FetchStatus.OK, httpStatus, doc.title(), visibleText(doc), "", links, images);
@@ -191,32 +243,69 @@ public class HtmlHandler {
                 return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, status, "讀取內容失敗"), null);
             }
             if (bytes == null) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB"), null);
-            String html = new String(bytes, charsetOf(contentType));
-            return new PageWithHtml(fromHtml(url, uri.toString(), status, html), html);
+            String headerCharset = headerCharsetName(contentType);
+            Document doc;
+            try {
+                // 由 Jsoup 自動偵測 HTTP header → BOM → HTML <meta charset>（修復 Shift_JIS / EUC-KR / Windows-1251 / Big5 亂碼）
+                doc = Jsoup.parse(new java.io.ByteArrayInputStream(bytes), headerCharset, uri.toString());
+            } catch (IOException e) {
+                String fallback = new String(bytes, charsetOf(contentType));
+                return new PageWithHtml(fromHtml(url, uri.toString(), status, fallback), fallback);
+            }
+            Charset detected = doc.charset() != null ? doc.charset() : charsetOf(contentType);
+            String html = new String(bytes, detected);
+            return new PageWithHtml(fromDocument(url, uri.toString(), status, doc), html);
         }
         return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TOO_MANY_REDIRECTS, 0, "超過 " + MAX_REDIRECTS + " 次重新導向"), null);
     }
 
-    /** 取出每個 img 的文字證據；同一張圖出現多次時保留第一次。 */
+    /** 取出每個 img 的文字證據；同一張圖出現多次時保留第一次，並同時索引 srcset / data-src 等備用網址。 */
     public static List<ImageContext> extractImages(Document doc) {
         List<ImageContext> out = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
         for (Element img : doc.select("img")) {
             String src = img.attr("abs:src");
             if (src.isEmpty() || src.startsWith("data:")) src = img.attr("abs:data-src");
+            if (src.isEmpty() || src.startsWith("data:")) src = img.attr("abs:data-lazy-src");
+            if (src.isEmpty() || src.startsWith("data:")) src = img.attr("abs:data-original");
             if (src.isEmpty() && !img.attr("srcset").isEmpty()) {
                 String first = img.attr("srcset").strip().split("[\\s,]+")[0];
                 src = first.isEmpty() ? "" : org.jsoup.internal.StringUtil.resolve(doc.location(), first);
             }
             if (src.isEmpty() || !seen.add(src)) continue;
+            Set<String> extras = new LinkedHashSet<>();
+            for (String attr : List.of("abs:data-src", "abs:data-lazy-src", "abs:data-original")) {
+                String u = img.attr(attr);
+                if (!u.isEmpty() && !u.startsWith("data:") && !u.equals(src)) extras.add(u);
+            }
+            for (String attr : List.of("srcset", "data-srcset")) {
+                String ss = img.attr(attr);
+                if (ss.isEmpty()) continue;
+                for (String entry : ss.split(",")) {
+                    String candidate = entry.strip().split("\\s+")[0];
+                    if (candidate.isEmpty() || candidate.startsWith("data:")) continue;
+                    String resolved = org.jsoup.internal.StringUtil.resolve(doc.location(), candidate);
+                    if (!resolved.isEmpty() && !resolved.equals(src)) extras.add(resolved);
+                }
+            }
             Element figure = img.closest("figure");
             String caption = figure == null ? "" : figure.select("figcaption").text();
             Element parent = img.parent();
             String nearby = parent == null ? "" : parent.text();
+            // 圖片常被純 <a> / <picture> / <span> 包住導致 parent.text() 為空，適度向上一層取卡片／標題文字（不動 <figure>）
+            if (nearby.isEmpty() && figure == null && parent != null) {
+                String tag = parent.tagName().toLowerCase(Locale.ROOT);
+                if ("a".equals(tag) || "picture".equals(tag) || "span".equals(tag)) {
+                    Element grand = parent.parent();
+                    if (grand != null && !"body".equalsIgnoreCase(grand.tagName()) && !"html".equalsIgnoreCase(grand.tagName())) {
+                        nearby = grand.text();
+                    }
+                }
+            }
             if (!caption.isEmpty()) nearby = nearby.replace(caption, " ").strip();
             if (nearby.length() > 200) nearby = nearby.substring(0, 200);
             out.add(new ImageContext(src, img.attr("alt").strip(), img.attr("title").strip(), caption, nearby,
-                    parseInt(img.attr("width")), parseInt(img.attr("height"))));
+                    parseInt(img.attr("width")), parseInt(img.attr("height")), List.copyOf(extras)));
         }
         return out;
     }
@@ -229,21 +318,26 @@ public class HtmlHandler {
         }
     }
 
-    /** 取出頁面中的 http/https 超連結（絕對網址、去掉 #fragment、保留出現順序、不重複）。 */
+    /** 取出頁面中的 http/https 超連結（絕對網址、去掉 #fragment、優先正文連結再放 nav/header/footer、同區保留出現順序、不重複）。 */
     public static List<String> extractLinks(Document doc) {
-        Set<String> out = new LinkedHashSet<>();
+        Set<String> content = new LinkedHashSet<>();
+        Set<String> chrome = new LinkedHashSet<>();
         for (Element a : doc.select("a[href]")) {
             String abs = a.attr("abs:href");
             if (abs.isEmpty()) continue;
             int hash = abs.indexOf('#');
             if (hash >= 0) abs = abs.substring(0, hash);
             try {
-                if (isHttpUrl(URI.create(abs))) out.add(abs);
+                if (!isHttpUrl(URI.create(abs))) continue;
+                boolean inChrome = a.closest("nav, header, footer, aside") != null;
+                if (inChrome) chrome.add(abs);
+                else content.add(abs);
             } catch (IllegalArgumentException ignored) {
                 // 不合法的 href 直接略過
             }
         }
-        return new ArrayList<>(out);
+        content.addAll(chrome);
+        return new ArrayList<>(content);
     }
 
     /**
@@ -253,7 +347,12 @@ public class HtmlHandler {
     public String fetchRobotsTxt(URI siteRoot) {
         String key = siteRoot.resolve("/robots.txt").toString();
         if (demo.replay()) return demo.get("robots", key).filter(s -> !s.isEmpty()).orElse(null);
+        if (robotsCache != null && !demo.record()) {
+            RobotsCache.CachedRobots hit = robotsCache.get(key);
+            if (hit != null) return hit.txt();
+        }
         String txt = fetchRobotsLive(siteRoot);
+        if (robotsCache != null) robotsCache.put(key, txt);
         if (demo.record()) demo.put("robots", key, txt == null ? "" : txt);
         return txt;
     }
@@ -326,17 +425,22 @@ public class HtmlHandler {
         return out.toByteArray();
     }
 
-    private static Charset charsetOf(String contentType) {
+    private static String headerCharsetName(String contentType) {
         int idx = contentType.indexOf("charset=");
         if (idx >= 0) {
             String name = contentType.substring(idx + 8).replace("\"", "").split("[;\\s]")[0];
             try {
-                return Charset.forName(name);
+                if (!name.isEmpty()) return Charset.forName(name).name();
             } catch (Exception ignored) {
-                // 未知編碼時退回 UTF-8
+                // 未知編碼交由 Jsoup 自行偵測
             }
         }
-        return StandardCharsets.UTF_8;
+        return null;
+    }
+
+    private static Charset charsetOf(String contentType) {
+        String name = headerCharsetName(contentType);
+        return name != null ? Charset.forName(name) : StandardCharsets.UTF_8;
     }
 
     private static void closeQuietly(InputStream in) {

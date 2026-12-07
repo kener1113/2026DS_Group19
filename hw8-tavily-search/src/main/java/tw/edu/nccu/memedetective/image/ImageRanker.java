@@ -142,12 +142,32 @@ public class ImageRanker {
             scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise.reason(), fin, evidence));
         }
 
-        // 4. 排序：分數高到低，同分保留原始順位
+        // 4. 依初始分數排序後套用「同來源頁多樣性衰減」（避免單一網頁洗版 Top-5），再做最終排序
         scored.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
                 .thenComparingInt(RankedImage::baseRank));
+        Map<String, Integer> pageSeen = new HashMap<>();
+        List<RankedImage> diversified = new ArrayList<>(scored.size());
+        for (RankedImage r : scored) {
+            double decay = 1.0;
+            if (r.candidate().hasSource()) {
+                String srcKey = tw.edu.nccu.memedetective.ranking.SiteExplorer.normalize(r.candidate().sourcePageUrl());
+                int nth = pageSeen.merge(srcKey, 1, Integer::sum);
+                if (nth == 2) decay = 0.85;
+                else if (nth == 3) decay = 0.72;
+                else if (nth >= 4) decay = 0.62;
+            }
+            if (decay < 1.0) {
+                diversified.add(new RankedImage(r.candidate(), r.baseRank(), 0, r.p(), r.k(), r.v(),
+                        r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.finalScore() * decay, r.evidence()));
+            } else {
+                diversified.add(r);
+            }
+        }
+        diversified.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
+                .thenComparingInt(RankedImage::baseRank));
         List<RankedImage> ranked = new ArrayList<>();
-        for (int i = 0; i < scored.size(); i++) {
-            RankedImage r = scored.get(i);
+        for (int i = 0; i < diversified.size(); i++) {
+            RankedImage r = diversified.get(i);
             ranked.add(new RankedImage(r.candidate(), r.baseRank(), i + 1, r.p(), r.k(), r.v(),
                     r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.finalScore(), r.evidence()));
         }
@@ -155,13 +175,61 @@ public class ImageRanker {
         return new ImageRanking(search.query(), terms, lambda, mu, NOISE_PENALTY, fetched, failed, ranked);
     }
 
-    /** 概念命中程度：主要寫法出現 → 1；只有翻譯／同義寫法出現 → 0.5；都沒有 → 0。 */
+    private static final Pattern ASCII_ALPHA = Pattern.compile("[a-z]{3,}");
+
+    /**
+     * 概念命中程度：
+     * <ul>
+     *   <li>主要寫法完全命中 → 1.0</li>
+     *   <li>字典翻譯／跨語系橋接變體，或自動語言學變體（去重音、平片假名互通、英文輕量單複數）命中 → 0.5</li>
+     *   <li>都沒有 → 0</li>
+     * </ul>
+     */
     static double matchLevel(String normalizedText, QueryTerm q) {
         if (KeywordCounter.countNormalized(normalizedText, q.term()) > 0) return 1;
         for (String v : q.variants()) {
             if (KeywordCounter.countNormalized(normalizedText, v) > 0) return QueryExpander.EXPANSION_WEIGHT;
         }
+        // 1. 拉丁重音折疊（Pokémon ↔ pokemon、drôle ↔ drole、niño ↔ nino、mème ↔ meme）
+        String foldedTerm = KeywordCounter.foldDiacritics(q.term());
+        if (!foldedTerm.isEmpty()) {
+            String foldedText = KeywordCounter.foldDiacritics(normalizedText);
+            if ((!foldedTerm.equals(q.term()) || !foldedText.equals(normalizedText))
+                    && KeywordCounter.countNormalized(foldedText, foldedTerm) > 0) {
+                return QueryExpander.EXPANSION_WEIGHT;
+            }
+        }
+        // 2. 日文平片假名互通（ねこ ↔ ネコ）
+        if (tw.edu.nccu.memedetective.ranking.SitePolicy.HAS_KANA.matcher(q.term()).find()) {
+            String hiraTerm = KeywordCounter.kanaToHiragana(q.term());
+            String hiraText = KeywordCounter.kanaToHiragana(normalizedText);
+            if (KeywordCounter.countNormalized(hiraText, hiraTerm) > 0) return QueryExpander.EXPANSION_WEIGHT;
+        }
+        // 3. 英文輕量單複數變體（cats ↔ cat、memes ↔ meme、stories ↔ story）
+        for (String inflected : englishInflections(q.term())) {
+            if (KeywordCounter.countNormalized(normalizedText, inflected) > 0) return QueryExpander.EXPANSION_WEIGHT;
+        }
         return 0;
+    }
+
+    private static List<String> englishInflections(String term) {
+        if (term == null || !ASCII_ALPHA.matcher(term).matches()) return List.of();
+        List<String> out = new ArrayList<>(2);
+        if (term.length() >= 5 && term.endsWith("ies")) {
+            out.add(term.substring(0, term.length() - 3) + "y");
+        } else if (term.length() >= 4 && term.endsWith("es")
+                && (term.endsWith("shes") || term.endsWith("ches") || term.endsWith("xes") || term.endsWith("zes") || term.endsWith("sses"))) {
+            out.add(term.substring(0, term.length() - 2));
+        } else if (term.length() >= 4 && term.endsWith("s") && !term.endsWith("ss") && !term.endsWith("us") && !term.endsWith("is")) {
+            out.add(term.substring(0, term.length() - 1));
+        } else if (term.length() >= 4 && term.endsWith("y") && "aeiou".indexOf(term.charAt(term.length() - 2)) < 0) {
+            out.add(term.substring(0, term.length() - 1) + "ies");
+        } else if (term.endsWith("s") || term.endsWith("x") || term.endsWith("z") || term.endsWith("ch") || term.endsWith("sh")) {
+            out.add(term + "es");
+        } else {
+            out.add(term + "s");
+        }
+        return out;
     }
 
     private void collect(ImageCandidate c, Map<String, FetchedPage> pages, Map<EvidenceField, String> t,
@@ -205,13 +273,23 @@ public class ImageRanker {
         else t.put(f, value);
     }
 
-    /** 先比對完整網址；找不到時比對檔名（同一張圖常經過不同 CDN 或尺寸參數）。 */
+    /** 先比對完整網址（含 srcset / data-src 備用網址）；找不到時比對檔名（同一張圖常經過不同 CDN 或尺寸參數）。 */
     static ImageContext findImage(List<ImageContext> images, String imageUrl) {
         String key = ImageCandidate.normalize(imageUrl);
-        for (ImageContext ic : images) if (ImageCandidate.normalize(ic.src()).equals(key)) return ic;
+        for (ImageContext ic : images) {
+            if (ImageCandidate.normalize(ic.src()).equals(key)) return ic;
+            for (String extra : ic.extraSrcs()) {
+                if (ImageCandidate.normalize(extra).equals(key)) return ic;
+            }
+        }
         String name = lastSegment(imageUrl);
         if (name.length() < 8) return null;
-        for (ImageContext ic : images) if (lastSegment(ic.src()).equals(name)) return ic;
+        for (ImageContext ic : images) {
+            if (lastSegment(ic.src()).equals(name)) return ic;
+            for (String extra : ic.extraSrcs()) {
+                if (lastSegment(extra).equals(name)) return ic;
+            }
+        }
         return null;
     }
 
@@ -274,6 +352,12 @@ public class ImageRanker {
                 tw.edu.nccu.memedetective.ranking.SitePolicy.DICTIONARY_HOSTS, c.sourcePageUrl(), c.imageUrl());
         if (dictHost != null) {
             return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "翻譯／字典／百科網站（" + dictHost + "），非梗圖");
+        }
+        String shopHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                tw.edu.nccu.memedetective.ranking.SitePolicy.SHOP_CLIPART_HOSTS, c.sourcePageUrl(), c.imageUrl());
+        if (shopHost != null) {
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                    tw.edu.nccu.memedetective.ranking.SitePolicy.SHOP_CLIPART_PENALTY, "電商／素材／AI 提示詞網站（" + shopHost + "），非原始梗圖");
         }
         boolean hasMemeText = false;
         for (EvidenceField f : List.of(EvidenceField.TITLE, EvidenceField.DESCRIPTION, EvidenceField.ALT, EvidenceField.FILENAME)) {
@@ -394,15 +478,58 @@ public class ImageRanker {
                     i + 1, c.resultRank(), query, c.origin(), c.sourceEvidence()));
         }
         int topLevel = (int) merged.stream().filter(c -> c.origin() == ImageCandidate.Origin.TOP_LEVEL).count();
+        Map<String, ImageSearchResult.ResultPage> pagesByUrl = new java.util.LinkedHashMap<>();
+        for (ImageSearchResult.ResultPage rp : memeResult.resultPages()) {
+            pagesByUrl.putIfAbsent(tw.edu.nccu.memedetective.ranking.SiteExplorer.normalize(rp.url()), rp);
+        }
+        for (ImageSearchResult.ResultPage rp : original.resultPages()) {
+            pagesByUrl.putIfAbsent(tw.edu.nccu.memedetective.ranking.SiteExplorer.normalize(rp.url()), rp);
+        }
         return new ImageSearchResult(query, List.copyOf(merged),
                 original.resultCount() + memeResult.resultCount(),
                 original.resultsWithImages() + memeResult.resultsWithImages(),
                 topLevel,
                 original.skippedUnsafeUrls() + memeResult.skippedUnsafeUrls(),
-                original.resultPages());
+                List.copyOf(pagesByUrl.values()));
     }
 
-    /** 檔名轉成可比對文字：URL 解碼、去副檔名、把 - _ + . 換成空白；純亂碼（沒有連續 3 個字母或任何中文）視為沒有檔名。 */
+    private static final Pattern HEX_OR_ID_TOKEN = Pattern.compile("(?i)^[0-9a-f]{8,}$|^(?=.*\\d)(?=.*[a-f])[0-9a-f]{4,}$");
+    private static final Pattern NON_LATIN_SCRIPT = Pattern.compile("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsThai}\\p{IsCyrillic}\\p{IsArabic}\\p{IsGreek}]");
+    private static final Pattern TWO_UNICODE_LETTERS = Pattern.compile("\\p{L}{2,}");
+
+    /** O(n) 線性時間判斷是否為隨機 Base64 / CDN 亂碼 ID（無正規式回溯風險）。 */
+    private static boolean isRandomCdnId(String tok) {
+        int len = tok.length();
+        if (len < 12) return false;
+        boolean hasLower = false, hasUpper = false, hasDigit = false;
+        int caseSwitches = 0;
+        int prevCase = 0; // 1=lower, 2=upper
+        for (int i = 0; i < len; i++) {
+            char c = tok.charAt(i);
+            if (c >= 'a' && c <= 'z') {
+                hasLower = true;
+                if (prevCase == 2) caseSwitches++;
+                prevCase = 1;
+            } else if (c >= 'A' && c <= 'Z') {
+                hasUpper = true;
+                if (prevCase == 1) caseSwitches++;
+                prevCase = 2;
+            } else if (c >= '0' && c <= '9') {
+                hasDigit = true;
+                prevCase = 0;
+            } else if (c == '~' || c == '=') {
+                prevCase = 0;
+            } else {
+                return false;
+            }
+        }
+        return (hasLower && hasUpper && hasDigit) || (len >= 16 && caseSwitches >= 5);
+    }
+
+    /**
+     * 檔名轉成可比對文字：URL 解碼、去副檔名、把 - _ + . 換成空白；
+     * 支援所有 Unicode 語系（中／日／韓／歐／俄／阿／泰），同時排除純數字、UUID、長十六進位雜湊與隨機 CDN ID。
+     */
     static String filenameText(String imageUrl) {
         String seg = lastSegment(imageUrl);
         if (seg.isEmpty()) return "";
@@ -413,9 +540,38 @@ public class ImageRanker {
         }
         int dot = seg.lastIndexOf('.');
         if (dot > 0) seg = seg.substring(0, dot);
+        // 去掉 TikTok 等 CDN 附加在檔名尾端的轉換參數（例如 ~tplv-tiktokx-origin）
+        int tilde = seg.indexOf('~');
+        if (tilde > 0) seg = seg.substring(0, tilde);
         String text = seg.replaceAll("[-_+.]+", " ").strip();
-        boolean readable = Pattern.compile("[A-Za-z]{3,}|\\p{IsHan}").matcher(text).find();
-        return readable ? text : "";
+        if (text.isEmpty()) return "";
+        int meaningfulWords = 0;
+        int hexSegments = 0;
+        List<String> cleanTokens = new ArrayList<>();
+        String[] tokens = text.split("\\s+");
+        for (String tok : tokens) {
+            if (tok.isEmpty()) continue;
+            if (tok.matches("\\d+")) {
+                if (tok.length() <= 4) cleanTokens.add(tok);
+                continue;
+            }
+            if (HEX_OR_ID_TOKEN.matcher(tok).matches()) {
+                hexSegments++;
+                continue;
+            }
+            if (isRandomCdnId(tok)) continue;
+            if (NON_LATIN_SCRIPT.matcher(tok).find()) {
+                meaningfulWords++;
+                cleanTokens.add(tok);
+            } else if (TWO_UNICODE_LETTERS.matcher(tok).find() && !tok.matches(".*\\d{3,}.*")) {
+                meaningfulWords++;
+                cleanTokens.add(tok);
+            }
+        }
+        // UUID 形式（多個 hex 片段，且幾乎無正常詞）視為雜湊檔名
+        if (meaningfulWords == 0) return "";
+        if (hexSegments >= 3 && meaningfulWords <= 1 && tokens.length >= 4) return "";
+        return String.join(" ", cleanTokens);
     }
 
     private static String lastSegment(String url) {
