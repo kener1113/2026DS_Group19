@@ -75,6 +75,16 @@ public class ImageRanker {
     }
 
     public ImageRanking rank(ImageSearchResult search, double lambda, double mu, boolean memeFirst) {
+        return rank(search, lambda, mu, memeFirst, false);
+    }
+
+    /** Offline experiment: P + 0.5 × min(verified image-local text, Tavily description coverage). */
+    public ImageRanking rankConservatively(ImageSearchResult search) {
+        return rank(search, DEFAULT_LAMBDA, DEFAULT_MU, false, true);
+    }
+
+    private ImageRanking rank(ImageSearchResult search, double lambda, double mu, boolean memeFirst,
+                              boolean conservative) {
         List<ImageCandidate> candidates = search.candidates();
         Map<String, FetchedPage> pages = fetchSourcePages(candidates);
         int failed = (int) pages.values().stream().filter(p -> !p.ok()).count();
@@ -117,6 +127,7 @@ public class ImageRanker {
             double kSum = 0;
             int presentKWeight = 0;
             double v = 0;
+            double imageLocalCoverage = 0;
             boolean hitTopic = false;
             for (EvidenceField f : EvidenceField.values()) {
                 String text = texts.get(i).get(f);
@@ -137,6 +148,9 @@ public class ImageRanker {
                 }
                 double cov = weightSum == 0 ? 0 : hit / weightSum;
                 evidence.add(new Evidence(f, true, text, cov, matched, ""));
+                if (f == EvidenceField.ALT || f == EvidenceField.CAPTION) {
+                    imageLocalCoverage = Math.max(imageLocalCoverage, cov);
+                }
                 if (f == EvidenceField.DESCRIPTION) v = cov;
                 else {
                     kSum += f.kWeight() * cov;
@@ -146,6 +160,12 @@ public class ImageRanker {
             // 平滑分母：缺少來源頁時不硬除以 9（避免頂層圖被過度懲罰），但至少除以 3 防止單靠檔名就拿滿分
             double k = presentKWeight == 0 ? 0 : kSum / Math.max(presentKWeight, MIN_K_WEIGHT_DENOM);
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
+            if (conservative) {
+                double trusted = matchesImageUrl(contexts.get(i), c.imageUrl()) ? imageLocalCoverage : 0;
+                double score = p + 0.5 * Math.min(trusted, v);
+                scored.add(new RankedImage(c, c.apiRank(), 0, p, trusted, v, 0.0, "", 1.0, "", 1.0, score, evidence));
+                continue;
+            }
             // 主題門檻（Topic-Gated Meme Boost）：僅在 memeFirst 啟用且命中主題時給予 M 加分
             MemeSignal meme = (memeFirst && (!hasActiveTopic || hitTopic)) ? memeSignal(c, texts.get(i)) : new MemeSignal(0, "");
             tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i), memeFirst);
@@ -161,7 +181,7 @@ public class ImageRanker {
         List<RankedImage> diversified = new ArrayList<>(scored.size());
         for (RankedImage r : scored) {
             double decay = 1.0;
-            if (r.candidate().hasSource()) {
+            if (!conservative && r.candidate().hasSource()) {
                 String srcKey = tw.edu.nccu.memedetective.ranking.SiteExplorer.normalize(r.candidate().sourcePageUrl());
                 int nth = pageSeen.merge(srcKey, 1, Integer::sum);
                 if (nth == 2) decay = 0.85;
@@ -185,6 +205,13 @@ public class ImageRanker {
         }
         int fetched = pages.size() - failed;
         return new ImageRanking(search.query(), terms, lambda, mu, NOISE_PENALTY, fetched, failed, ranked);
+    }
+
+    private static boolean matchesImageUrl(ImageContext context, String url) {
+        if (context == null) return false;
+        String key = ImageCandidate.normalize(url);
+        return ImageCandidate.normalize(context.src()).equals(key)
+                || context.extraSrcs().stream().anyMatch(src -> ImageCandidate.normalize(src).equals(key));
     }
 
     private static final Pattern ASCII_ALPHA = Pattern.compile("[a-z]{3,}");

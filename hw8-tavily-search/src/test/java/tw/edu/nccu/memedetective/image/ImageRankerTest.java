@@ -46,6 +46,28 @@ class ImageRankerTest {
     }
 
     @Test
+    void conservativeRankingRequiresDescriptionAndMatchingImageContext() {
+        String query = "penguin";
+        String source = "https://example.test/article";
+        String image = "https://cdn.test/penguin-photo.jpg";
+        String first = "https://cdn.test/first.jpg";
+        var candidates = List.of(top(1, first, query, query), onPage(2, image, source, query, query, query));
+        var search = new ImageSearchResult(query, candidates, 2, 1, 1, 0);
+
+        HtmlHandler html = mock(HtmlHandler.class);
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200,
+                "<img src='https://other.test/penguin-photo.jpg' alt='penguin'>"));
+        var ranker = new ImageRanker(html);
+        assertEquals(first, ranker.rankConservatively(search).images().get(0).candidate().imageUrl());
+
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200,
+                "<img src='" + image + "' alt='penguin'>"));
+        var ranked = ranker.rankConservatively(search).images().get(0);
+        assertEquals(image, ranked.candidate().imageUrl());
+        assertEquals(ranked.p() + 0.5, ranked.finalScore(), 1e-9);
+    }
+
+    @Test
     void huhCatTargetMovesFromSecondToFirst() {
         ImageRanking r = new ImageRanker(failingPages()).rank(huhCatLive(), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
         RankedImage first = r.images().get(0);

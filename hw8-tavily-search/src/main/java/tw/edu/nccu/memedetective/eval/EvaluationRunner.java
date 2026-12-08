@@ -145,6 +145,10 @@ public class EvaluationRunner {
     }
 
     public void exportReviewOrder() throws IOException {
+        exportReviewOrder(false);
+    }
+
+    public void exportReviewOrder(boolean includeConservative) throws IOException {
         StringBuilder csv = new StringBuilder("case,pool,variant,rank,image_url,label\n");
         Map<String, Map<String, Label>> labels = store.labels();
         for (EvalCase c : store.cases()) {
@@ -154,12 +158,18 @@ public class EvaluationRunner {
             for (Variant variant : VARIANTS) {
                 appendOrder(csv, c.id(), "single", variant.name(), order(c, original, variant), lab);
             }
+            if (includeConservative) {
+                var ranker = new ImageRanker(new ReplayHtmlHandler(store.loadPages(c.id())));
+                var revised = ranker.rankConservatively(original).images().stream()
+                        .map(RankedImage::candidate).toList();
+                appendOrder(csv, c.id(), "single", "修正版", revised, lab);
+            }
             if (store.hasMemeTavily(c.id())) {
                 appendOrder(csv, c.id(), "dual", "RRF", replayDualRrf(c, original).candidates(), lab);
                 appendOrder(csv, c.id(), "dual", DUAL.name(), order(c, original, DUAL), lab);
             }
         }
-        store.write("review-order.csv", csv.toString());
+        store.write(includeConservative ? "comparison-order.csv" : "review-order.csv", csv.toString());
     }
 
     private static void appendOrder(StringBuilder csv, String id, String pool, String variant,

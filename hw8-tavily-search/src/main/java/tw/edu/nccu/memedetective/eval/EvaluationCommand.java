@@ -38,8 +38,11 @@ public class EvaluationCommand implements ApplicationRunner {
             case "capture" -> runner.capture(tavily, html, overwrite).forEach(System.out::println);
             case "sheets" -> runner.sheets().forEach(System.out::println);
             case "review" -> runner.exportReviewOrder();
+            case "compare" -> runner.exportReviewOrder(true);
+            case "trace" -> RankingTrace.write(new EvalStore(dir));
+
             case "evaluate" -> System.out.println(runner.evaluate());
-            default -> throw new IllegalArgumentException("eval.mode 必須是 capture、sheets、review 或 evaluate");
+            default -> throw new IllegalArgumentException("eval.mode 必須是 capture、sheets、review、compare、trace 或 evaluate");
         }
     }
 }
