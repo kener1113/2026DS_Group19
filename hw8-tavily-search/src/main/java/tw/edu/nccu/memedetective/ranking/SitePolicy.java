@@ -181,11 +181,13 @@ public final class SitePolicy {
      * 優先序：日文假名（避免含漢字日文被誤補繁中「梗圖」）→ 韓文 → 西里爾（俄）→ 漢字（中）→ 拉丁／其他（英歐）。
      */
     public static String memeQueryFor(String query) {
-        if (query == null || query.isBlank() || ALREADY_MEME_QUERY.matcher(query).find()) return "";
-        if (HAS_KANA.matcher(query).find()) return query + " ミーム";
-        if (HAS_HANGUL.matcher(query).find()) return query + " 밈";
-        if (HAS_CYRILLIC.matcher(query).find()) return query + " мем";
-        if (HAS_HAN.matcher(query).find()) return query + " 梗圖";
-        return query + " meme";
+        if (query == null || query.isBlank()) return "";
+        String base = EmojiCatalog.hasEmoji(query) ? EmojiCatalog.toSearchQuery(query) : query;
+        if (base.isBlank() || ALREADY_MEME_QUERY.matcher(base).find()) return "";
+        if (HAS_KANA.matcher(base).find()) return base + " ミーム";
+        if (HAS_HANGUL.matcher(base).find()) return base + " 밈";
+        if (HAS_CYRILLIC.matcher(base).find()) return base + " мем";
+        if (HAS_HAN.matcher(base).find()) return base + " 梗圖";
+        return base + " meme";
     }
 }

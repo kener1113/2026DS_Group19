@@ -46,9 +46,7 @@ public final class QueryTerms {
             // Russian
             "и", "в", "во", "не", "на", "с", "со", "что", "это", "как", "по", "к", "но", "из", "для");
 
-    private static final Pattern EDGE_PUNCT = Pattern.compile("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$");
     private static final Pattern KATAKANA_RUN = Pattern.compile("[\\p{IsKatakana}ー]{2,}");
-    private static final Pattern HAS_HAN = Pattern.compile("\\p{IsHan}");
 
     private QueryTerms() {}
 
@@ -56,11 +54,43 @@ public final class QueryTerms {
         return term != null && GENRE_TERMS.contains(term.toLowerCase(Locale.ROOT));
     }
 
-    /** 去除詞首尾標點（保留詞中冒號、連字號與撇號，例如 Re:Zero、cat-like、don't）。 */
+    private static boolean isStrippableEdge(int cp) {
+        if (EmojiCatalog.isEmojiCodePoint(cp) || cp == 0xFE0F || cp == 0xFE0E || cp == 0x200D
+                || (cp >= 0x1F3FB && cp <= 0x1F3FF)) {
+            return false;
+        }
+        int type = Character.getType(cp);
+        return type == Character.CONNECTOR_PUNCTUATION
+                || type == Character.DASH_PUNCTUATION
+                || type == Character.START_PUNCTUATION
+                || type == Character.END_PUNCTUATION
+                || type == Character.INITIAL_QUOTE_PUNCTUATION
+                || type == Character.FINAL_QUOTE_PUNCTUATION
+                || type == Character.OTHER_PUNCTUATION
+                || type == Character.MATH_SYMBOL
+                || type == Character.CURRENCY_SYMBOL
+                || type == Character.MODIFIER_SYMBOL
+                || type == Character.OTHER_SYMBOL;
+    }
+
+    /** 去除詞首尾標點（保留詞中冒號、連字號、撇號與 Emoji 繪文字，例如 Re:Zero、cat-like、don't、🐱）。 */
     public static String stripEdgePunctuation(String token) {
         if (token == null) return "";
-        String cleaned = EDGE_PUNCT.matcher(token.strip()).replaceAll("");
-        return cleaned.isEmpty() ? token.strip() : cleaned;
+        String s = token.strip();
+        int start = 0;
+        int end = s.length();
+        while (start < end) {
+            int cp = s.codePointAt(start);
+            if (!isStrippableEdge(cp)) break;
+            start += Character.charCount(cp);
+        }
+        while (end > start) {
+            int cp = s.codePointBefore(end);
+            if (!isStrippableEdge(cp)) break;
+            end -= Character.charCount(cp);
+        }
+        String cleaned = s.substring(start, end);
+        return cleaned.isEmpty() ? s : cleaned;
     }
 
     /** 針對無空格日文混合詞（如「猫ミーム面白い」），沿片假名區塊自然切分成子概念（「猫」「ミーム」「面白い」）。 */
@@ -72,7 +102,7 @@ public final class QueryTerms {
         if (token == null || token.length() < 4 || (skipSplit != null && skipSplit.test(token))) {
             return token == null ? List.of() : List.of(token);
         }
-        if (!HAS_HAN.matcher(token).find()) return List.of(token);
+        if (!SitePolicy.HAS_HAN.matcher(token).find()) return List.of(token);
         Matcher m = KATAKANA_RUN.matcher(token);
         if (!m.find()) return List.of(token);
         List<String> parts = new ArrayList<>();
@@ -92,11 +122,16 @@ public final class QueryTerms {
         return parts.size() > 1 ? parts : List.of(token);
     }
 
-    /** 從查詢字串抽出自動關鍵字詞彙（過濾停用詞、去除首尾標點、切分無空格日文混合詞、限制單詞長度與總數）。 */
+    /** 從查詢字串抽出自動關鍵字詞彙（過濾停用詞、去除首尾標點、切分無空格日文混合詞與 Emoji 語意展開、限制長度與總數）。 */
     public static List<String> keywordsFromQuery(String query) {
         if (query == null || query.isBlank()) return List.of();
+        boolean preferZh = SitePolicy.HAS_HAN.matcher(query).find() && !SitePolicy.HAS_KANA.matcher(query).find();
         List<String> all = new ArrayList<>();
-        for (String raw : query.split("\\s+")) {
+        for (String raw : EmojiCatalog.tokenizePreservingEmoji(query)) {
+            if (EmojiCatalog.hasEmoji(raw)) {
+                all.addAll(EmojiCatalog.semanticKeywordsFor(raw, preferZh));
+                continue;
+            }
             String cleaned = stripEdgePunctuation(raw);
             if (cleaned.isEmpty()) continue;
             for (String part : segmentMixedScript(cleaned)) {

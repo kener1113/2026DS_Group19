@@ -2,6 +2,31 @@
 
 本文件記錄 **MemeDetective** 各版本的主要功能與修正項目。
 
+## ver1.7（2026-12-08）
+
+全面升級前端開場演出、跨瀏覽器（Chrome / Safari）與響應式視窗適配、主／子分頁 3D 擬真視窗空間轉場、全站 Emoji 語意搜尋與環繞星雲神經連結，並完成全專案程式碼健檢與效能最佳化（自動測試由 119 項增加至 122 項，全數通過；所有 HW8 與 Stage 0–6 課程公式維持 100% 相容）：
+
+### 開場演出與星雲神經網絡視覺升級
+- **英文兩行歡迎詞陰影浮現 ＋ 延長像素裂開特效（`cosmic.js` / `style.css`）**：將開場歡迎詞改為隔行英文 **「Rise and Shine,」 / 「Detective of Memes」**，搭配立體深空陰影逐行從容浮現停留（`2.15s→5.45s`），隨後以離屏光柵化 Canvas 2D **像素裂縫電弧閃光、斷裂板塊錯位與色差像素碎片爆散**（`5.45s→7.95s`）消逝於星際穿越中。
+- **立體螺旋環繞星雲與中央神經突觸連結橋（`cosmic.js` / `style.css`）**：在最小改動下沿用既有 WebGL Shader，於中央多語神經字元行星周圍加入 3 條體積感螺旋星雲雲團（440 團柔和霧團＋1,750 顆交織星塵）、30 條自中央球面節點雙向延伸至星雲錨點的螺旋神經突觸脈衝橋、以及外圍星雲環向細絲；並將主頁舞台改為滿寬畫布消除側邊裁切。
+
+### Chrome / Safari 跨瀏覽器與自動視窗適配
+- **Safari / Chrome 相容性全面加固（`style.css` / `cosmic.js` / 模板）**：全面補齊 `-webkit-backdrop-filter`、`-webkit-mask-image`、`-webkit-user-select`、`-webkit-transform-style`、`-webkit-appearance: none`（統一搜尋欄與下拉選單箭頭）、`viewport-fit=cover` 與 `env(safe-area-inset-*)`、`100dvh` 動態視口高度；修復 Safari 3D 卡片背面渲染（`translateZ(2px)`＋`is-back-facing`）、WebGL 條件式 `highp float`、`webglcontextlost` 保護，並於 `pageshow` 重置轉場與 `OrbitalCosmos3D.transitionLock` 根除 `bfcache` 返回凍結問題。
+- **響應式視窗自動適配**：以 `ResizeObserver`、`visualViewport`、`orientationchange` 與動態 DPR 即時連動 3D 攝影機距離（`camDist`）、軌道半徑（`rOrb`）、卡片與球面字體縮放；補齊矮螢幕筆電（`max-height: 680px`）、平板與窄手機（最低 `320px`）斷點。
+
+### 主／子分頁擬真 3D 視窗空間轉場與介面精簡
+- **轉正 → 全螢幕彈出放大 ／ 拉遠收縮返回軌道（`cosmic.js` / `style.css` / `fragments.html`）**：從主頁或地平線任一角度點擊子分頁時，目標卡片先以最短路徑平滑轉回鏡頭正前方、歸零傾角並淡化其餘卡片，隨後以玻璃高光掃過並無縫放大至全螢幕銜接目標分頁；點擊 `⌂`、頁首品牌或地平線星球返回主頁時，整個子分頁拉遠收縮為懸浮 3D 玻璃視窗，並將對應分頁置中對齊回主頁軌道。
+- **精簡結果卡片雜訊（`images.html` / `pages.html`）**：移除 `/images` 結果卡面上的綠色「梗圖優先」標籤，將 `加權 M` 理由收納至可展開的 `<details>證據</details>` 清單內，保留完整公式透明性同時讓圖片呈現更乾淨。
+
+### 全站 Emoji 表情符號語意搜尋
+- **零外部相依 `EmojiCatalog`（`ranking.EmojiCatalog` / `QueryTerms` / `QueryExpander` / `SitePolicy` / 四大 Controller）**：內建超過 120 組常見情緒、動物、動作與梗圖 Emoji 中／英／別名對照，支援變體選擇器（`FE0F`）、膚色修飾符、ZWJ 複合表情、重複符號去重、國旗代碼（如 `🇹🇼`→`taiwan`/`台灣`、`🇯🇵`→`japan`/`日本`）自動解析、冷門 Emoji 透過 `Character.getName()` 推導語意詞，以及孤立膚色修飾符／鍵帽組合符安全防呆；`/search`、`/pages`、`/sites`、`/images` 皆支援純 Emoji 與中英混打搜尋並顯示語意轉譯提示。
+
+### 全面程式碼健檢與效能最佳化
+- **WebGL 60fps 零開銷與資源清理（`cosmic.js`）**：`OrbitalCosmos3D` 全面快取 Uniform / Attribute 位置並在每個 Pass 結束正確關閉頂點屬性陣列，消除每幀重複字串查詢與 Safari Metal 驅動狀態殘留；`stop()` 完整釋放所有事件監聽器；`buildWelcomePixelShards()` 加入零尺寸保護與平滑淡出降級。
+- **後端清理與測試擴充**：統一共用 `SitePolicy.HAS_HAN` / `HAS_KANA`、清理 Controller 匯入與 `sites.html` `maxlength="300"`，並新增 `EmojiSearchTest` 覆蓋一般、複合、國旗與異常邊界 Emoji 案例（總測試數達 122 項）。
+
+---
+
 ## ver1.6（2026-12-08）
 
 後端架構健壯性、可解釋性、併發資源控管與跨入口一致性全面加固（自動測試由 112 項增加至 119 項，全數通過；所有 HW8 與 Stage 0–6 課程公式維持 100% 相容）：

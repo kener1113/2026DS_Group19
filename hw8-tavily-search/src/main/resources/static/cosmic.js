@@ -122,11 +122,21 @@
     }
   }
 
+  function containsEmojiGlyph(str) {
+    if (!str) return false;
+    try {
+      return /\p{Extended_Pictographic}/u.test(str);
+    } catch (_) {
+      return /[\uD83C-\uDBFF\uDC00-\uDFFF\u2600-\u27BF]/.test(str);
+    }
+  }
+
   function extractSearchTerms(rawQ, rawKeywords) {
     const out = [];
     const pushClean = (s) => {
       const t = String(s || '').trim().replace(/^["'「『（(]+|["'」』）)]+$/g, '');
-      if (!t || t.length < 2 || t.length > 18) return;
+      if (!t || t.length > 18) return;
+      if (t.length < 2 && !containsEmojiGlyph(t)) return;
       if (/^https?:\/\//i.test(t)) return;
       out.push(t);
     };
@@ -209,8 +219,11 @@
     requestAnimationFrame(tick);
   }
 
-  /** 依文字語言自動選用專屬 3D 球面字體（英文用 Orbitron、希臘數學用斜體明體、中日韓用明體） */
+  /** 依文字語言自動選用專屬 3D 球面字體（英文用 Orbitron、希臘數學用斜體明體、中日韓與 Emoji 跨 Chrome/Safari 適配） */
   function fontForToken(token, sizePx, bold) {
+    if (containsEmojiGlyph(token)) {
+      return `${bold ? '700 ' : '600 '}${(sizePx * 1.05).toFixed(1)}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Noto Sans TC",sans-serif`;
+    }
     if (/^[A-Za-z0-9._-]+$/.test(token)) {
       return `${bold ? '700 ' : '500 '}${(sizePx * 0.92).toFixed(1)}px "Orbitron","Segoe UI",sans-serif`;
     }
@@ -233,8 +246,136 @@
     return baseHref + sep + 'q=' + encodeURIComponent(q);
   }
 
+  const PAGE_TRANSITION_KEY = 'md_page_transition';
+  const activeCosmosInstances = new Set();
+  let activePageTransition = false;
+
+  function prefersReducedMotion() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function shortestAngleDelta(fromRad, toRad) {
+    let diff = (toRad - fromRad) % (Math.PI * 2);
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return diff;
+  }
+
+  function clearPageTransitionState() {
+    activePageTransition = false;
+    document.body.classList.remove('spatial-leaving-to-subpage', 'spatial-leaving-to-hub');
+    document.documentElement.classList.remove(
+      'spatial-enter-subpage', 'spatial-enter-subpage-go',
+      'spatial-enter-hub', 'spatial-enter-hub-go'
+    );
+    document.querySelectorAll('.spatial-zoom-window, .spatial-pullback-frame').forEach(el => el.remove());
+    document.querySelectorAll('.sat-page-card, .horizon-sat-card').forEach(el => {
+      el.style.visibility = '';
+    });
+    const warp = document.getElementById('warp-transition');
+    if (warp) warp.classList.remove('active');
+    activeCosmosInstances.forEach(inst => {
+      if (typeof inst.resetTransitionLock === 'function') inst.resetTransitionLock();
+    });
+  }
+  window.addEventListener('pageshow', clearPageTransitionState);
+
+  function saveTransitionHandoff(payload) {
+    try {
+      sessionStorage.setItem(PAGE_TRANSITION_KEY, JSON.stringify({ ...payload, ts: Date.now() }));
+    } catch (_) {}
+  }
+
+  function launchFullscreenZoomWindow(cardEl, def, targetUrl) {
+    const vw = Math.max(1, window.innerWidth);
+    const vh = Math.max(1, window.innerHeight);
+    const rect = cardEl ? cardEl.getBoundingClientRect() : null;
+    const validRect = rect && rect.width > 30 && rect.height > 20;
+    const startW = validRect ? rect.width : Math.min(400, vw * 0.72);
+    const startH = validRect ? rect.height : Math.min(250, vh * 0.36);
+    const startL = validRect ? rect.left : (vw - startW) * 0.5;
+    const startT = validRect ? rect.top : (vh - startH) * 0.5;
+
+    const portal = document.createElement('div');
+    portal.className = 'spatial-zoom-window';
+    portal.style.setProperty('--zoom-color', def.color || '#5ce1e6');
+    portal.style.setProperty('--zoom-glow', def.glow || 'rgba(92, 225, 230, 0.5)');
+    portal.style.left = `${startL.toFixed(1)}px`;
+    portal.style.top = `${startT.toFixed(1)}px`;
+    portal.style.width = `${startW.toFixed(1)}px`;
+    portal.style.height = `${startH.toFixed(1)}px`;
+    portal.innerHTML = `
+      <div class="spatial-zoom-inner">
+        <div class="sat-page-bar">
+          <span class="sat-dots"><i></i><i></i><i></i></span>
+          <span class="sat-url-pill">${def.urlLabel}</span>
+        </div>
+        <div class="sat-page-body">
+          <div class="sat-page-head"><span class="sat-page-title">${def.title}</span></div>
+          <div class="sat-page-desc">${def.sub}</div>
+          <div class="sat-preview">${def.previewHtml || ''}</div>
+        </div>
+      </div>
+      <div class="spatial-zoom-hud">
+        <div class="spatial-zoom-hud-code">${def.code || def.urlLabel}</div>
+        <div class="spatial-zoom-hud-title">${def.title}</div>
+      </div>`;
+
+    document.body.appendChild(portal);
+    if (cardEl) cardEl.style.visibility = 'hidden';
+
+    // 第一幀：微幅蓄力彈壓＋玻璃光斑斜向掃過
+    requestAnimationFrame(() => {
+      portal.classList.add('is-primed');
+      setTimeout(() => {
+        document.body.classList.add('spatial-leaving-to-subpage');
+        portal.classList.add('is-expanding');
+        portal.style.left = '0px';
+        portal.style.top = '0px';
+        portal.style.width = `${window.innerWidth}px`;
+        portal.style.height = `${window.innerHeight}px`;
+      }, 65);
+    });
+
+    saveTransitionHandoff({ type: 'to-subpage', satId: def.id, color: def.color });
+    setTimeout(() => {
+      window.location.href = targetUrl;
+    }, 500);
+  }
+
+  function spatialNavigateToHub(baseHref, fromPageId) {
+    if (activePageTransition) return;
+    activePageTransition = true;
+    const fromId = fromPageId || (document.body.dataset.page || '');
+    const fromDef = SATELLITES_DEF.find(s => s.id === fromId);
+    saveTransitionHandoff({ type: 'to-hub', fromSatId: fromId, color: fromDef ? fromDef.color : '#5ce1e6' });
+    if (prefersReducedMotion()) {
+      warpNavigate(baseHref, 'hub', false);
+      return;
+    }
+    const frame = document.createElement('div');
+    frame.className = 'spatial-pullback-frame';
+    document.body.appendChild(frame);
+    requestAnimationFrame(() => {
+      document.body.classList.add('spatial-leaving-to-hub');
+      frame.classList.add('is-shrinking');
+    });
+    setTimeout(() => {
+      window.location.href = baseHref;
+    }, 480);
+  }
+
   function warpNavigate(baseHref, satId, preserveQuery = true) {
+    if (activePageTransition && satId !== 'hub') return;
     const target = preserveQuery ? buildTargetHref(baseHref) : baseHref;
+    if (satId === 'hub' && document.body.dataset.page && document.body.dataset.page !== 'hub') {
+      spatialNavigateToHub(target, document.body.dataset.page);
+      return;
+    }
     const warp = document.getElementById('warp-transition');
     if (warp) {
       warp.classList.add('active');
@@ -334,9 +475,9 @@
     let running = true;
 
     function resize() {
-      const rect = canvas.getBoundingClientRect();
-      w = Math.max(1, rect.width || window.innerWidth);
-      h = Math.max(1, rect.height || window.innerHeight);
+      w = Math.max(1, canvas.clientWidth || window.innerWidth);
+      h = Math.max(1, canvas.clientHeight || window.innerHeight);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.floor(w * dpr);
       canvas.height = Math.floor(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -513,7 +654,11 @@
   `;
 
   const GL_PLANET_FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
     precision mediump float;
+    #endif
     uniform float uTime;
     varying vec3 vObjNormal;
     varying vec3 vViewPos;
@@ -669,7 +814,11 @@
   `;
 
   const GL_ATMO_FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
     precision mediump float;
+    #endif
     uniform float uTime;
     uniform vec3 uTint;
     uniform mat4 uModelView;
@@ -833,7 +982,11 @@
   `;
 
   const GL_SYNAPSE_FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
     precision mediump float;
+    #endif
     uniform float uTime;
     varying float vPhase;
     varying float vSeed;
@@ -862,12 +1015,16 @@
       vec4 vp = uModelView * vec4(aPos, 1.0);
       gl_Position = uProj * vp;
       float dist = max(0.8, -vp.z);
-      gl_PointSize = clamp((aSize * uDpr * 4.5) / dist, 1.2, 24.0);
+      gl_PointSize = clamp((aSize * uDpr * 4.5) / dist, 1.2, 58.0);
     }
   `;
 
   const GL_PARTICLE_FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
     precision mediump float;
+    #endif
     varying vec3 vColor;
     void main() {
       vec2 c = gl_PointCoord - vec2(0.5);
@@ -1243,7 +1400,11 @@
   `;
 
   const GL_SKY_STAR_FS = `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
     precision mediump float;
+    #endif
     varying vec3 vColor;
     varying float vTwinkle;
     varying float vSpike;
@@ -1399,6 +1560,7 @@
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'high-performance' })
       || canvas.getContext('experimental-webgl', { alpha: false, antialias: false });
     if (!gl) return createStarfield(canvas, { count: 220 });
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); });
 
     const skyProg = createProgram(gl, GL_SKY_VS, GL_SKY_FS);
     const starProg = createProgram(gl, GL_SKY_STAR_VS, GL_SKY_STAR_FS);
@@ -1610,9 +1772,8 @@
     const fovRad = 2.0 * Math.atan(0.72);
 
     function resize() {
-      const rect = canvas.getBoundingClientRect();
-      w = Math.max(1, rect.width || window.innerWidth);
-      h = Math.max(1, rect.height || window.innerHeight);
+      w = Math.max(1, canvas.clientWidth || window.innerWidth);
+      h = Math.max(1, canvas.clientHeight || window.innerHeight);
       dpr = Math.min(window.devicePixelRatio || 1, 1.35);
       canvas.width = Math.floor(w * dpr);
       canvas.height = Math.floor(h * dpr);
@@ -1620,13 +1781,20 @@
     }
     resize();
     window.addEventListener('resize', resize);
+    window.addEventListener('orientationchange', resize);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
 
-    let last = performance.now();
+    const startTime = performance.now();
+    let last = startTime;
     function frame(now) {
       if (!running) return;
+      if (gl.isContextLost && gl.isContextLost()) {
+        requestAnimationFrame(frame);
+        return;
+      }
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const tSec = now * 0.001;
+      const tSec = ((now - startTime) * 0.001) % 3600;
 
       // 絲滑阻尼追蹤神經球旋轉角與轉動速度
       const ease = Math.min(1, dt * 11.5);
@@ -1786,6 +1954,8 @@
       stop() {
         running = false;
         window.removeEventListener('resize', resize);
+        window.removeEventListener('orientationchange', resize);
+        if (window.visualViewport) window.visualViewport.removeEventListener('resize', resize);
       }
     };
   }
@@ -1847,14 +2017,23 @@
       this.running = true;
 
       this.camDist = this.horizon ? 1.92 : (this.mini ? 3.55 : 4.65);
+      this.rOrb = 1.66;
+      this.responsiveScale = 1.0;
+      this.transitionLock = null;
       this.offsetX = this.horizon ? 0.56 : 0.0;
       this.offsetY = this.horizon ? -1.24 : 0.0;
       this.fovRad = (this.mini ? 44 : 42) * Math.PI / 180;
 
       this.nodes = [];
       this.satEls = [];
+      this._cleanups = [];
+      this._loc = null;
+      activeCosmosInstances.add(this);
       this.gl = glCanvas.getContext('webgl', { alpha: true, antialias: true, powerPreference: 'high-performance' })
         || glCanvas.getContext('experimental-webgl', { alpha: true, antialias: true });
+      const onContextLost = (e) => { e.preventDefault(); };
+      glCanvas.addEventListener('webglcontextlost', onContextLost);
+      this._cleanups.push(() => glCanvas.removeEventListener('webglcontextlost', onContextLost));
 
       this._buildNodes();
       if (this.gl) this._initGL();
@@ -1862,15 +2041,78 @@
       this._bindEvents();
       this.resize();
 
-      this._last = performance.now();
+      this._startTime = performance.now();
+      this._last = this._startTime;
       this._loop = this._loop.bind(this);
       requestAnimationFrame(this._loop);
     }
 
     turnBy(deltaRad) {
+      if (this.transitionLock) return;
       this.velY = 0;
       const base = this.targetRotY != null ? this.targetRotY : this.rotY;
       this.targetRotY = base + deltaRad;
+    }
+
+    resetTransitionLock() {
+      this.transitionLock = null;
+      this.dragging = false;
+      this._planetPointerDown = false;
+      this.velY = 0;
+      this.velX = 0;
+      this.resize();
+    }
+
+    /** 鎖定被點擊的子分頁：無論目前位於哪個角度，先平滑轉正至鏡頭正前方，再執行無縫全螢幕彈出放大。 */
+    focusAndZoomToCard(item, onAligned) {
+      if (this.transitionLock || activePageTransition) return;
+      activePageTransition = true;
+      this.dragging = false;
+      this.velY = 0;
+      this.velX = 0;
+      this.targetRotY = null;
+
+      if (prefersReducedMotion()) {
+        onAligned(item);
+        return;
+      }
+
+      if (this.horizon) {
+        const curTheta = item.horizonAngle - this.rotY + 0.36;
+        const deltaTheta = shortestAngleDelta(curTheta, 0);
+        // theta = horizonAngle - rotY + 0.36 -> 要讓 theta 變 0，rotY 需減去 deltaTheta
+        const targetRotY = this.rotY - deltaTheta;
+        const dist = Math.abs(deltaTheta);
+        const duration = Math.round(240 + Math.min(1, dist / Math.PI) * 180);
+        this.transitionLock = {
+          item,
+          startTime: performance.now(),
+          duration,
+          startRotY: this.rotY,
+          targetRotY,
+          startRotX: this.rotX,
+          targetRotX: 0.30,
+          done: false,
+          onAligned
+        };
+      } else {
+        const curTheta = item.def.baseAngle + this.rotY + this.orbitPhase;
+        const deltaTheta = shortestAngleDelta(curTheta, 0);
+        const targetRotY = this.rotY + deltaTheta;
+        const dist = Math.abs(deltaTheta);
+        const duration = Math.round(280 + Math.min(1, dist / Math.PI) * 240);
+        this.transitionLock = {
+          item,
+          startTime: performance.now(),
+          duration,
+          startRotY: this.rotY,
+          targetRotY,
+          startRotX: this.rotX,
+          targetRotX: 0.04,
+          done: false,
+          onAligned
+        };
+      }
     }
 
     _buildNodes() {
@@ -1943,6 +2185,39 @@
       this.synapseProg = createProgram(gl, GL_SYNAPSE_VS, GL_SYNAPSE_FS);
       this.particleProg = createProgram(gl, GL_PARTICLE_VS, GL_PARTICLE_FS);
 
+      // 快取所有 Program 的 uniform / attribute 位置（避免 60fps 每幀重複查詢，並相容 Safari Metal 驅動）
+      this._loc = {
+        planet: this.planetProg ? {
+          proj: gl.getUniformLocation(this.planetProg, 'uProj'),
+          mv: gl.getUniformLocation(this.planetProg, 'uModelView'),
+          time: gl.getUniformLocation(this.planetProg, 'uTime'),
+          pos: gl.getAttribLocation(this.planetProg, 'aPos')
+        } : null,
+        atmo: this.atmoProg ? {
+          proj: gl.getUniformLocation(this.atmoProg, 'uProj'),
+          mv: gl.getUniformLocation(this.atmoProg, 'uModelView'),
+          time: gl.getUniformLocation(this.atmoProg, 'uTime'),
+          tint: gl.getUniformLocation(this.atmoProg, 'uTint'),
+          pos: gl.getAttribLocation(this.atmoProg, 'aPos')
+        } : null,
+        synapse: this.synapseProg ? {
+          proj: gl.getUniformLocation(this.synapseProg, 'uProj'),
+          mv: gl.getUniformLocation(this.synapseProg, 'uModelView'),
+          time: gl.getUniformLocation(this.synapseProg, 'uTime'),
+          pos: gl.getAttribLocation(this.synapseProg, 'aPos'),
+          phase: gl.getAttribLocation(this.synapseProg, 'aPhase'),
+          seed: gl.getAttribLocation(this.synapseProg, 'aSeed')
+        } : null,
+        particle: this.particleProg ? {
+          proj: gl.getUniformLocation(this.particleProg, 'uProj'),
+          mv: gl.getUniformLocation(this.particleProg, 'uModelView'),
+          dpr: gl.getUniformLocation(this.particleProg, 'uDpr'),
+          pos: gl.getAttribLocation(this.particleProg, 'aPos'),
+          col: gl.getAttribLocation(this.particleProg, 'aColor'),
+          size: gl.getAttribLocation(this.particleProg, 'aSize')
+        } : null
+      };
+
       // 1. 高細分 3D 球體 VBO + IBO
       const sph = buildUvSphere(this.horizon ? 56 : (this.mini ? 28 : 44), this.horizon ? 72 : (this.mini ? 36 : 58));
       this.spherePosBuf = gl.createBuffer();
@@ -1953,10 +2228,11 @@
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sph.indices, gl.STATIC_DRAW);
       this.sphereIdxCount = sph.indices.length;
 
-      // 2. 3D 曲率神經突觸弧線 VBO（每條弧線分成 6 段貼合球面 r=1.035）
+      // 2. 3D 曲率神經突觸弧線 VBO（球面神經網絡 + 由中央神經節點延伸至外圍環繞星雲的螺旋神經橋接脈衝）
       const synPos = [];
       const synPhase = [];
       const synSeed = [];
+      const nebulaAnchors = [];
       const N = this.nodes.length;
       const maxDist = this.horizon ? 0.44 : (this.mini ? 0.7 : 0.49);
       let edgeIndex = 0;
@@ -1981,6 +2257,87 @@
           }
         }
       }
+
+      // 2b. 中央神經字元網絡 ↔ 環繞星雲的神經突觸螺旋連結橋（雙向光纖脈衝穿梭其間）
+      if (!this.mini) {
+        const bridgeLimit = this.horizon ? 14 : 30;
+        const eqCandidates = [];
+        for (let i = 0; i < N; i++) {
+          if (Math.abs(this.nodes[i].y) < 0.50) eqCandidates.push(this.nodes[i]);
+        }
+        const step = Math.max(1, Math.floor(eqCandidates.length / bridgeLimit));
+        for (let idx = 0; idx < eqCandidates.length && nebulaAnchors.length < bridgeLimit; idx += step) {
+          const n = eqCandidates[idx];
+          const baseAng = Math.atan2(n.x, n.z);
+          const armIdx = nebulaAnchors.length % 3;
+          const outR = this.horizon
+            ? (1.26 + ((nebulaAnchors.length * 0.618) % 1) * 0.30)
+            : (1.46 + ((nebulaAnchors.length * 0.618) % 1) * 0.80);
+          const outY = (Math.sin(baseAng * 2 + armIdx * 2.1) * (this.horizon ? 0.04 : 0.095))
+            + (n.y * 0.14);
+          const twist = (this.horizon ? 0.24 : 0.42) + (armIdx * 0.09);
+          const endAng = baseAng + twist;
+          const ax = Math.sin(endAng) * outR;
+          const ay = outY;
+          const az = Math.cos(endAng) * outR;
+          nebulaAnchors.push({ x: ax, y: ay, z: az, ang: endAng, r: outR, arm: armIdx });
+
+          edgeIndex++;
+          const seed = (edgeIndex * 0.6180339) % 1;
+          const inward = (nebulaAnchors.length % 2 === 1);
+          const segs = 10;
+          const startR = 1.042;
+          const sx = n.x * startR, sy = n.y * startR, sz = n.z * startR;
+          const rHoriz0 = Math.max(0.15, Math.hypot(sx, sz));
+          for (let s = 0; s < segs; s++) {
+            const t0 = s / segs, t1 = (s + 1) / segs;
+            const evalBridge = (t) => {
+              const ease = t * t * (3 - 2 * t);
+              const r = rHoriz0 + (outR - rHoriz0) * ease;
+              const ang = baseAng + twist * Math.pow(t, 1.18);
+              const arcLift = Math.sin(t * Math.PI) * (this.horizon ? 0.04 : 0.085) * (n.y >= 0 ? 1 : -1);
+              return {
+                x: Math.sin(ang) * r,
+                y: sy + (ay - sy) * ease + arcLift,
+                z: Math.cos(ang) * r
+              };
+            };
+            const p0 = evalBridge(t0);
+            const p1 = evalBridge(t1);
+            synPos.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z);
+            synPhase.push(inward ? (1 - t0) : t0, inward ? (1 - t1) : t1);
+            synSeed.push(seed, seed);
+          }
+        }
+
+        // 外圍星雲節點之間的環向神經突觸細絲（讓星雲環本身與中央神經網形成一體連通網路）
+        nebulaAnchors.sort((a, b) => a.ang - b.ang);
+        for (let i = 0; i < nebulaAnchors.length; i++) {
+          const a = nebulaAnchors[i];
+          const b = nebulaAnchors[(i + 1) % nebulaAnchors.length];
+          let dAng = b.ang - a.ang;
+          if (dAng < 0) dAng += Math.PI * 2;
+          if (dAng > 0.75) continue;
+          edgeIndex++;
+          const seed = (edgeIndex * 0.6180339) % 1;
+          const segs = 6;
+          for (let s = 0; s < segs; s++) {
+            const t0 = s / segs, t1 = (s + 1) / segs;
+            const evalArc = (t) => {
+              const ang = a.ang + dAng * t;
+              const r = a.r + (b.r - a.r) * t + Math.sin(t * Math.PI) * 0.04;
+              const y = a.y + (b.y - a.y) * t;
+              return { x: Math.sin(ang) * r, y, z: Math.cos(ang) * r };
+            };
+            const p0 = evalArc(t0);
+            const p1 = evalArc(t1);
+            synPos.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z);
+            synPhase.push(t0, t1);
+            synSeed.push(seed, seed);
+          }
+        }
+      }
+
       this.synCount = synPos.length / 3;
       this.synPosBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.synPosBuf);
@@ -1992,25 +2349,64 @@
       gl.bindBuffer(gl.ARRAY_BUFFER, this.synSeedBuf);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(synSeed), gl.STATIC_DRAW);
 
-      // 3. 3D 粒子群（神經節點 + 1300 顆 3D 行星塵埃光環 + mini 衛星）
+      // 3. 3D 粒子群（神經節點 + 星雲突觸錨點 + 體積感螺旋環繞星雲雲團 + 細密星塵環 + mini 衛星）
       const pPos = [], pCol = [], pSize = [];
       for (const n of this.nodes) {
         pPos.push(n.x * 1.045, n.y * 1.045, n.z * 1.045);
         pCol.push(0.58, 0.93, 1.0);
         pSize.push(this.mini ? 4.0 : 5.2);
       }
-      const dustCount = this.mini ? 240 : (this.horizon ? 520 : 1300);
+      // 外圍神經星雲錨點（標誌神經突觸匯入星雲的能量節點）
+      for (const anc of nebulaAnchors) {
+        pPos.push(anc.x, anc.y, anc.z);
+        if (anc.arm === 1) pCol.push(0.76, 0.58, 1.0);
+        else pCol.push(0.46, 0.92, 1.0);
+        pSize.push(this.horizon ? 3.8 : 6.0);
+      }
+      // 柔和體積感螺旋星雲霧團（3 條旋臂由行星外圍自然纏繞展開，改善原本星雲單薄感）
+      if (!this.mini) {
+        const cloudCount = this.horizon ? 160 : 440;
+        for (let i = 0; i < cloudCount; i++) {
+          const arm = i % 3;
+          const band = Math.pow(Math.random(), 0.82);
+          const r = this.horizon
+            ? (1.14 + band * 0.44)
+            : (1.16 + band * 1.18);
+          const spiralAng = (arm * Math.PI * 2) / 3 + (r - 1.15) * 1.35 + (Math.random() - 0.5) * (0.55 + band * 0.45);
+          const ySpread = (this.horizon ? 0.06 : 0.145) * (0.45 + Math.sin(spiralAng * 2) * 0.35 + band * 0.55);
+          const y = (Math.random() - 0.5) * ySpread + Math.sin(spiralAng * 2 + arm) * (this.horizon ? 0.025 : 0.055);
+          pPos.push(Math.sin(spiralAng) * r, y, Math.cos(spiralAng) * r);
+
+          // 柔和低亮度疊加色票（青藍／星雲電光藍／極光紫／微金星塵），避免加法混合過曝死白
+          const huePick = (arm + (Math.random() > 0.72 ? 1 : 0)) % 3;
+          const lum = (this.horizon ? 0.065 : 0.088) + Math.random() * (this.horizon ? 0.045 : 0.065);
+          if (huePick === 0) {
+            pCol.push(0.24 * lum * 2.1, 0.78 * lum * 2.1, 1.00 * lum * 2.1); // 冰青星雲
+          } else if (huePick === 1) {
+            pCol.push(0.68 * lum * 2.1, 0.38 * lum * 2.1, 1.00 * lum * 2.1); // 極光紫星雲
+          } else {
+            pCol.push(0.32 * lum * 2.1, 0.56 * lum * 2.1, 1.00 * lum * 2.1); // 深邃電光藍星雲
+          }
+          pSize.push(this.horizon ? (9.0 + Math.random() * 11.0) : (13.0 + Math.random() * 18.0));
+        }
+      }
+      // 細密螺旋星塵環（與星雲霧團交織，從 r=1.18 連續鋪展至外緣）
+      const dustCount = this.mini ? 240 : (this.horizon ? 620 : 1750);
       for (let i = 0; i < dustCount; i++) {
-        const a = Math.random() * Math.PI * 2;
         const band = Math.random();
         const r = this.horizon
-          ? (1.16 + Math.pow(band, 0.9) * 0.36)
-          : ((this.mini ? 1.32 : 1.38) + Math.pow(band, 0.85) * (this.mini ? 0.56 : 1.05));
-        const y = (Math.random() - 0.5) * (0.04 + band * 0.05);
-        pPos.push(Math.sin(a) * r, y, Math.cos(a) * r);
-        const warm = Math.random() > 0.78;
-        pCol.push(warm ? 0.96 : 0.62, warm ? 0.86 : 0.84, warm ? 0.72 : 1.0);
-        pSize.push(this.horizon ? (1.0 + Math.random() * 1.1) : (this.mini ? (1.4 + Math.random() * 1.8) : (1.5 + Math.random() * 2.5)));
+          ? (1.14 + Math.pow(band, 0.88) * 0.44)
+          : ((this.mini ? 1.32 : 1.16) + Math.pow(band, 0.85) * (this.mini ? 0.56 : 1.20));
+        const armBias = (!this.mini && i % 2 === 0)
+          ? (((i % 3) * Math.PI * 2) / 3 + (r - 1.15) * 1.35 + (Math.random() - 0.5) * 0.75)
+          : (Math.random() * Math.PI * 2);
+        const y = (Math.random() - 0.5) * (0.045 + band * 0.075) + Math.sin(armBias * 2) * (this.horizon ? 0.015 : 0.032);
+        pPos.push(Math.sin(armBias) * r, y, Math.cos(armBias) * r);
+        const pick = Math.random();
+        if (pick > 0.82) pCol.push(0.98, 0.86, 0.70);      // 暖金星塵
+        else if (pick > 0.56) pCol.push(0.76, 0.62, 1.0);  // 淡紫星塵
+        else pCol.push(0.54, 0.90, 1.0);                   // 青藍星塵
+        pSize.push(this.horizon ? (1.0 + Math.random() * 1.2) : (this.mini ? (1.4 + Math.random() * 1.8) : (1.4 + Math.random() * 2.6)));
       }
       if (this.mini) {
         for (const sat of SATELLITES_DEF) {
@@ -2141,12 +2537,16 @@
           item.hoverTiltY = 0;
         });
         a.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
           e.preventDefault();
           if (isCurrent) {
             window.scrollTo({ top: 0, behavior: 'smooth' });
             return;
           }
-          warpNavigate(def.href, def.id);
+          const targetUrl = buildTargetHref(def.href);
+          this.focusAndZoomToCard(item, (alignedItem) => {
+            launchFullscreenZoomWindow(alignedItem.el, alignedItem.def, targetUrl);
+          });
         });
         this.satLayer.appendChild(a);
         return item;
@@ -2173,8 +2573,19 @@
     }
 
     _bindEvents() {
+      const listen = (target, event, handler, opts) => {
+        if (!target) return;
+        target.addEventListener(event, handler, opts);
+        this._cleanups.push(() => target.removeEventListener(event, handler, opts));
+      };
       this._onResize = () => this.resize();
-      window.addEventListener('resize', this._onResize);
+      listen(window, 'resize', this._onResize);
+      listen(window, 'orientationchange', this._onResize);
+      if (window.visualViewport) listen(window.visualViewport, 'resize', this._onResize);
+      if (typeof ResizeObserver === 'function' && this.stageEl) {
+        this._ro = new ResizeObserver(() => this.resize());
+        this._ro.observe(this.stageEl);
+      }
       if (this.mini) return;
 
       if (this.horizon) {
@@ -2182,7 +2593,8 @@
           'a, button, input, select, textarea, label, form, table, article, details, summary, .card, .sat-page-card, .horizon-sat-card, .chip, .modes, header, footer, h1, h2, h3, p'
         ));
         // 子分頁：拖曳空白處可轉動地平線星球與 360° 星海；直接點擊底右星球本身則躍遷返回主頁 /
-        document.addEventListener('pointerdown', (e) => {
+        listen(document, 'pointerdown', (e) => {
+          if (this.transitionLock || activePageTransition) return;
           const awake = document.getElementById('awakening-stage');
           if (awake && awake.classList.contains('active')) return;
           if (isInteractiveEl(e.target)) return;
@@ -2195,7 +2607,7 @@
           this.velY = 0;
           this.velX = 0;
         });
-        window.addEventListener('pointermove', (e) => {
+        listen(window, 'pointermove', (e) => {
           if (!this.dragging) {
             const awake = document.getElementById('awakening-stage');
             if (awake && awake.classList.contains('active')) {
@@ -2225,10 +2637,10 @@
             warpNavigate('/', 'hub', false);
           }
         };
-        window.addEventListener('pointerup', endDrag);
-        window.addEventListener('pointercancel', endDrag);
+        listen(window, 'pointerup', endDrag);
+        listen(window, 'pointercancel', endDrag);
 
-        window.addEventListener('wheel', (e) => {
+        listen(window, 'wheel', (e) => {
           const awake = document.getElementById('awakening-stage');
           if (awake && awake.classList.contains('active')) return;
           if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
@@ -2244,7 +2656,8 @@
       if (!this.stageEl) return;
 
       const stage = this.stageEl;
-      stage.addEventListener('pointerdown', (e) => {
+      listen(stage, 'pointerdown', (e) => {
+        if (this.transitionLock || activePageTransition) return;
         // 點擊卡片、連結或按鈕時不啟動拖曳，確保點擊任一分頁卡片 100% 立即跳轉不偏移
         if (e.target.closest('a, button, .sat-page-card')) return;
         this.dragging = true;
@@ -2255,7 +2668,7 @@
         this.velY = 0;
         this.velX = 0;
       });
-      window.addEventListener('pointermove', (e) => {
+      listen(window, 'pointermove', (e) => {
         if (!this.dragging) return;
         const dx = e.clientX - this.dragX;
         const dy = e.clientY - this.dragY;
@@ -2268,10 +2681,10 @@
         this.dragY = e.clientY;
       });
       const endDrag = () => { this.dragging = false; };
-      window.addEventListener('pointerup', endDrag);
-      window.addEventListener('pointercancel', endDrag);
+      listen(window, 'pointerup', endDrag);
+      listen(window, 'pointercancel', endDrag);
 
-      stage.addEventListener('wheel', (e) => {
+      listen(stage, 'wheel', (e) => {
         const isUnscrolledHub = document.body.dataset.page === 'hub'
           && document.documentElement.scrollHeight <= window.innerHeight + 24;
         if (isUnscrolledHub || Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) {
@@ -2284,9 +2697,25 @@
     }
 
     resize() {
-      const rect = this.canvas.getBoundingClientRect();
-      this.w = Math.max(1, rect.width || (this.mini ? 160 : 880));
-      this.h = Math.max(1, rect.height || (this.mini ? 160 : 480));
+      // 使用 clientWidth/clientHeight 取得未受父層 transform:scale(...) 影響的精確佈局尺寸，避免進場縮放轉場導致座標偏移
+      this.w = Math.max(1, this.canvas.clientWidth || (this.mini ? 160 : window.innerWidth));
+      this.h = Math.max(1, this.canvas.clientHeight || (this.mini ? 160 : window.innerHeight));
+      this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      // 依視窗寬高與長寬比自動適配 3D 攝影機距離、軌道半徑與元件縮放（手機／分割視窗／筆電／4K）
+      const aspect = this.w / Math.max(1, this.h);
+      if (this.horizon) {
+        const narrowH = Math.max(0.74, Math.min(1.0, aspect / 1.15));
+        this.camDist = 1.92 / narrowH;
+        this.offsetX = aspect < 0.85 ? 0.0 : (aspect < 1.15 ? 0.24 : 0.56);
+        this.offsetY = aspect < 0.85 ? -1.34 : -1.24;
+      } else if (!this.mini) {
+        this.responsiveScale = Math.max(0.56, Math.min(1.12, Math.min(this.w / 1280, this.h / 700)));
+        const narrowFactor = Math.max(0.56, Math.min(1.0, aspect / 1.38));
+        this.camDist = 4.65 / narrowFactor;
+        this.rOrb = aspect < 0.92 ? 1.46 : (aspect < 1.25 ? 1.56 : 1.66);
+      }
+
       this.canvas.width = Math.floor(this.w * this.dpr);
       this.canvas.height = Math.floor(this.h * this.dpr);
       if (this.gl) this.gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -2299,27 +2728,34 @@
 
     _drawParticles(prog, posBuf, colBuf, sizeBuf, count, proj, mv) {
       const gl = this.gl;
+      const loc = this._loc && this._loc.particle;
+      if (!prog || !loc) return;
       gl.useProgram(prog);
-      gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uProj'), false, proj);
-      gl.uniformMatrix4fv(gl.getUniformLocation(prog, 'uModelView'), false, mv);
-      gl.uniform1f(gl.getUniformLocation(prog, 'uDpr'), this.dpr);
+      gl.uniformMatrix4fv(loc.proj, false, proj);
+      gl.uniformMatrix4fv(loc.mv, false, mv);
+      gl.uniform1f(loc.dpr, this.dpr);
 
-      const pLoc = gl.getAttribLocation(prog, 'aPos');
-      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-      gl.enableVertexAttribArray(pLoc);
-      gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
-
-      const cLoc = gl.getAttribLocation(prog, 'aColor');
-      gl.bindBuffer(gl.ARRAY_BUFFER, colBuf);
-      gl.enableVertexAttribArray(cLoc);
-      gl.vertexAttribPointer(cLoc, 3, gl.FLOAT, false, 0, 0);
-
-      const sLoc = gl.getAttribLocation(prog, 'aSize');
-      gl.bindBuffer(gl.ARRAY_BUFFER, sizeBuf);
-      gl.enableVertexAttribArray(sLoc);
-      gl.vertexAttribPointer(sLoc, 1, gl.FLOAT, false, 0, 0);
+      if (loc.pos >= 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.enableVertexAttribArray(loc.pos);
+        gl.vertexAttribPointer(loc.pos, 3, gl.FLOAT, false, 0, 0);
+      }
+      if (loc.col >= 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, colBuf);
+        gl.enableVertexAttribArray(loc.col);
+        gl.vertexAttribPointer(loc.col, 3, gl.FLOAT, false, 0, 0);
+      }
+      if (loc.size >= 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, sizeBuf);
+        gl.enableVertexAttribArray(loc.size);
+        gl.vertexAttribPointer(loc.size, 1, gl.FLOAT, false, 0, 0);
+      }
 
       gl.drawArrays(gl.POINTS, 0, count);
+
+      if (loc.pos >= 0) gl.disableVertexAttribArray(loc.pos);
+      if (loc.col >= 0) gl.disableVertexAttribArray(loc.col);
+      if (loc.size >= 0) gl.disableVertexAttribArray(loc.size);
     }
 
     _projectToScreen(mvp, mv, x, y, z) {
@@ -2342,9 +2778,24 @@
       if (!this.running) return;
       const dt = Math.min(0.05, (now - this._last) / 1000);
       this._last = now;
-      const tSec = now * 0.001;
+      const tSec = ((now - this._startTime) * 0.001) % 3600;
 
-      if (this.mini) {
+      let lockProgress = 0;
+      if (this.transitionLock) {
+        const lk = this.transitionLock;
+        lockProgress = easeOutQuart((now - lk.startTime) / Math.max(1, lk.duration));
+        this.rotY = lk.startRotY + (lk.targetRotY - lk.startRotY) * lockProgress;
+        this.rotX = lk.startRotX + (lk.targetRotX - lk.startRotX) * lockProgress;
+        if (!lk.done && (now - lk.startTime) >= lk.duration) {
+          this.rotY = lk.targetRotY;
+          this.rotX = lk.targetRotX;
+          lockProgress = 1;
+          lk.done = true;
+          if (typeof lk.onAligned === 'function') {
+            setTimeout(() => lk.onAligned(lk.item), 16);
+          }
+        }
+      } else if (this.mini) {
         this.rotY += dt * 0.65;
       } else if (!this.dragging) {
         if (this.targetRotY != null) {
@@ -2392,24 +2843,25 @@
 
       const hoveredAny = !this.horizon && !this.mini && this.satEls.some(it => it.hovered);
       if (!this.horizon && !this.mini) {
-        // 主頁中央神經網絡球持續優雅自轉；滑鼠未拖曳且未停駐卡片時四張衛星分頁同步公轉
-        if (!this.dragging) this.globeAutoSpin += dt * 0.24;
-        const targetOrbitScale = (this.dragging || hoveredAny) ? 0.0 : 1.0;
+        // 主頁中央神經網絡球持續優雅自轉；滑鼠未拖曳、未停駐卡片且未在轉正放大時，四張衛星分頁同步公轉
+        if (!this.dragging && !this.transitionLock) this.globeAutoSpin += dt * 0.24;
+        const targetOrbitScale = (this.dragging || hoveredAny || this.transitionLock) ? 0.0 : 1.0;
         this.orbitSpeedScale += (targetOrbitScale - this.orbitSpeedScale) * Math.min(1, dt * 6.0);
-        this.orbitPhase += dt * 0.22 * this.orbitSpeedScale;
+        if (!this.transitionLock) this.orbitPhase += dt * 0.22 * this.orbitSpeedScale;
       }
 
       const aspect = this.w / Math.max(1, this.h);
       const proj = mat4Perspective(this.fovRad, aspect, 0.1, 60.0);
-      // 響應式調整地平線水平偏移：寬螢幕置於中右，窄螢幕略收斂置中下
-      const hx = this.horizon ? (aspect < 1.1 ? 0.18 : this.offsetX) : 0;
+      // 響應式地平線偏移（已於 resize() 依長寬比計算）
+      const hx = this.horizon ? this.offsetX : 0;
       const hy = this.horizon ? this.offsetY : 0;
       const view = mat4Translate(hx, hy, -this.camDist);
       const rot = mat4Mul(mat4RotX(this.rotX), mat4RotY(this.rotY + this.globeAutoSpin));
       const modelView = mat4Mul(view, rot);
       const mvp = mat4Mul(proj, modelView);
-      // 衛星公轉專用矩陣（帶 ~9.7° 黃道傾斜角與持續公轉 orbitPhase，自然傾斜環繞中央神經球）
-      const eclipticTilt = this.horizon ? 0.0 : 0.17;
+      // 衛星公轉專用矩陣（點擊放大時平滑將黃道傾角歸零，使目標視窗 100% 轉正面向鏡頭）
+      const baseEcliptic = this.horizon ? 0.0 : 0.17;
+      const eclipticTilt = this.transitionLock ? (baseEcliptic * (1 - lockProgress)) : baseEcliptic;
       const satRot = mat4Mul(mat4RotX(this.rotX), mat4Mul(mat4RotZ(eclipticTilt), mat4RotY(this.rotY + this.orbitPhase)));
       const satModelView = mat4Mul(view, satRot);
       const satMvp = mat4Mul(proj, satModelView);
@@ -2418,8 +2870,11 @@
       const bgRot = mat4Mul(mat4RotX(this.rotX * 0.35), mat4RotY(this.rotY * 0.35));
       const bgMV = mat4Mul(view, bgRot);
 
-      if (this.gl && this.planetProg) {
+      if (this.gl && this.planetProg && this._loc && (!this.gl.isContextLost || !this.gl.isContextLost())) {
         const gl = this.gl;
+        const pLoc = this._loc.planet;
+        const sLoc = this._loc.synapse;
+        const aLoc = this._loc.atmo;
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.DEPTH_TEST);
@@ -2439,64 +2894,72 @@
         gl.enable(gl.CULL_FACE);
         gl.cullFace(gl.BACK);
         gl.useProgram(this.planetProg);
-        gl.uniformMatrix4fv(gl.getUniformLocation(this.planetProg, 'uProj'), false, proj);
-        gl.uniformMatrix4fv(gl.getUniformLocation(this.planetProg, 'uModelView'), false, modelView);
-        gl.uniform1f(gl.getUniformLocation(this.planetProg, 'uTime'), tSec);
+        gl.uniformMatrix4fv(pLoc.proj, false, proj);
+        gl.uniformMatrix4fv(pLoc.mv, false, modelView);
+        gl.uniform1f(pLoc.time, tSec);
 
-        const spLoc = gl.getAttribLocation(this.planetProg, 'aPos');
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
-        gl.enableVertexAttribArray(spLoc);
-        gl.vertexAttribPointer(spLoc, 3, gl.FLOAT, false, 0, 0);
+        if (pLoc.pos >= 0) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
+          gl.enableVertexAttribArray(pLoc.pos);
+          gl.vertexAttribPointer(pLoc.pos, 3, gl.FLOAT, false, 0, 0);
+        }
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereIdxBuf);
         gl.drawElements(gl.TRIANGLES, this.sphereIdxCount, gl.UNSIGNED_SHORT, 0);
+        if (pLoc.pos >= 0) gl.disableVertexAttribArray(pLoc.pos);
 
         // Pass 3: 3D 球面曲率神經突觸弧線與流動光纖脈衝
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
         gl.depthMask(false);
         gl.disable(gl.CULL_FACE);
-        if (this.synapseProg && this.synCount > 0) {
+        if (this.synapseProg && sLoc && this.synCount > 0) {
           gl.useProgram(this.synapseProg);
-          gl.uniformMatrix4fv(gl.getUniformLocation(this.synapseProg, 'uProj'), false, proj);
-          gl.uniformMatrix4fv(gl.getUniformLocation(this.synapseProg, 'uModelView'), false, modelView);
-          gl.uniform1f(gl.getUniformLocation(this.synapseProg, 'uTime'), tSec);
+          gl.uniformMatrix4fv(sLoc.proj, false, proj);
+          gl.uniformMatrix4fv(sLoc.mv, false, modelView);
+          gl.uniform1f(sLoc.time, tSec);
 
-          const lp = gl.getAttribLocation(this.synapseProg, 'aPos');
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.synPosBuf);
-          gl.enableVertexAttribArray(lp);
-          gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 0, 0);
-
-          const lph = gl.getAttribLocation(this.synapseProg, 'aPhase');
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.synPhaseBuf);
-          gl.enableVertexAttribArray(lph);
-          gl.vertexAttribPointer(lph, 1, gl.FLOAT, false, 0, 0);
-
-          const ls = gl.getAttribLocation(this.synapseProg, 'aSeed');
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.synSeedBuf);
-          gl.enableVertexAttribArray(ls);
-          gl.vertexAttribPointer(ls, 1, gl.FLOAT, false, 0, 0);
+          if (sLoc.pos >= 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.synPosBuf);
+            gl.enableVertexAttribArray(sLoc.pos);
+            gl.vertexAttribPointer(sLoc.pos, 3, gl.FLOAT, false, 0, 0);
+          }
+          if (sLoc.phase >= 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.synPhaseBuf);
+            gl.enableVertexAttribArray(sLoc.phase);
+            gl.vertexAttribPointer(sLoc.phase, 1, gl.FLOAT, false, 0, 0);
+          }
+          if (sLoc.seed >= 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.synSeedBuf);
+            gl.enableVertexAttribArray(sLoc.seed);
+            gl.vertexAttribPointer(sLoc.seed, 1, gl.FLOAT, false, 0, 0);
+          }
 
           gl.drawArrays(gl.LINES, 0, this.synCount);
+          if (sLoc.pos >= 0) gl.disableVertexAttribArray(sLoc.pos);
+          if (sLoc.phase >= 0) gl.disableVertexAttribArray(sLoc.phase);
+          if (sLoc.seed >= 0) gl.disableVertexAttribArray(sLoc.seed);
         }
 
-        // Pass 4: 3D 行星塵埃光環（1300 顆粒子）+ 球面神經節點（硬體 Depth Test 自動被 3D 行星前後遮擋！）
+        // Pass 4: 3D 螺旋星雲雲團、星塵環與神經節點（硬體 Depth Test 自動被 3D 行星前後遮擋！）
         this._drawParticles(this.particleProg, this.partPosBuf, this.partColBuf, this.partSizeBuf, this.partCount, proj, modelView);
 
         // Pass 5: 外球殼 3D 物理體積大氣散射（瑞利＋米氏光學深度積分、流動平流層氣流與極光幕）
-        if (this.atmoProg) {
+        if (this.atmoProg && aLoc) {
           gl.enable(gl.CULL_FACE);
           gl.cullFace(gl.BACK);
           gl.useProgram(this.atmoProg);
-          gl.uniformMatrix4fv(gl.getUniformLocation(this.atmoProg, 'uProj'), false, proj);
-          gl.uniformMatrix4fv(gl.getUniformLocation(this.atmoProg, 'uModelView'), false, modelView);
-          gl.uniform1f(gl.getUniformLocation(this.atmoProg, 'uTime'), tSec);
-          gl.uniform3fv(gl.getUniformLocation(this.atmoProg, 'uTint'), this.tint);
-          const apLoc = gl.getAttribLocation(this.atmoProg, 'aPos');
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
-          gl.enableVertexAttribArray(apLoc);
-          gl.vertexAttribPointer(apLoc, 3, gl.FLOAT, false, 0, 0);
+          gl.uniformMatrix4fv(aLoc.proj, false, proj);
+          gl.uniformMatrix4fv(aLoc.mv, false, modelView);
+          gl.uniform1f(aLoc.time, tSec);
+          gl.uniform3fv(aLoc.tint, this.tint);
+          if (aLoc.pos >= 0) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, this.spherePosBuf);
+            gl.enableVertexAttribArray(aLoc.pos);
+            gl.vertexAttribPointer(aLoc.pos, 3, gl.FLOAT, false, 0, 0);
+          }
           gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.sphereIdxBuf);
           gl.drawElements(gl.TRIANGLES, this.sphereIdxCount, gl.UNSIGNED_SHORT, 0);
+          if (aLoc.pos >= 0) gl.disableVertexAttribArray(aLoc.pos);
         }
         gl.depthMask(true);
       }
@@ -2590,8 +3053,9 @@
           const p = this._projectToScreen(mvp, modelView, n.x * 1.09, n.y * 1.09, n.z * 1.09);
           if (p.sx < -70 || p.sx > this.w + 70 || p.sy < -60 || p.sy > this.h + 60) continue;
           const facing = Math.min(1, (vdot - 0.08) / 0.92);
+          const fontViewportScale = Math.max(0.64, Math.min(1.10, Math.min(this.w, this.h) / 680));
           const kwBoost = n.isUserKeyword ? 2.6 : 0;
-          const fontSize = (this.horizon ? (12.8 + facing * 8.2) : (14.2 + facing * 11.4)) + kwBoost;
+          const fontSize = ((this.horizon ? (12.8 + facing * 8.2) : (14.2 + facing * 11.4)) + kwBoost) * fontViewportScale;
           lctx.font = fontForToken(n.targetLabel || n.label, fontSize, n.isUserKeyword || facing > 0.42);
           const alpha = this.horizon
             ? (0.24 + facing * 0.68)
@@ -2624,74 +3088,119 @@
       if (!this.mini && this.satEls.length) {
         if (this.horizon) {
           const isNarrow = this.w < 780;
-          const rx = isNarrow ? Math.min(this.w * 0.31, 190) : Math.min(this.w * 0.21, 265);
-          const ry = isNarrow ? 34 : 44;
+          const rx = isNarrow ? Math.min(this.w * 0.31, 185) : Math.min(this.w * 0.21, 265);
+          const ry = isNarrow ? 32 : 44;
           const orbitCx = isNarrow ? (this.w * 0.5) : (this.w - Math.min(this.w * 0.27, 345));
-          const orbitCy = this.h - (isNarrow ? 94 : 98);
-          const padX = isNarrow ? 68 : 88;
-          const padY = 44;
+          const orbitCy = this.h - (isNarrow ? 88 : 98);
+          const padX = isNarrow ? 64 : 88;
+          const padY = 42;
           for (const item of this.satEls) {
+            const isTarget = !!(this.transitionLock && this.transitionLock.item === item);
+            const isOtherLocked = !!(this.transitionLock && this.transitionLock.item !== item);
             const theta = item.horizonAngle - this.rotY + 0.36;
             const sinT = Math.sin(theta);
             const cosT = Math.cos(theta);
-            const depthNorm = (cosT + 1) * 0.5; // 1 = 前景最近, 0 = 地平線遠側
+            const depthNorm = (cosT + 1) * 0.5;
             const rawX = orbitCx + sinT * rx;
             const rawY = orbitCy + cosT * ry - sinT * 10;
-            const cxCard = Math.max(padX, Math.min(this.w - padX, rawX));
-            const cyCard = Math.max(padY, Math.min(this.h - padY, rawY));
-            const cardScale = 0.80 + depthNorm * 0.26;
-            const yaw = -sinT * 18 + item.hoverTiltY;
-            const pitch = item.hoverTiltX;
-            const bright = 0.78 + depthNorm * 0.26;
+            let cxCard = Math.max(padX, Math.min(this.w - padX, rawX));
+            let cyCard = Math.max(padY, Math.min(this.h - padY, rawY));
+            let cardScale = 0.80 + depthNorm * 0.26;
+            let yaw = -sinT * 18 + (this.transitionLock ? 0 : item.hoverTiltY);
+            let pitch = this.transitionLock ? 0 : item.hoverTiltX;
+            let bright = 0.78 + depthNorm * 0.26;
+            let op = 0.72 + depthNorm * 0.28;
+
+            if (isTarget) {
+              // 點擊底右環繞卡時，轉正並微微上浮朝螢幕中央聚焦準備彈出全螢幕
+              cxCard = cxCard + (this.w * 0.5 - cxCard) * lockProgress * 0.48;
+              cyCard = cyCard + (this.h * 0.5 - cyCard) * lockProgress * 0.42;
+              cardScale *= (1 + lockProgress * 0.28);
+              yaw *= (1 - lockProgress);
+              pitch *= (1 - lockProgress);
+              bright = 1.0 + lockProgress * 0.14;
+              op = 1.0;
+            } else if (isOtherLocked) {
+              op *= (1 - lockProgress * 0.75);
+              cardScale *= (1 - lockProgress * 0.10);
+            }
 
             item.el.style.transform =
               `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) perspective(900px) rotateY(${yaw.toFixed(1)}deg) rotateX(${pitch.toFixed(1)}deg) scale(${cardScale.toFixed(3)})`;
-            item.el.style.opacity = (0.72 + depthNorm * 0.28).toFixed(2);
+            item.el.style.opacity = op.toFixed(2);
             item.el.style.filter = `brightness(${bright.toFixed(2)})`;
-            item.el.style.zIndex = String(42 + Math.round(depthNorm * 14));
+            item.el.style.zIndex = isTarget ? '70' : String(42 + Math.round(depthNorm * 14));
           }
         } else {
-          const rOrb = 1.66;
+          const rOrb = this.rOrb;
           const tiltXDeg = -(this.rotX * 180) / Math.PI;
           const eclipticDeg = -(eclipticTilt * 180) / Math.PI;
+          const marginX = Math.max(44, Math.min(92, this.w * 0.08));
+          const marginY = Math.max(54, Math.min(90, this.h * 0.11));
           for (let sIdx = 0; sIdx < this.satEls.length; sIdx++) {
             const item = this.satEls[sIdx];
             const def = item.def;
+            const isTarget = !!(this.transitionLock && this.transitionLock.item === item);
+            const isOtherLocked = !!(this.transitionLock && this.transitionLock.item !== item);
 
             const x3 = Math.sin(def.baseAngle) * rOrb;
-            const y3 = def.elevY;
+            const y3 = isTarget ? (def.elevY * (1 - lockProgress)) : def.elevY;
             const z3 = Math.cos(def.baseAngle) * rOrb;
             const p = this._projectToScreen(satMvp, satModelView, x3, y3, z3);
             const relZ = p.vz + this.camDist; // > 0 在球體前方，< 0 在球體後方！
             const depthNorm = Math.max(0, Math.min(1, (relZ + rOrb) / (rOrb * 2)));
 
-            const cxCard = Math.max(54, Math.min(this.w - 54, p.sx));
-            const cyCard = Math.max(76, Math.min(this.h - 76, p.sy));
+            let cxCard = Math.max(marginX, Math.min(this.w - marginX, p.sx));
+            let cyCard = Math.max(marginY, Math.min(this.h - marginY, p.sy));
+            if (isTarget) {
+              cxCard = cxCard + (this.w * 0.5 - cxCard) * lockProgress * 0.85;
+              cyCard = cyCard + (this.h * 0.5 - cyCard) * lockProgress * 0.85;
+            }
 
-            // 沿傾斜黃道圓環切面 360° 自然包圍中央神經網絡球（無人工環線，帶立體曲面反光）
+            // 沿傾斜黃道圓環切面 360° 自然包圍中央神經網絡球；點擊時目標視窗先平滑轉回正面（0°）準備彈出全螢幕
             const theta = def.baseAngle + this.rotY + this.orbitPhase;
-            const tangentYawDeg = (theta * 180) / Math.PI;
-            const cardScale = (0.80 + depthNorm * 0.30) * (item.hovered ? 1.04 : 1.0);
-            const isFront = relZ >= -0.06;
-            const hoverPitch = item.hovered ? item.hoverTiltX * 0.35 : 0;
-            const hoverYaw = item.hovered ? item.hoverTiltY * 0.35 : 0;
-            const depthBlur = isFront ? 0 : ((1 - depthNorm) * 1.4);
-            const bright = 0.72 + depthNorm * 0.34;
+            const normalizedTheta = shortestAngleDelta(0, theta);
+            const tangentYawDeg = isTarget
+              ? ((normalizedTheta * 180) / Math.PI) * (1 - lockProgress * 0.88)
+              : (theta * 180) / Math.PI;
+            const isBackFacing = !isTarget && Math.cos(theta) < -0.02;
+
+            let cardScale = (0.78 + depthNorm * 0.30) * (item.hovered && !this.transitionLock ? 1.04 : 1.0);
+            const isFront = isTarget ? (relZ >= -0.06 || lockProgress > 0.35) : (relZ >= -0.06);
+            const hoverPitch = (item.hovered && !this.transitionLock) ? item.hoverTiltX * 0.35 : 0;
+            const hoverYaw = (item.hovered && !this.transitionLock) ? item.hoverTiltY * 0.35 : 0;
+            let depthBlur = isFront ? 0 : ((1 - depthNorm) * 1.4);
+            let bright = 0.72 + depthNorm * 0.34;
+            let op = 0.58 + depthNorm * 0.42;
+
+            if (isTarget) {
+              cardScale *= (1 + lockProgress * 0.14);
+              depthBlur = 0;
+              bright = 1.0 + lockProgress * 0.12;
+              op = 1.0;
+            } else if (isOtherLocked) {
+              op *= (1 - lockProgress * 0.76);
+              cardScale *= (1 - lockProgress * 0.12);
+              depthBlur += lockProgress * 3.0;
+            }
 
             item.el.style.transform =
               `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) scale(${cardScale.toFixed(3)})`;
             if (item.spinEl) {
+              const rxDeg = isTarget ? ((tiltXDeg) * (1 - lockProgress)) : (tiltXDeg + hoverPitch);
+              const rzDeg = isTarget ? (eclipticDeg * (1 - lockProgress)) : eclipticDeg;
               item.spinEl.style.transform =
-                `perspective(980px) rotateX(${(tiltXDeg + hoverPitch).toFixed(1)}deg) rotateZ(${eclipticDeg.toFixed(1)}deg) rotateY(${(tangentYawDeg + hoverYaw).toFixed(1)}deg)`;
-              // 動態曲面高光帶隨環面切角滑動，呈現真實圓柱曲面玻璃反光
+                `perspective(980px) rotateX(${rxDeg.toFixed(1)}deg) rotateZ(${rzDeg.toFixed(1)}deg) rotateY(${(tangentYawDeg + hoverYaw).toFixed(1)}deg)`;
+              item.spinEl.classList.toggle('is-back-facing', isBackFacing);
               item.spinEl.style.setProperty('--curve-light', `${(50 - Math.sin(theta) * 32).toFixed(1)}%`);
             }
-            item.el.style.opacity = (0.58 + depthNorm * 0.42).toFixed(2);
+            item.el.style.opacity = op.toFixed(2);
             item.el.style.filter = depthBlur > 0.15
               ? `blur(${depthBlur.toFixed(2)}px) brightness(${bright.toFixed(2)})`
               : `brightness(${bright.toFixed(2)})`;
-            // 關鍵真 3D 遮擋：球體後方 z-index: 2~3（在 WebGL z:5 後面），球體前方 z-index: 12~19（在 WebGL z:5 前面）！
-            item.el.style.zIndex = isFront ? String(12 + Math.round(depthNorm * 7)) : String(2 + Math.round(depthNorm * 2));
+            item.el.style.zIndex = isTarget
+              ? '32'
+              : (isFront ? String(12 + Math.round(depthNorm * 7)) : String(2 + Math.round(depthNorm * 2)));
           }
         }
       }
@@ -2701,7 +3210,15 @@
 
     stop() {
       this.running = false;
-      window.removeEventListener('resize', this._onResize);
+      activeCosmosInstances.delete(this);
+      while (this._cleanups.length) {
+        const fn = this._cleanups.pop();
+        try { fn(); } catch (_) {}
+      }
+      if (this._ro) {
+        this._ro.disconnect();
+        this._ro = null;
+      }
     }
   }
 
@@ -2709,7 +3226,7 @@
      3. DSH 極簡啟動 → 星際穿越＋打字機歡迎詞 → 正面雙眸睜開右眼傳送門 → 星際抵達
         1. 待機畫面：純淨 DSH 深空終端（不顯示人物），未連上顯示「系統尚未啟動」
         2. 連線後：編碼亂碼切換為「已成功連上系統」→ 左側面板淡出，立即展開第一段星際穿越特效
-        3. 穿越中段：居中打字機大字逐字打出「歡迎回來，迷因偵探」，隨後以編碼色散特效消散
+        3. 穿越中段：居中隔行英文「Rise and Shine, / Detective of Memes」帶陰影浮現，隨後以像素裂開風格爆散消逝
         4. 正面雙眸：正對使用者的銀白眼眸於畫面中央浮現並緩緩睜開，右眼藏有底層真實神經網絡頁
         5. 推鏡抵達：鏡頭滑進右眼瞳孔＋最終星際穿越特效，無縫抵達主頁神經網絡球
      ===================================================================== */
@@ -2721,7 +3238,8 @@
       <div class="dsh-bg-banner" aria-hidden="true">MEMEDETECTIVE // ARCHIVE 019</div>
       <div class="dsh-grid" aria-hidden="true"></div>
       <div class="welcome-typewriter" id="welcome-typewriter" aria-live="polite">
-        <span class="wt-text" id="wt-text"></span><span class="wt-cursor" aria-hidden="true"></span>
+        <span class="wt-line wt-line-1" id="wt-line-1">Rise and Shine,</span>
+        <span class="wt-line wt-line-2" id="wt-line-2">Detective of Memes</span>
       </div>
       <div class="boot-hmenu" id="boot-hmenu" aria-label="啟動選單">
         <div class="boot-hmenu-tray" role="menu">
@@ -2854,7 +3372,8 @@
     const EYE_V = 0.5620;
     const EYE_RX = 0.0785;
     const EYE_RY = 0.3320;
-    const WELCOME_MSG = '歡迎回來，迷因偵探';
+    const WELCOME_LINE_1 = 'Rise and Shine,';
+    const WELCOME_LINE_2 = 'Detective of Memes';
 
     // 預載透明背景金屬銀睫閉眼／挖空右眼睜眼高清 PNG（附版本參數避免瀏覽器快取舊圖）
     const imgClosed = new Image();
@@ -2885,8 +3404,10 @@
     let globeCy = H * 0.5;
     let finalRotY = 0;
     let revealedChrome = false;
-    let welcomePhase = 0; // 0=hidden, 1=typing/visible, 2=dissolving, 3=done
-    let lastTypedChars = -1;
+    let welcomePhase = 0; // 0=hidden, 1=emerging/visible, 2=pixel-shattering, 3=done
+    let pixelShards = [];
+    let shatterCrackLines = [];
+    let shatterStartT = 0;
 
     // 待機深空微星與星際穿越光速星軌粒子
     const idleStars = [];
@@ -2974,11 +3495,233 @@
 
     function resetWelcomeBanner() {
       welcomePhase = 0;
-      lastTypedChars = -1;
+      pixelShards = [];
+      shatterCrackLines = [];
+      shatterStartT = 0;
       const box = document.getElementById('welcome-typewriter');
-      const txt = document.getElementById('wt-text');
-      if (box) box.classList.remove('is-visible', 'is-dissolving');
-      if (txt) txt.textContent = '';
+      if (box) box.classList.remove('is-visible', 'is-shattered');
+    }
+
+    /**
+     * 精準擷取畫面上兩行英文歡迎詞的實際座標與字體，離屏光柵化後切成銳利像素塊＋斷裂板塊，
+     * 呈現「先沿像素裂縫綻裂閃光、隨即像素碎片爆散消逝於深空」的立體像素裂開特效（Chrome/Safari 皆 60fps）。
+     */
+    function buildWelcomePixelShards() {
+      pixelShards = [];
+      shatterCrackLines = [];
+      const line1El = document.getElementById('wt-line-1');
+      const line2El = document.getElementById('wt-line-2');
+      if (!line1El || !line2El) return;
+
+      const r1 = line1El.getBoundingClientRect();
+      const r2 = line2El.getBoundingClientRect();
+      if (r1.width < 4 || r1.height < 4 || r2.width < 4 || r2.height < 4) return;
+      const minX = Math.max(0, Math.floor(Math.min(r1.left, r2.left) - 28));
+      const minY = Math.max(0, Math.floor(Math.min(r1.top, r2.top) - 24));
+      const maxX = Math.min(W, Math.ceil(Math.max(r1.right, r2.right) + 28));
+      const maxY = Math.min(H, Math.ceil(Math.max(r1.bottom, r2.bottom) + 24));
+      const bw = Math.max(40, maxX - minX);
+      const bh = Math.max(30, maxY - minY);
+
+      const off = document.createElement('canvas');
+      off.width = bw;
+      off.height = bh;
+      const octx = off.getContext('2d', { willReadFrequently: true });
+      if (!octx) return;
+
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+
+      const drawStyledLine = (el, text, rect, fillHex) => {
+        const cs = window.getComputedStyle(el);
+        const fontSize = parseFloat(cs.fontSize) || 44;
+        const fontWeight = cs.fontWeight || '800';
+        const fontFamily = cs.fontFamily || '"Orbitron","Segoe UI",sans-serif';
+        octx.font = `${fontWeight} ${fontSize.toFixed(1)}px ${fontFamily}`;
+        const cx = rect.left + rect.width * 0.5 - minX;
+        const cy = rect.top + rect.height * 0.5 - minY;
+        const ls = parseFloat(cs.letterSpacing) || 0;
+
+        octx.save();
+        octx.shadowColor = 'rgba(0, 4, 18, 0.85)';
+        octx.shadowBlur = 10;
+        octx.shadowOffsetY = 5;
+        octx.fillStyle = fillHex;
+        if (Math.abs(ls) > 0.5) {
+          const chars = Array.from(text);
+          const widths = chars.map(ch => octx.measureText(ch).width);
+          const totalW = widths.reduce((a, b) => a + b, 0) + ls * Math.max(0, chars.length - 1);
+          let curX = cx - totalW * 0.5;
+          octx.textAlign = 'left';
+          for (let i = 0; i < chars.length; i++) {
+            octx.fillText(chars[i], curX, cy);
+            curX += widths[i] + ls;
+          }
+        } else {
+          octx.fillText(text, cx, cy);
+        }
+        octx.restore();
+      };
+
+      drawStyledLine(line1El, WELCOME_LINE_1, r1, '#edf7ff');
+      drawStyledLine(line2El, WELCOME_LINE_2, r2, '#c8f6ff');
+
+      let imgData;
+      try {
+        imgData = octx.getImageData(0, 0, bw, bh).data;
+      } catch (_) {
+        return;
+      }
+
+      // 依視窗面積自動計算像素格大小，確保視覺銳利且像素總數維持在 60fps 甜點區（~1200–2200 塊）
+      const targetStep = Math.max(3, Math.min(7, Math.round(Math.sqrt((bw * bh) / 48000))));
+      const centers = [
+        { x: minX + bw * 0.24, y: minY + bh * 0.34, dx: -1.1, dy: -0.55 },
+        { x: minX + bw * 0.50, y: minY + bh * 0.56, dx: 0.15, dy: 0.85 },
+        { x: minX + bw * 0.77, y: minY + bh * 0.42, dx: 1.15, dy: -0.45 },
+        { x: minX + bw * 0.38, y: minY + bh * 0.72, dx: -0.65, dy: 0.95 },
+        { x: minX + bw * 0.64, y: minY + bh * 0.24, dx: 0.70, dy: -0.85 }
+      ];
+
+      // 產生 3 條折線閃光裂縫供裂開瞬間繪製
+      for (let c = 0; c < 3; c++) {
+        const pts = [];
+        let px = minX + bw * (0.18 + c * 0.30);
+        let py = minY + bh * (c % 2 === 0 ? 0.08 : 0.92);
+        const dirY = c % 2 === 0 ? 1 : -1;
+        pts.push({ x: px, y: py });
+        for (let s = 1; s <= 6; s++) {
+          px += (Math.random() - 0.46) * (bw * 0.11);
+          py += dirY * (bh * 0.15);
+          pts.push({ x: px, y: py });
+        }
+        shatterCrackLines.push(pts);
+      }
+
+      const textCx = minX + bw * 0.5;
+      const textCy = minY + bh * 0.5;
+      const maxShards = 2400;
+      const rawPoints = [];
+
+      for (let y = 0; y < bh; y += targetStep) {
+        for (let x = 0; x < bw; x += targetStep) {
+          const idx = (y * bw + x) * 4;
+          const a = imgData[idx + 3];
+          if (a < 58) continue;
+          rawPoints.push({
+            x: minX + x,
+            y: minY + y,
+            r: imgData[idx],
+            g: imgData[idx + 1],
+            b: imgData[idx + 2],
+            a: a / 255
+          });
+        }
+      }
+
+      const stride = rawPoints.length > maxShards ? Math.ceil(rawPoints.length / maxShards) : 1;
+      for (let i = 0; i < rawPoints.length; i += stride) {
+        const pt = rawPoints[i];
+        // 尋找最近與次近板塊中心，計算與板塊斷裂邊界的距離（越靠近裂縫越早爆裂發亮！）
+        let bestIdx = 0, bestD = Infinity, secondD = Infinity;
+        for (let c = 0; c < centers.length; c++) {
+          const d = Math.hypot(pt.x - centers[c].x, pt.y - centers[c].y);
+          if (d < bestD) {
+            secondD = bestD;
+            bestD = d;
+            bestIdx = c;
+          } else if (d < secondD) {
+            secondD = d;
+          }
+        }
+        const seamDist = secondD - bestD;
+        const onSeam = seamDist < targetStep * 3.4;
+        const plate = centers[bestIdx];
+        const rx = pt.x - textCx;
+        const ry = pt.y - textCy;
+        const rDist = Math.hypot(rx, ry) || 1;
+        const burstSpeed = (65 + Math.random() * 175) * (onSeam ? 1.22 : 0.90);
+
+        pixelShards.push({
+          x0: pt.x,
+          y0: pt.y,
+          size: targetStep + (stride > 1 ? 1 : 0),
+          plateDx: plate.dx * (12 + Math.random() * 14),
+          plateDy: plate.dy * (12 + Math.random() * 14),
+          vx: (rx / rDist) * burstSpeed * 0.68 + plate.dx * (45 + Math.random() * 82) + (Math.random() - 0.5) * 78,
+          vy: (ry / rDist) * burstSpeed * 0.62 + plate.dy * (38 + Math.random() * 72) + (Math.random() - 0.5) * 68,
+          delay: onSeam
+            ? (0.16 + Math.random() * 0.24)
+            : (0.34 + Math.min(0.46, seamDist / Math.max(80, bw * 0.42)) + Math.random() * 0.22),
+          onSeam,
+          r: pt.r,
+          g: pt.g,
+          b: pt.b,
+          a: pt.a,
+          chroma: Math.random() > 0.52 ? 1 : -1
+        });
+      }
+    }
+
+    function drawWelcomePixelShards(elapsed) {
+      if (!pixelShards.length) return;
+      ctx.save();
+      // 階段 A（0.00s -> 0.64s）：裂縫電弧閃光從容撕開文字斷面，清楚呈現像素裂開的過程
+      if (elapsed < 0.64 && shatterCrackLines.length) {
+        const crackAlpha = Math.sin(clamp01(elapsed / 0.64) * Math.PI) * 0.95;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'square';
+        ctx.lineJoin = 'miter';
+        for (const pts of shatterCrackLines) {
+          ctx.strokeStyle = `rgba(165, 243, 252, ${crackAlpha.toFixed(3)})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.stroke();
+
+          ctx.strokeStyle = `rgba(255, 255, 255, ${(crackAlpha * 0.88).toFixed(3)})`;
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 階段 B（0.00s -> 2.45s）：像素板塊先緩緩沿裂縫錯位拉開，再由裂口向外逐層崩解飄散
+      const splitEase = easeOutCubic(elapsed / 0.56);
+      for (let i = 0; i < pixelShards.length; i++) {
+        const s = pixelShards[i];
+        const moveT = Math.max(0, elapsed - s.delay);
+        const lifeP = clamp01(moveT / 1.62);
+        if (lifeP >= 1) continue;
+
+        const drift = moveT * moveT * 0.42 + moveT * 0.44;
+        const px = s.x0 + s.plateDx * splitEase + s.vx * drift;
+        const py = s.y0 + s.plateDy * splitEase + s.vy * drift + moveT * moveT * 22;
+        const sz = Math.max(1.2, s.size * (1 - lifeP * 0.42));
+        const alpha = s.a * (1 - Math.pow(lifeP, 1.65));
+        if (alpha <= 0.02) continue;
+
+        // 像素裂開瞬間與飄散過程的青紫像素色差殘影
+        if (moveT > 0.02 && lifeP < 0.78) {
+          const ghostOff = (1.8 + lifeP * 8.5) * s.chroma;
+          ctx.fillStyle = s.chroma > 0
+            ? `rgba(92, 225, 230, ${(alpha * 0.46).toFixed(3)})`
+            : `rgba(192, 132, 252, ${(alpha * 0.42).toFixed(3)})`;
+          ctx.fillRect(Math.round(px + ghostOff), Math.round(py), sz, sz);
+        }
+
+        // 裂縫邊緣像素拉長高亮成熾白青光，強化像素撕裂感
+        const flash = s.onSeam && elapsed < 0.58 ? (1 - elapsed / 0.58) : 0;
+        const cr = Math.min(255, Math.round(s.r + (255 - s.r) * flash));
+        const cg = Math.min(255, Math.round(s.g + (250 - s.g) * flash));
+        const cb = Math.min(255, Math.round(s.b + (255 - s.b) * flash));
+
+        ctx.fillStyle = `rgba(${cr}, ${cg}, ${cb}, ${alpha.toFixed(3)})`;
+        ctx.fillRect(Math.round(px), Math.round(py), sz, sz);
+      }
+      ctx.restore();
     }
 
     function stopLoop() {
@@ -3034,65 +3777,55 @@
         pxScale = Math.max(0, 1 - smoothstep(1.10, 1.85, t));
 
         // 階段 1（0.00s -> 1.72s）：左側「系統尚未啟動」從容編碼解碼為「已成功連上系統」並停頓辨識
-        // 階段 2（1.68s -> 5.35s）：第一段星際穿越特效（步調舒緩具電影沉浸感）
+        // 階段 2（1.68s -> 7.50s）：第一段星際穿越特效（配合延長的歡迎詞與像素裂開節奏）
         const warp1In = smoothstep(1.68, 2.32, t);
-        const warp1Out = 1.0 - smoothstep(4.55, 5.35, t);
+        const warp1Out = 1.0 - smoothstep(6.65, 7.50, t);
         const warp1 = warp1In * warp1Out;
 
-        // 階段 3（2.40s -> 5.20s）：穿越中段居中打字機大字「歡迎回來，迷因偵探」＋編碼色散消散
+        // 階段 3（2.15s -> 7.95s）：兩行英文「Rise and Shine, / Detective of Memes」從容浮現停留 3.3s，再以 2.5s 像素裂開漸散
         const wtBox = document.getElementById('welcome-typewriter');
-        const wtTxt = document.getElementById('wt-text');
-        if (wtBox && wtTxt) {
-          if (t >= 2.40 && t < 4.55) {
+        if (wtBox) {
+          if (t >= 2.15 && t < 5.45) {
             if (welcomePhase === 0) {
               welcomePhase = 1;
-              wtBox.classList.remove('is-dissolving');
+              wtBox.classList.remove('is-shattered');
               wtBox.classList.add('is-visible');
             }
-            const chars = Math.min(WELCOME_MSG.length, Math.floor(((t - 2.40) / 1.40) * WELCOME_MSG.length) + 1);
-            if (chars !== lastTypedChars) {
-              lastTypedChars = chars;
-              wtTxt.textContent = WELCOME_MSG.slice(0, chars);
-            }
-          } else if (t >= 4.55 && t < 5.22) {
+          } else if (t >= 5.45 && t < 7.95) {
             if (welcomePhase < 2) {
               welcomePhase = 2;
-              wtBox.classList.add('is-dissolving');
+              shatterStartT = t;
+              buildWelcomePixelShards();
+              if (pixelShards.length) wtBox.classList.add('is-shattered');
+              else wtBox.classList.remove('is-visible');
             }
-            const dp = clamp01((t - 4.55) / 0.64);
-            const step = Math.floor(now / 42);
-            let scrambled = '';
-            for (let k = 0; k < WELCOME_MSG.length; k++) {
-              const corrupt = dp > (k / WELCOME_MSG.length) * 0.55;
-              scrambled += corrupt ? CIPHER_GLYPHS[(k * 5 + step) % CIPHER_GLYPHS.length] : WELCOME_MSG[k];
-            }
-            wtTxt.textContent = scrambled;
-          } else if (t >= 5.22 && welcomePhase < 3) {
+          } else if (t >= 7.95 && welcomePhase < 3) {
             welcomePhase = 3;
-            wtBox.classList.remove('is-visible', 'is-dissolving');
-            wtTxt.textContent = '';
+            wtBox.classList.remove('is-visible', 'is-shattered');
+            pixelShards = [];
+            shatterCrackLines = [];
           }
         }
 
-        // 階段 4（4.95s -> 6.95s）：純雙眸超大特寫於螢幕正中央浮現，緩慢睜開直視使用者
-        eyesPresence = smoothstep(4.95, 5.75, t);
-        const openP = smoothstep(5.75, 6.95, t);
+        // 階段 4（7.10s -> 9.10s）：純雙眸超大特寫於像素餘燼中浮現，緩慢睜開直視使用者
+        eyesPresence = smoothstep(7.10, 7.90, t);
+        const openP = smoothstep(7.90, 9.10, t);
         openMix = openP;
-        portalOpen = smoothstep(5.86, 6.90, t);
+        portalOpen = smoothstep(8.01, 9.05, t);
         anamorphicFlash = Math.sin(openP * Math.PI);
 
-        // 階段 5（6.95s -> 9.85s）：充裕凝視巨大右眼內的神經網絡球與四張子分頁，隨後緩慢加速穿入瞳孔
-        const gentlePush = smoothstep(6.85, 8.15, t) * 0.14;
-        const diveP = easeInOutCubic((t - 8.15) / 1.70);
+        // 階段 5（9.10s -> 12.00s）：充裕凝視巨大右眼內的神經網絡球與四張子分頁，隨後緩慢加速穿入瞳孔
+        const gentlePush = smoothstep(9.00, 10.30, t) * 0.14;
+        const diveP = easeInOutCubic((t - 10.30) / 1.70);
         eyesZoom = 1.0 + gentlePush + diveP * 5.8;
-        centerP = easeInOutCubic((t - 7.75) / 1.70);
-        portalBoost = 1.0 + Math.pow(clamp01((t - 8.95) / 0.90), 2.0) * 5.6;
-        veilAlpha = 1.0 - smoothstep(9.10, 9.85, t);
-        irisGlowAlpha = portalOpen * (1.0 - smoothstep(8.85, 9.65, t));
+        centerP = easeInOutCubic((t - 9.90) / 1.70);
+        portalBoost = 1.0 + Math.pow(clamp01((t - 11.10) / 0.90), 2.0) * 5.6;
+        veilAlpha = 1.0 - smoothstep(11.25, 12.00, t);
+        irisGlowAlpha = portalOpen * (1.0 - smoothstep(11.00, 11.80, t));
 
-        // 階段 6（9.35s -> 11.75s）：最終星際穿越特效，從容滑入主頁神經網絡球
-        const warp2In = smoothstep(9.35, 9.95, t);
-        const warp2Out = 1.0 - smoothstep(10.65, 11.75, t);
+        // 階段 6（11.50s -> 13.90s）：最終星際穿越特效，從容滑入主頁神經網絡球
+        const warp2In = smoothstep(11.50, 12.10, t);
+        const warp2Out = 1.0 - smoothstep(12.80, 13.90, t);
         const warp2 = warp2In * warp2Out;
         warpIntensity = Math.max(warp1, warp2);
 
@@ -3101,12 +3834,12 @@
         const camY = baseEyeY + (globeCy - baseEyeY) * centerP;
 
         let hubScale;
-        if (t < 8.15) {
-          hubScale = 0.255 + smoothstep(6.85, 8.15, t) * 0.055;
-        } else if (t < 9.82) {
+        if (t < 10.30) {
+          hubScale = 0.255 + smoothstep(9.00, 10.30, t) * 0.055;
+        } else if (t < 11.97) {
           hubScale = 0.310 + diveP * 0.360;
         } else {
-          hubScale = 0.670 + easeOutCubic((t - 9.82) / 1.83) * 0.330;
+          hubScale = 0.670 + easeOutCubic((t - 11.97) / 1.83) * 0.330;
         }
         if (hubEl) {
           const tx = camX - globeCx;
@@ -3117,15 +3850,15 @@
         // 讓神經網絡球＋360° 全景星海緩緩轉動進場，於主頁優雅定格
         const cosmos = getInlineCosmos();
         if (cosmos) {
-          const rotP = easeOutQuart((t - 6.10) / 5.55);
+          const rotP = easeOutQuart((t - 8.25) / 5.55);
           cosmos.rotY = finalRotY - (1.0 - rotP) * 1.35;
         }
 
-        if (t >= 10.75 && !revealedChrome) {
+        if (t >= 12.90 && !revealedChrome) {
           revealedChrome = true;
           document.body.classList.add('portal-intro-reveal');
         }
-        if (t >= 11.90) {
+        if (t >= 14.05) {
           close();
           return;
         }
@@ -3357,6 +4090,14 @@
         ctx.restore();
       }
 
+      // 層 3.5：英文歡迎詞像素裂開與碎片爆散（緊接在星際穿越光束上方渲染，讓裂開像素清晰銳利）
+      if (runningSequence && welcomePhase === 2 && pixelShards.length) {
+        const shatterElapsed = ((now - seqStart) / 1000) - shatterStartT;
+        if (shatterElapsed >= 0 && shatterElapsed < 2.55) {
+          drawWelcomePixelShards(shatterElapsed);
+        }
+      }
+
       rafId = requestAnimationFrame(renderFrame);
     }
 
@@ -3441,9 +4182,12 @@
           targetPx = -nx * 14;
           targetPy = -ny * 10;
         });
-        window.addEventListener('resize', () => {
+        const onAwakeResize = () => {
           if (stage && stage.classList.contains('active')) resize();
-        });
+        };
+        window.addEventListener('resize', onAwakeResize);
+        window.addEventListener('orientationchange', onAwakeResize);
+        if (window.visualViewport) window.visualViewport.addEventListener('resize', onAwakeResize);
         window.addEventListener('keydown', (e) => {
           if (e.key === 'Escape' && stage && stage.classList.contains('active')) close();
         });
@@ -3610,9 +4354,17 @@
     const inlineCanvas = document.getElementById('orbital-globe-inline');
     const inlineLabels = document.getElementById('orbital-labels-inline');
     const inlineSats = document.getElementById('orbital-sats-inline');
+    const pendingTransition = window.__mdPageTransition || null;
     let inlineCosmos = null;
     if (inlineCanvas && inlineSats) {
+      let hubInitRotY = 0;
+      if (pendingTransition && pendingTransition.type === 'to-hub' && pendingTransition.fromSatId) {
+        const fromSat = SATELLITES_DEF.find(s => s.id === pendingTransition.fromSatId);
+        if (fromSat) hubInitRotY = -fromSat.baseAngle;
+      }
+      if (hasPanorama && hubInitRotY !== 0) bgSky.setAngles(hubInitRotY, 0.24, 0, true);
       inlineCosmos = new OrbitalCosmos3D(inlineCanvas, {
+        initialRotY: hubInitRotY,
         labelCanvas: inlineLabels,
         satLayer: inlineSats,
         stageEl: document.querySelector('.hub-only-main') || inlineCanvas.parentElement,
@@ -3627,6 +4379,39 @@
       });
     }
 
+    // 執行跨頁抵達動畫（子分頁平滑從放大視窗落地；回到主分頁則從目標分頁鏡頭拉遠銜接回軌道）
+    if (document.documentElement.classList.contains('spatial-enter-subpage')) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          document.documentElement.classList.add('spatial-enter-subpage-go');
+          setTimeout(() => {
+            document.documentElement.classList.remove('spatial-enter-subpage', 'spatial-enter-subpage-go');
+          }, 620);
+        });
+      });
+    } else if (document.documentElement.classList.contains('spatial-enter-hub')) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          document.documentElement.classList.add('spatial-enter-hub-go');
+          setTimeout(() => {
+            document.documentElement.classList.remove('spatial-enter-hub', 'spatial-enter-hub-go');
+            if (inlineCosmos) inlineCosmos.resize();
+          }, 760);
+        });
+      });
+    }
+
+    // 子分頁頁首 Brand 連結改走拉遠回主分頁的空間動畫（保留 Ctrl/Cmd/中鍵開新分頁）
+    if (activePageName && activePageName !== 'hub') {
+      document.querySelectorAll('header a.brand').forEach(link => {
+        link.addEventListener('click', (e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          spatialNavigateToHub('/', activePageName);
+        });
+      });
+    }
+
     const awakening = createAwakeningController({ getInlineCosmos: () => inlineCosmos || horizonCosmos });
     document.querySelectorAll('[data-replay-awakening]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -3635,7 +4420,7 @@
     });
     document.querySelectorAll('[data-go-hub]').forEach(btn => {
       btn.addEventListener('click', () => {
-        warpNavigate('/', 'hub', false);
+        spatialNavigateToHub('/', activePageName);
       });
     });
 

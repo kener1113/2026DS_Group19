@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · 圖片搜尋</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
+<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MemeDetective · 圖片搜尋</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
 <body data-page="images" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
 <div th:replace="~{fragments :: modes('images', ${q})}"></div>
 <main>
@@ -8,7 +8,7 @@
   <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據與梗圖信號重排：<br>FinalScore = (P + λ·K + μ·V + M) × 雜訊懲罰 × 多樣性衰減。P 是原始順位，K 是來源頁文字證據，V 是圖片描述，M 是梗圖專門站／特徵加權。缺少的證據記為 Missing，不加分。</p>
 </section>
 <section class="console-section image-console">
-<form action="/images" method="get" id="image-form"><div class="search"><input name="q" type="search" th:value="${q}" maxlength="300" required placeholder="例如：白貓 蛤 七彩背景 梗圖"><button type="submit">找圖片 ↗</button></div>
+<form action="/images" method="get" id="image-form"><div class="search"><input name="q" type="search" th:value="${q}" maxlength="300" required placeholder="例如：白貓 蛤 七彩背景 梗圖、😭🐱、🔥🐶"><button type="submit">找圖片 ↗</button></div>
 <p class="hint control-bar"><label>λ <input class="mini" name="lambda" th:value="${lambda}" size="3"></label> <label>μ <input class="mini" name="mu" th:value="${mu}" size="3"></label>
 <label>排序 <select name="rerank"><option value="true" th:selected="${rerank}">Java 重排</option><option value="false" th:selected="${!rerank}">API 原始順位</option></select></label>
 <label>召回 <select name="memeFirst"><option value="true" th:selected="${memeFirst}">梗圖優先（雙查詢 RRF）</option><option value="false" th:selected="${!memeFirst}">僅原查詢</option></select></label></p></form></section>
@@ -16,6 +16,7 @@
 
 <section class="results" th:if="${result != null}">
 <div class="result-head"><h2 th:text="${ranking != null} ? '重排結果' : 'API 原始順位'"></h2><span th:text="|${result.candidates().size()} 張 · 頂層 ${result.topLevelImages()} 張 · ${result.resultsWithImages()}/${result.resultCount()} 筆結果網頁有附圖 · ${result.withSource()} 張有來源頁|"></span></div>
+<p class="emoji-hint" th:if="${emojiQuery != null}" th:text="|表情符號語意轉譯：「${q}」→「${emojiQuery}」|"></p>
 <div class="notice" th:if="${result.candidates().isEmpty()}"><h3>沒有找到圖片</h3><p>換個描述，或加上「梗圖」、「meme」再試一次。</p></div>
 
 <th:block th:if="${ranking != null and !result.candidates().isEmpty()}">
@@ -31,12 +32,12 @@
 <figcaption><span class="rankno" th:text="|#${r.newRank()}|"></span><span class="move" th:text="|原 #${r.baseRank()}${r.rankChange() > 0 ? ' ↑' + r.rankChange() : (r.rankChange() < 0 ? ' ↓' + (-r.rankChange()) : '')}|"></span>
 <span class="badge muted" th:text="${c.origin().name() == 'TOP_LEVEL'} ? 'Tavily 圖片搜尋' : '結果網頁擷取'"></span>
 <div class="score" th:text="|Final ${#numbers.formatDecimal(r.finalScore(), 1, 3)} = (P ${#numbers.formatDecimal(r.p(), 1, 2)} + ${ranking.lambda()}×K ${#numbers.formatDecimal(r.k(), 1, 2)} + ${ranking.mu()}×V ${#numbers.formatDecimal(r.v(), 1, 2)}${r.hasMemeBoost() ? ' + M ' + #numbers.formatDecimal(r.memeBoost(), 1, 2) : ''})${r.isNoise() ? ' × ' + r.noisePenalty() : ''}${r.hasDiversityDecay() ? ' × ' + #numbers.formatDecimal(r.diversityDecay(), 1, 2) : ''}|"></div>
-<div th:if="${r.hasMemeBoost()}"><span class="badge" th:text="|梗圖優先：${r.memeReason()}|"></span></div>
 <div class="status" th:if="${r.isNoise()}" th:text="${r.noiseReason()}"></div>
 <div class="status" th:if="${r.hasDiversityDecay()}" th:text="|同來源頁多樣性衰減 ×${#numbers.formatDecimal(r.diversityDecay(), 1, 2)}|"></div>
 <th:block th:if="${c.hasSource()}"><a th:href="${c.sourcePageUrl()}" th:text="${c.sourceTitle()}" target="_blank" rel="noopener noreferrer"></a><div class="url" th:text="${c.sourcePageUrl()}"></div><div class="url" th:if="${!c.sourceEvidence().isEmpty()}" th:text="|來源對應：${c.sourceEvidence()}|"></div></th:block>
 <div class="status" th:unless="${c.hasSource()}">來源頁：Missing（Tavily 未提供）</div>
 <details><summary>證據</summary><ul class="evidence">
+<li th:if="${r.hasMemeBoost()}"><b>加權 M</b>：<span th:text="${r.memeReason()}"></span></li>
 <li th:each="e : ${r.evidence()}"><b th:text="${e.field().label()}"></b>：
 <span th:if="${e.present()}" th:text="|${#numbers.formatDecimal(e.coverage(), 1, 2)}${e.matchedTerms().isEmpty() ? '' : '（命中 ' + #strings.listJoin(e.matchedTerms(), '、') + '）'} — ${#strings.abbreviate(e.text(), 90)}|"></span>
 <span th:unless="${e.present()}" class="missing" th:text="|Missing（${e.missingReason()}）|"></span></li></ul></details>

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · Site Ranking</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
+<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MemeDetective · Site Ranking</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
 <body data-page="sites" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
 <div th:replace="~{fragments :: modes('sites', ${q})}"></div>
 <main>
@@ -10,7 +10,7 @@
 </section>
 <section class="console-section">
 <form action="/sites" method="get" id="site-form" class="rank-form">
-<label>搜尋（Stage 3：取搜尋引擎前 5 個不同網站重新排名）<input name="q" th:value="${q}" placeholder="this is fine meme"></label>
+<label>搜尋（Stage 3：取搜尋引擎前 5 個不同網站重新排名）<input name="q" th:value="${q}" maxlength="300" placeholder="例如：this is fine meme、🐱😭"></label>
 <label>或手動輸入網站起始網址（每行一個，最多 5 個；有填就不搜尋）<textarea name="urls" rows="4" th:text="${q.isEmpty()} ? ${urls} : ''" placeholder="https://imgflip.com/memetemplate/This-Is-Fine"></textarea></label>
 <label>關鍵字:權重（空白時用搜尋詞，各權重 1）<input name="keywords" th:value="${keywords}" placeholder="dog:2, fire:2, meme:1"></label>
 <label>計分模式（僅套用於搜尋詞模式；手動貼網址維持標準計數）<select name="memeFirst"><option value="true" th:selected="${memeFirst}">梗圖優先（過濾字典站）</option><option value="false" th:selected="${!memeFirst}">標準計數（原始 SiteScore）</option></select></label>
@@ -18,6 +18,7 @@
 <section class="notice" th:if="${error != null}" role="alert"><h2>無法探索</h2><p th:text="${error}"></p></section>
 <section class="results" th:if="${trees != null}">
 <div class="result-head"><h2>Site Ranking</h2><span th:text="|${trees.size()} 個網站 · ${source}|"></span></div>
+<p class="emoji-hint" th:if="${emojiQuery != null}" th:text="|表情符號語意轉譯：「${q}」→「${emojiQuery}」|"></p>
 <p class="hint" th:if="${memeQuery != null}" th:text="|已啟用梗圖優先搜尋：實際向搜尋引擎查詢「${memeQuery}」，並對字典／百科站降權|"></p>
 <p class="hint" th:if="${apiRanks != null}">箭頭比較的是這幾個網站之間的先後：搜尋引擎排在第幾個網站 → SiteScore 排第幾。</p>
 <p class="hint" th:if="${skipped != null and !skipped.isEmpty()}" th:text="|未列入：${#strings.listJoin(skipped, '、')}|"></p>

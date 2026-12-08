@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import tw.edu.nccu.memedetective.ranking.EmojiCatalog;
 import tw.edu.nccu.memedetective.ranking.KeywordCounter;
 import tw.edu.nccu.memedetective.ranking.QueryTerms;
 
@@ -112,7 +113,12 @@ public final class QueryExpander {
     public static List<QueryTerm> expand(String query) {
         String normalizedQuery = KeywordCounter.normalize(query);
         List<String> tokens = new ArrayList<>();
-        for (String rawToken : normalizedQuery.split(" ")) {
+        for (String rawToken : EmojiCatalog.tokenizePreservingEmoji(normalizedQuery)) {
+            if (EmojiCatalog.hasEmoji(rawToken)) {
+                String canonicalEmoji = EmojiCatalog.canonicalKey(rawToken);
+                if (!canonicalEmoji.isEmpty()) tokens.add(canonicalEmoji);
+                continue;
+            }
             String token = stripEdgePunctuation(rawToken);
             if (token.isEmpty() || STOPWORDS.contains(token.toLowerCase(Locale.ROOT))) continue;
             List<String> splitParts = SPLIT.containsKey(token) ? SPLIT.get(token) : segmentMixedScript(token);
@@ -143,9 +149,14 @@ public final class QueryExpander {
 
     private static final String CJK_PARTICLES = "啦啊喔哦呀耶咧嗎呢吧了欸誒";
 
-    /** 取得詞彙變體：除人工字典外，長度 ≥ 3 且以中文語氣詞結尾（如「發瘋啦」）自動補上去語氣詞核心（如「發瘋」）。 */
+    /** 取得詞彙變體：整合人工字典、Emoji 語意中英與梗圖別名、以及中文語氣詞詞幹（如「發瘋啦」→「發瘋」）。 */
     private static List<String> variantsFor(String term) {
         List<String> out = new ArrayList<>(normalizedList(VARIANTS.get(term)));
+        if (term != null && EmojiCatalog.hasEmoji(term)) {
+            for (String v : EmojiCatalog.variantsFor(term)) {
+                if (!out.contains(v)) out.add(v);
+            }
+        }
         if (term != null && term.length() >= 3) {
             char last = term.charAt(term.length() - 1);
             if (CJK_PARTICLES.indexOf(last) >= 0) {

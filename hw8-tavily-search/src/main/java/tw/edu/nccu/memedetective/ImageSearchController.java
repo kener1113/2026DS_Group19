@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import tw.edu.nccu.memedetective.image.ImageRanker;
 import tw.edu.nccu.memedetective.image.ImageSearchResult;
 import tw.edu.nccu.memedetective.ranking.BackendExecutors;
+import tw.edu.nccu.memedetective.ranking.EmojiCatalog;
 
 /**
  * 圖片搜尋頁：Tavily 即時取得候選（Candidate Retrieval），再用 Java 重排（Exact-Version Ranking）。
@@ -60,15 +61,17 @@ public class ImageSearchController {
             return "images";
         }
         try {
+            String searchQuery = EmojiCatalog.toSearchQuery(query);
+            if (!searchQuery.equals(query)) model.addAttribute("emojiQuery", searchQuery);
             String memeQuery = doMemeFirst ? ImageRanker.memeQueryFor(query) : "";
             boolean runMemeQuery = !memeQuery.isEmpty() && memeQuery.length() <= 300;
             ImageSearchResult result;
             if (!runMemeQuery) {
-                result = service.searchImages(query, MAX_RESULTS);
+                result = service.searchImages(searchQuery, MAX_RESULTS);
             } else {
                 // 原查詢與梗圖補強查詢透過共用有界執行緒池並行送出，降低雙查詢延遲約一半
                 Future<ImageSearchResult> origFuture =
-                        searchExecutor.submit(() -> service.searchImages(query, MAX_RESULTS));
+                        searchExecutor.submit(() -> service.searchImages(searchQuery, MAX_RESULTS));
                 Future<ImageSearchResult> memeFuture = searchExecutor.submit(() -> {
                     try {
                         return service.searchImages(memeQuery, MAX_RESULTS);
@@ -95,6 +98,10 @@ public class ImageSearchController {
                     result = ImageRanker.fuseRrf(query, result, memeResult);
                     model.addAttribute("memeQuery", memeQuery);
                 }
+            }
+            if (!query.equals(result.query())) {
+                result = new ImageSearchResult(query, result.candidates(), result.resultCount(),
+                        result.resultsWithImages(), result.topLevelImages(), result.skippedUnsafeUrls(), result.resultPages());
             }
             model.addAttribute("result", result);
             if (doRerank) model.addAttribute("ranking", ranker.rank(result, l, m, doMemeFirst));

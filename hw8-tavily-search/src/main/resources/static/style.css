@@ -40,11 +40,13 @@ body {
     radial-gradient(ellipse 80% 60% at 15% 10%, rgba(20, 38, 86, 0.14), transparent 60%),
     radial-gradient(ellipse 70% 55% at 85% 25%, rgba(56, 28, 92, 0.10), transparent 62%),
     #03060f;
-  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* 四個子分頁採統一深邃墨黑星空基底（僅保留細微色溫差），搭配高對比文字防護層 */
@@ -58,7 +60,6 @@ body[data-page="search"] {
   background:
     radial-gradient(ellipse 80% 60% at 22% 18%, rgba(16, 62, 92, 0.12), transparent 62%),
     #03060f;
-  background-attachment: fixed;
 }
 body[data-page="pages"] {
   --accent: #fde047;
@@ -70,7 +71,6 @@ body[data-page="pages"] {
   background:
     radial-gradient(ellipse 75% 58% at 78% 16%, rgba(112, 62, 16, 0.12), transparent 62%),
     #05050d;
-  background-attachment: fixed;
 }
 body[data-page="sites"] {
   --accent: #7dd3fc;
@@ -82,7 +82,6 @@ body[data-page="sites"] {
   background:
     radial-gradient(ellipse 78% 58% at 74% 18%, rgba(22, 52, 118, 0.13), transparent 62%),
     #030610;
-  background-attachment: fixed;
 }
 body[data-page="images"] {
   --accent: #67e8f9;
@@ -94,7 +93,6 @@ body[data-page="images"] {
   background:
     radial-gradient(ellipse 78% 58% at 76% 20%, rgba(76, 36, 124, 0.13), transparent 62%),
     #040510;
-  background-attachment: fixed;
 }
 
 /* 常駐動態星空背景 */
@@ -163,6 +161,7 @@ body:not([data-page="hub"]) main {
   border-radius: 12px;
   background: linear-gradient(155deg, rgba(16, 28, 58, 0.88) 0%, rgba(7, 13, 30, 0.92) 100%);
   border: 1px solid rgba(155, 208, 255, 0.28);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
   backdrop-filter: blur(14px) saturate(1.25);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
@@ -170,6 +169,7 @@ body:not([data-page="hub"]) main {
     0 0 18px rgba(92, 225, 230, 0.08);
   color: #f4f8ff;
   cursor: pointer;
+  -webkit-transform-style: preserve-3d;
   transform-style: preserve-3d;
   transition: border-color 0.2s, box-shadow 0.2s, filter 0.2s;
   will-change: transform, opacity;
@@ -222,15 +222,265 @@ body:not([data-page="hub"]) main {
 }
 .horizon-turn-controls {
   position: fixed;
-  right: 20px;
-  bottom: 16px;
+  right: max(14px, env(safe-area-inset-right, 14px));
+  bottom: max(14px, env(safe-area-inset-bottom, 14px));
   display: inline-flex;
   gap: 7px;
   pointer-events: auto;
   z-index: 65;
 }
 
-/* 星軌躍遷閃光層 */
+/* =====================================================================
+   擬真 3D 視窗彈出放大／拉遠返回空間轉場（Spatial Window Zoom Transitions）
+   ===================================================================== */
+#spatial-transition-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(var(--accent-rgb, 92, 225, 230), 0.16) 0%, rgba(4, 9, 24, 0.88) 60%, rgba(2, 5, 16, 0.96) 100%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 主分頁 -> 子分頁：擬真懸浮分頁彈出並無縫放大至全螢幕的空間視窗 */
+.spatial-zoom-window {
+  position: fixed;
+  z-index: 9995;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 26px / 14px;
+  border: 1px solid var(--zoom-color, var(--cyan));
+  background:
+    radial-gradient(ellipse 85% 70% at 50% 25%, rgba(16, 30, 68, 0.92), rgba(4, 9, 24, 0.97) 75%);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  backdrop-filter: blur(18px) saturate(1.25);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 0 42px var(--zoom-glow, rgba(92, 225, 230, 0.45)),
+    0 32px 84px rgba(0, 0, 0, 0.88);
+  transform-origin: center center;
+  will-change: left, top, width, height, transform, border-radius, opacity;
+  transition:
+    left 0.50s cubic-bezier(0.16, 1, 0.3, 1),
+    top 0.50s cubic-bezier(0.16, 1, 0.3, 1),
+    width 0.50s cubic-bezier(0.16, 1, 0.3, 1),
+    height 0.50s cubic-bezier(0.16, 1, 0.3, 1),
+    border-radius 0.46s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.50s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.46s ease,
+    border-color 0.46s ease,
+    background-color 0.46s ease;
+}
+.spatial-zoom-window::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(112deg, transparent 34%, rgba(255, 255, 255, 0.24) 48%, rgba(165, 243, 252, 0.14) 52%, transparent 66%);
+  transform: translateX(-80%);
+  pointer-events: none;
+  z-index: 6;
+}
+.spatial-zoom-window.is-primed {
+  transform: scale(0.965);
+}
+.spatial-zoom-window.is-primed::after {
+  animation: spatialGlassSweep 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.spatial-zoom-window.is-expanding {
+  border-radius: 0 !important;
+  border-color: rgba(155, 210, 255, 0.18);
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0), inset 0 0 90px rgba(4, 10, 28, 0.65);
+  transform: scale(1) !important;
+}
+.spatial-zoom-window .spatial-zoom-inner {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  transition: opacity 0.34s ease, transform 0.48s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.spatial-zoom-window.is-expanding .spatial-zoom-inner {
+  opacity: 0.14;
+  transform: scale(1.06);
+}
+.spatial-zoom-window .spatial-zoom-hud {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -44%) scale(0.92);
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 5;
+  transition: opacity 0.32s ease 0.12s, transform 0.44s cubic-bezier(0.16, 1, 0.3, 1) 0.10s;
+}
+.spatial-zoom-window.is-expanding .spatial-zoom-hud {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.spatial-zoom-hud-code {
+  font-family: var(--font-tech);
+  font-size: 11px;
+  letter-spacing: 3.4px;
+  color: var(--zoom-color, var(--cyan));
+  text-shadow: 0 0 18px var(--zoom-glow, rgba(92, 225, 230, 0.5));
+  margin-bottom: 8px;
+}
+.spatial-zoom-hud-title {
+  font-family: var(--font-display);
+  font-size: clamp(24px, 4vw, 44px);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f8fbff;
+  text-shadow: 0 8px 28px rgba(0, 4, 16, 0.9);
+}
+
+@keyframes spatialGlassSweep {
+  0% { transform: translateX(-85%); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateX(95%); opacity: 0; }
+}
+
+body.spatial-leaving-to-subpage .hub-only-main {
+  transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.46s ease, filter 0.46s ease;
+  transform: scale(1.16);
+  opacity: 0.25;
+  filter: blur(4px);
+}
+body.spatial-leaving-to-subpage header,
+body.spatial-leaving-to-subpage .modes,
+body.spatial-leaving-to-subpage .orbital-hud-bottom {
+  transition: opacity 0.28s ease;
+  opacity: 0;
+}
+
+/* 子分頁 -> 主分頁：整個子分頁平滑拉遠收縮成懸浮 3D 玻璃視窗，隨後退回主分頁軌道 */
+.spatial-pullback-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 9992;
+  pointer-events: none;
+  border-radius: 0;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 rgba(0, 0, 0, 0);
+  transition:
+    inset 0.50s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.50s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.42s ease,
+    box-shadow 0.46s ease,
+    opacity 0.38s ease;
+}
+body.spatial-leaving-to-hub .spatial-pullback-frame.is-shrinking {
+  inset: 22vh 24vw;
+  border-radius: 26px / 14px;
+  border-color: rgba(var(--accent-rgb, 92, 225, 230), 0.65);
+  box-shadow:
+    0 0 42px rgba(var(--accent-rgb, 92, 225, 230), 0.35),
+    0 26px 80px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+body.spatial-leaving-to-hub header,
+body.spatial-leaving-to-hub .modes,
+body.spatial-leaving-to-hub main,
+body.spatial-leaving-to-hub footer {
+  transform-origin: center 38vh;
+  transition:
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.46s ease;
+  transform: perspective(1100px) scale(0.36) translateY(-18px) rotateX(6deg);
+  opacity: 0;
+  filter: blur(4px);
+}
+body.spatial-leaving-to-hub .horizon-dock {
+  transition: opacity 0.34s ease, transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0;
+  transform: scale(0.88) translateY(20px);
+}
+body.spatial-leaving-to-hub .planet-horizon-layer {
+  transition: transform 0.54s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.48s ease;
+  transform: scale(0.84) translate(-6%, -10%);
+  opacity: 0.72;
+}
+
+/* 到達子分頁的無縫展開落地動畫（從放大視窗無縫收斂為清晰頁面） */
+html.spatial-enter-subpage #spatial-transition-veil {
+  opacity: 0.94;
+  transition: none;
+}
+html.spatial-enter-subpage body:not([data-page="hub"]) header,
+html.spatial-enter-subpage body:not([data-page="hub"]) .modes,
+html.spatial-enter-subpage body:not([data-page="hub"]) main,
+html.spatial-enter-subpage body:not([data-page="hub"]) footer {
+  opacity: 0;
+  transform: scale(0.93) translateY(10px);
+  filter: blur(6px);
+  transition: none;
+}
+html.spatial-enter-subpage.spatial-enter-subpage-go #spatial-transition-veil {
+  opacity: 0;
+  transition: opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.spatial-enter-subpage.spatial-enter-subpage-go body:not([data-page="hub"]) header,
+html.spatial-enter-subpage.spatial-enter-subpage-go body:not([data-page="hub"]) .modes,
+html.spatial-enter-subpage.spatial-enter-subpage-go body:not([data-page="hub"]) main,
+html.spatial-enter-subpage.spatial-enter-subpage-go body:not([data-page="hub"]) footer {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  filter: blur(0);
+  transition:
+    transform 0.52s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.46s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 回到主分頁的鏡頭拉遠落地動畫（從正前方目標分頁平滑拉遠回完整 3D 星球軌道視角） */
+html.spatial-enter-hub,
+html.spatial-enter-hub body {
+  overflow: hidden !important;
+}
+html.spatial-enter-hub #spatial-transition-veil {
+  opacity: 0.65;
+  transition: none;
+}
+html.spatial-enter-hub body[data-page="hub"] .hub-only-main {
+  transform-origin: center center;
+  transform: scale(1.62);
+  opacity: 0.15;
+  filter: blur(6px);
+  transition: none;
+}
+html.spatial-enter-hub body[data-page="hub"] header,
+html.spatial-enter-hub body[data-page="hub"] .modes,
+html.spatial-enter-hub body[data-page="hub"] .orbital-hud-bottom {
+  opacity: 0;
+  transition: none;
+}
+html.spatial-enter-hub.spatial-enter-hub-go #spatial-transition-veil {
+  opacity: 0;
+  transition: opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.spatial-enter-hub.spatial-enter-hub-go body[data-page="hub"] .hub-only-main {
+  transform: scale(1);
+  opacity: 1;
+  filter: blur(0);
+  transition:
+    transform 0.68s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.52s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.58s cubic-bezier(0.16, 1, 0.3, 1);
+}
+html.spatial-enter-hub.spatial-enter-hub-go body[data-page="hub"] header,
+html.spatial-enter-hub.spatial-enter-hub-go body[data-page="hub"] .modes,
+html.spatial-enter-hub.spatial-enter-hub-go body[data-page="hub"] .orbital-hud-bottom {
+  opacity: 1;
+  transition: opacity 0.48s ease 0.16s;
+}
+
+/* 星軌躍遷閃光層（作為 reduced-motion 或降級備援） */
 #warp-transition {
   position: fixed;
   inset: 0;
@@ -385,6 +635,7 @@ header {
   border: 1px solid rgba(var(--accent-rgb), 0.34);
   background: rgba(9, 17, 40, 0.72);
   box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.14);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
 }
 
@@ -406,6 +657,7 @@ header {
   font-size: 13.5px;
   border: 1px solid rgba(120, 185, 255, 0.14);
   background: rgba(10, 18, 42, 0.55);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   transition: all 0.2s ease;
 }
@@ -482,6 +734,7 @@ body:not([data-page="hub"]) .console-section {
   border: 1px solid var(--scrim-border);
   border-radius: 20px;
   padding: 18px 22px 20px;
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
   backdrop-filter: blur(14px) saturate(1.15);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.50);
 }
@@ -494,6 +747,7 @@ body:not([data-page="hub"]) .related {
   border: 1px solid var(--scrim-border);
   border-radius: 20px;
   padding: 20px 24px;
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
   backdrop-filter: blur(14px) saturate(1.15);
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.52);
 }
@@ -546,6 +800,7 @@ form { margin-top: 26px; }
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: var(--shadow-glow);
+  -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   transition: border-color 0.25s, box-shadow 0.25s;
 }
@@ -566,6 +821,12 @@ input, textarea, select {
   padding: 14px 16px;
   font-size: 16px;
   outline: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search input::-webkit-search-decoration,
+.search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
 }
 input::placeholder, textarea::placeholder {
   color: var(--text-dim);
@@ -686,11 +947,13 @@ button:disabled {
   outline: none;
 }
 .rank-form select, p.hint select {
-  appearance: none;
   -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%237dd3fc' d='M2.5 4.2L6 7.8l3.5-3.6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
+  background-size: 12px 12px;
   padding-right: 28px;
 }
 p.hint label {
@@ -733,6 +996,18 @@ select option {
   line-height: 1.75;
   text-shadow: 0 2px 10px rgba(2, 6, 20, 0.95);
 }
+.emoji-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: #e0f7ff;
+  background: rgba(16, 36, 72, 0.78);
+  border: 1px solid rgba(92, 225, 230, 0.36);
+}
 
 .start {
   border: 1px solid var(--border);
@@ -743,6 +1018,7 @@ select option {
   display: flex;
   gap: 18px;
   align-items: center;
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 .start > span {
@@ -764,6 +1040,7 @@ select option {
   border: 1px solid rgba(251, 113, 133, 0.38);
   border-radius: 14px;
   line-height: 1.7;
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 .notice h2, .notice h3 {
@@ -915,6 +1192,7 @@ tr.failed { color: var(--text-dim); opacity: 0.78; }
   border: 1px solid rgba(168, 212, 255, 0.14);
   border-radius: 16px;
   overflow: hidden;
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
   transition: transform 0.22s ease, background 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
@@ -1061,42 +1339,43 @@ footer a:hover { color: var(--accent); }
 /* =====================================================================
    中央多語文字神經網絡行星 ＋ 四顆衛星軌道中樞（Orbital Hub）
    ===================================================================== */
-/* 無邊界整體深空宇宙舞台（移除所有外框與底盒，讓 3D 行星與四張分頁直接漂浮於全站星空中） */
-/* 純地球儀入口主分頁（/）：滿屏置中展現 3D 多語文字神經網絡地球儀與四張衛星分頁 */
+/* 無邊界整體深空宇宙舞台（移除所有外框與底盒，讓 3D 行星、環繞星雲與四張分頁滿寬漂浮於全站星空中） */
+.orbital-section {
+  position: relative;
+  margin: -16px calc(50% - min(50vw, 620px)) 14px;
+}
+/* 純地球儀入口主分頁（/）：滿寬置中展現 3D 多語文字神經網絡地球儀與四張衛星分頁，避免星雲邊緣被裁切 */
 .hub-only-main {
   max-width: 100%;
-  padding: 0 24px;
-  min-height: calc(100vh - 122px);
+  padding: 0;
+  min-height: calc(100vh - 116px);
+  min-height: calc(100dvh - 116px);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .orbital-section.hub-full {
-  width: min(1420px, 100%);
+  width: 100%;
   margin: 0 auto;
 }
 .orbital-section.hub-full .orbital-stage {
-  height: clamp(580px, calc(100vh - 132px), 820px);
-}
-
-.orbital-section {
-  position: relative;
-  margin: -16px calc(50% - min(50vw, 620px)) 14px;
+  height: clamp(360px, calc(100vh - 122px), 920px);
+  height: clamp(360px, calc(100dvh - 122px), 920px);
 }
 
 .orbital-stage {
   position: relative;
   width: 100%;
-  height: clamp(460px, 60vh, 580px);
+  height: clamp(360px, 60vh, 580px);
   border-radius: 0;
   border: none;
   background: transparent;
   box-shadow: none;
   overflow: visible;
+  -webkit-user-select: none;
   user-select: none;
   touch-action: none;
   cursor: grab;
-  perspective: 1100px;
 }
 .orbital-stage:active {
   cursor: grabbing;
@@ -1144,6 +1423,7 @@ footer a:hover { color: var(--accent); }
   border: 1px solid rgba(145, 210, 255, 0.22);
   background: rgba(5, 10, 26, 0.72);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }
 
@@ -1207,7 +1487,7 @@ footer a:hover { color: var(--accent); }
   position: absolute;
   left: 0;
   top: 0;
-  width: clamp(326px, 31vw, 456px);
+  width: clamp(204px, min(30vw, 48vh), 456px);
   transform: translate(-50%, -50%);
   pointer-events: auto;
   text-decoration: none;
@@ -1221,6 +1501,7 @@ footer a:hover { color: var(--accent); }
 .sat-card-spin {
   position: relative;
   width: 100%;
+  -webkit-transform-style: preserve-3d;
   transform-style: preserve-3d;
   will-change: transform;
 }
@@ -1232,6 +1513,7 @@ footer a:hover { color: var(--accent); }
   border: 1px solid rgba(164, 212, 255, 0.32);
   border-left-color: rgba(110, 170, 235, 0.20);
   border-right-color: rgba(110, 170, 235, 0.20);
+  -webkit-backdrop-filter: blur(14px) saturate(1.26);
   backdrop-filter: blur(14px) saturate(1.26);
   box-shadow:
     inset 18px 0 28px -14px rgba(0, 4, 14, 0.84),
@@ -1249,7 +1531,13 @@ footer a:hover { color: var(--accent); }
   position: relative;
   display: flex;
   flex-direction: column;
-  transform: translateZ(0.6px);
+  transform: translateZ(2px);
+}
+.sat-card-spin.is-back-facing .sat-card-front {
+  visibility: hidden;
+}
+.sat-card-spin:not(.is-back-facing) .sat-card-back {
+  visibility: hidden;
 }
 /* 圓柱曲面動態高光與兩翼曲率壓暗遮罩 */
 .sat-card-front::before {
@@ -1270,7 +1558,7 @@ footer a:hover { color: var(--accent); }
 .sat-card-back {
   position: absolute;
   inset: 0;
-  transform: rotateY(180deg) translateZ(0.6px);
+  transform: rotateY(180deg) translateZ(2px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1583,6 +1871,7 @@ body.portal-intro-active .hub-only-main {
     linear-gradient(rgba(92, 225, 230, 0.04) 1px, transparent 1px),
     linear-gradient(90deg, rgba(92, 225, 230, 0.04) 1px, transparent 1px);
   background-size: 48px 48px;
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, rgba(0,0,0,0.85), transparent 80%);
   mask-image: radial-gradient(circle at 50% 50%, rgba(0,0,0,0.85), transparent 80%);
   pointer-events: none;
   transition: opacity 0.5s ease;
@@ -1664,6 +1953,7 @@ body.portal-intro-active .hub-only-main {
   color: rgba(135, 210, 255, 0.042);
   pointer-events: none;
   z-index: 2;
+  -webkit-user-select: none;
   user-select: none;
   animation: bannerDrift 22s linear infinite alternate;
 }
@@ -1696,6 +1986,7 @@ body.portal-intro-active .hub-only-main {
 .boot-card {
   border: none;
   background: rgba(5, 10, 26, 0.42);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   border-radius: 12px;
   padding: 14px 16px;
@@ -1744,6 +2035,7 @@ body.portal-intro-active .hub-only-main {
   border-radius: 999px;
   background: rgba(7, 13, 30, 0.82);
   border: 1px solid rgba(135, 205, 255, 0.28);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   box-shadow: 0 12px 34px rgba(0, 0, 0, 0.56);
   transition: border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.35s ease;
@@ -1841,70 +2133,107 @@ body.portal-intro-active .hub-only-main {
   transform: rotate(180deg) translateX(-1px);
 }
 
-/* 星際穿越中段：居中打字機大字「歡迎回來，迷因偵探」與編碼消散特效 */
+/* 星際穿越中段：斷句隔行英文歡迎詞「Rise and Shine, / Detective of Memes」（柔和立體陰影浮現 → Canvas 像素裂開消散） */
 .welcome-typewriter {
   position: fixed;
   left: 50%;
   top: 50%;
-  transform: translate(-50%, -50%) scale(0.96);
+  transform: translate(-50%, -50%);
   z-index: 1206;
   pointer-events: none;
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  white-space: nowrap;
+  gap: clamp(6px, 1.4vh, 18px);
+  max-width: 92vw;
+  text-align: center;
   opacity: 0;
-  transition: opacity 0.25s ease, transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease, letter-spacing 0.55s ease;
+  transition: opacity 0.28s ease;
 }
 .welcome-typewriter.is-visible {
   opacity: 1;
-  transform: translate(-50%, -50%) scale(1);
 }
-.welcome-typewriter.is-dissolving {
+.welcome-typewriter.is-shattered {
+  opacity: 0 !important;
+  transition: none !important;
+}
+.welcome-typewriter .wt-line {
+  display: block;
+  font-family: var(--font-tech), var(--font-display);
+  font-weight: 800;
+  line-height: 1.18;
+  white-space: nowrap;
   opacity: 0;
-  transform: translate(-50%, -50%) scale(1.08);
-  filter: blur(8px);
+  transform: translateY(20px) scale(0.95);
+  filter: blur(7px);
+  transition:
+    opacity 1.05s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 1.15s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 1.05s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity, filter;
 }
-.welcome-typewriter .wt-text {
-  font-family: var(--font-display);
-  font-size: clamp(36px, 7.6vw, 118px);
-  font-weight: 900;
-  letter-spacing: 0.12em;
-  background: linear-gradient(110deg, #ffffff 0%, #e0f9ff 36%, var(--cyan) 68%, #e0e7ff 100%);
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  text-shadow: 0 0 46px rgba(92, 225, 230, 0.50);
-  filter: drop-shadow(0 0 30px rgba(56, 189, 248, 0.48));
-  transition: letter-spacing 0.5s ease;
+.welcome-typewriter .wt-line-1 {
+  font-size: clamp(13px, min(3.4vw, 6.0vh), 54px);
+  letter-spacing: 0.14em;
+  color: #edf7ff;
+  text-shadow:
+    0 5px 14px rgba(0, 3, 14, 0.94),
+    0 14px 34px rgba(2, 8, 26, 0.82),
+    0 0 26px rgba(92, 225, 230, 0.44);
 }
-.welcome-typewriter.is-dissolving .wt-text {
-  letter-spacing: 0.28em;
-  filter: drop-shadow(-4px 0 rgba(92, 225, 230, 0.92)) drop-shadow(4px 0 rgba(192, 132, 252, 0.92));
+.welcome-typewriter .wt-line-2 {
+  font-size: clamp(15px, min(4.3vw, 7.8vh), 72px);
+  letter-spacing: 0.08em;
+  color: #c8f6ff;
+  text-shadow:
+    0 6px 18px rgba(0, 3, 14, 0.96),
+    0 18px 44px rgba(2, 8, 28, 0.86),
+    0 0 34px rgba(92, 225, 230, 0.56),
+    0 0 64px rgba(192, 132, 252, 0.30);
 }
-.welcome-typewriter .wt-cursor {
-  display: inline-block;
-  width: clamp(4px, 0.45vw, 7px);
-  height: clamp(36px, 7.2vw, 110px);
-  margin-left: 10px;
-  background: var(--cyan);
-  box-shadow: 0 0 22px var(--cyan), 0 0 42px rgba(92, 225, 230, 0.72);
-  animation: blinkCursor 0.72s steps(2, start) infinite;
+.welcome-typewriter.is-visible .wt-line-1 {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
 }
-.welcome-typewriter.is-dissolving .wt-cursor {
-  opacity: 0;
-  animation: none;
+.welcome-typewriter.is-visible .wt-line-2 {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+  transition-delay: 0.52s;
 }
 
-/* 響應式調整 */
+/* 響應式自動適配螢幕視窗大小（桌機／筆電矮螢幕／平板分割視窗／手機與 Safari 安全區域） */
+@media (max-height: 680px) {
+  header, footer { padding: 12px 24px; }
+  .modes { padding: 6px 24px 0; }
+  .hub-only-main {
+    min-height: calc(100vh - 88px);
+    min-height: calc(100dvh - 88px);
+  }
+  .orbital-section.hub-full .orbital-stage {
+    height: clamp(320px, calc(100vh - 94px), 620px);
+    height: clamp(320px, calc(100dvh - 94px), 620px);
+  }
+  .sat-page-card { width: clamp(200px, min(28vw, 46vh), 330px); }
+  .sat-page-bar { padding: 8px 12px; }
+  .sat-page-body { padding: 10px 14px 12px; }
+  .sat-page-title { font-size: 17px; }
+  .sat-page-desc { font-size: 11.5px; margin-bottom: 8px; }
+  .sat-preview { height: 74px; padding: 8px 10px; }
+  .boot-console { top: 50%; width: min(420px, 48vw); }
+  .boot-card { padding: 10px 13px; font-size: 11px; line-height: 1.65; }
+  .boot-sub { margin-bottom: 12px; font-size: 12.5px; }
+}
+
 @media (max-width: 860px) {
   .boot-console {
-    left: 24px;
-    right: 24px;
+    left: 20px;
+    right: 20px;
     width: auto;
     top: auto;
-    bottom: 24px;
+    bottom: max(20px, env(safe-area-inset-bottom, 20px));
     transform: none;
   }
   #awakening-stage.phase-running .boot-console {
@@ -1913,28 +2242,44 @@ body.portal-intro-active .hub-only-main {
 }
 
 @media (max-width: 960px) {
-  .sat-page-card { width: 280px; }
+  .sat-page-card { width: clamp(200px, 34vw, 290px); }
   .sat-page-title { font-size: 18px; }
   .sat-page-desc { font-size: 12px; }
   .sat-preview { height: 82px; }
 }
 
 @media (max-width: 600px) {
-  header, footer { padding: 16px 18px; flex-wrap: wrap; }
-  .modes { padding: 10px 16px 0; gap: 6px; }
+  header, footer { padding: 14px 16px; flex-wrap: wrap; }
+  .modes { padding: 8px 16px 0; gap: 6px; }
   .modes a { padding: 7px 11px; font-size: 13px; }
-  main { padding: 26px 18px 48px; }
-  body:not([data-page="hub"]) main { padding-bottom: 160px; }
-  .horizon-sat-card { width: 122px; padding: 7px 9px; }
+  main { padding: 20px 16px 44px; }
+  body:not([data-page="hub"]) main { padding-bottom: 155px; }
+  .horizon-sat-card { width: 118px; padding: 7px 9px; }
   .horizon-sat-title { font-size: 12px; }
-  .horizon-turn-controls { right: 12px; bottom: 10px; }
-  .orbital-stage { height: 420px; }
-  .sat-page-card { width: 174px; }
+  .horizon-turn-controls { right: 12px; bottom: max(10px, env(safe-area-inset-bottom, 10px)); }
+  .orbital-stage { height: clamp(340px, 66dvh, 500px); }
+  .sat-page-card { width: clamp(154px, 44vw, 196px); }
+  .sat-page-bar { padding: 7px 10px; }
+  .sat-page-body { padding: 9px 11px 11px; }
   .sat-page-title { font-size: 13.5px; }
   .sat-page-desc { font-size: 10px; margin-bottom: 7px; }
-  .sat-preview { height: 48px; }
-  .grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; }
+  .sat-preview { height: 48px; padding: 6px 8px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
   .card img { height: 155px; }
   .site-cell { max-width: 135px; }
   table.rank .url { max-width: 220px; }
+  body.spatial-leaving-to-hub .spatial-pullback-frame.is-shrinking { inset: 28vh 14vw; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spatial-zoom-window,
+  .spatial-pullback-frame,
+  body.spatial-leaving-to-hub header,
+  body.spatial-leaving-to-hub .modes,
+  body.spatial-leaving-to-hub main,
+  body.spatial-leaving-to-hub footer,
+  html.spatial-enter-subpage.spatial-enter-subpage-go main,
+  html.spatial-enter-hub.spatial-enter-hub-go .hub-only-main {
+    transition-duration: 0.14s !important;
+  }
 }

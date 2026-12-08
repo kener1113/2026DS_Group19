@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MemeDetective · 星軌搜尋線索</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
+<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MemeDetective · 星軌搜尋線索</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
 <body th:attr="data-page=${showSearchPage} ? 'search' : 'hub',data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q},data-has-results=${results != null or error != null}">
 <th:block th:replace="~{fragments :: cosmic-shell}"></th:block>
 <header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
@@ -28,10 +28,11 @@
   <section class="hero">
     <h1>每個關鍵字，<br>都是一條<span>新線索。</span></h1>
     <p class="intro">從梗圖靈感到 Java 知識，搜尋你想知道的事。<br>由 Tavily Search API 尋找真實網頁。</p>
-    <form action="/search" method="get" id="search-form"><label for="q" class="sr-only">搜尋關鍵字</label><div class="search"><input id="q" name="q" type="search" placeholder="輸入關鍵字，開始找線索…" th:value="${q}" required maxlength="300"><button type="submit">搜尋 ↗</button></div><p class="hint">試試看：Java 資料結構、貓咪梗圖、國立政治大學</p></form>
+    <form action="/search" method="get" id="search-form"><label for="q" class="sr-only">搜尋關鍵字</label><div class="search"><input id="q" name="q" type="search" placeholder="輸入關鍵字或 Emoji，開始找線索…" th:value="${q}" required maxlength="300"><button type="submit">搜尋 ↗</button></div><p class="hint">試試看：Java 資料結構、貓咪梗圖、😭🐱、🔥🐶</p></form>
   </section>
   <section class="notice" th:if="${error != null}" role="alert"><h2>暫時無法搜尋</h2><p th:text="${error}"></p></section>
   <section class="results" th:if="${results != null}" aria-live="polite"><div class="result-head"><h2>搜尋結果</h2><span th:text="|${results.size()} 筆 · Tavily 即時回傳|"></span></div>
+    <p class="emoji-hint" th:if="${emojiQuery != null}" th:text="|表情符號語意轉譯：「${q}」→「${emojiQuery}」|"></p>
     <a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/pages(q=${q})}">用 Java 抓取這些網頁並依關鍵字重新排名 →</a>
     <a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/sites(q=${q})}">探索前 5 個網站並依 SiteScore 重新排名 →</a>
     <a class="rank-link" th:href="@{/images(q=${q})}">用同樣的描述找圖片候選 →</a>

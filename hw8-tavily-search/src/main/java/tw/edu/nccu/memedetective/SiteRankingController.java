@@ -12,6 +12,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import tw.edu.nccu.memedetective.ranking.EmojiCatalog;
 import tw.edu.nccu.memedetective.ranking.Keyword;
 import tw.edu.nccu.memedetective.ranking.KeywordParser;
 import tw.edu.nccu.memedetective.ranking.PageTree;
@@ -109,6 +110,8 @@ public class SiteRankingController {
             } else {
                 if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
                 applyMemeFirst = doMemeFirst;
+                String searchQuery = EmojiCatalog.toSearchQuery(query);
+                if (!searchQuery.equals(query)) model.addAttribute("emojiQuery", searchQuery);
                 List<String> excludeDomains = List.copyOf(SitePolicy.UNCRAWLABLE_SOCIAL_HOSTS);
                 List<TavilySearchService.Result> found = List.of();
                 String memeQuery = doMemeFirst ? SitePolicy.memeQueryFor(query) : "";
@@ -124,13 +127,13 @@ public class SiteRankingController {
                 }
                 if (found == null || found.isEmpty()) {
                     try {
-                        found = search.search(query, 15, excludeDomains);
+                        found = search.search(searchQuery, 15, excludeDomains);
                     } catch (TavilySearchService.SearchException e) {
                         if (!e.isRetryable()) throw e;
                         found = List.of();
                     }
                 }
-                if (found == null || found.isEmpty()) found = search.search(query);
+                if (found == null || found.isEmpty()) found = search.search(searchQuery);
                 Pick pick = pickSites(found, MAX_SITES, true);
                 if (pick.urls().isEmpty()) {
                     model.addAttribute("error", "搜尋引擎沒有回傳可探索的網址。");

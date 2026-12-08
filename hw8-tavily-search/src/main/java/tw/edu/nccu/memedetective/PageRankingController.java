@@ -7,6 +7,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import tw.edu.nccu.memedetective.ranking.EmojiCatalog;
 import tw.edu.nccu.memedetective.ranking.Keyword;
 import tw.edu.nccu.memedetective.ranking.KeywordParser;
 import tw.edu.nccu.memedetective.ranking.PageNode;
@@ -54,6 +55,8 @@ public class PageRankingController {
             } else {
                 if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
                 applyMemeFirst = doMemeFirst;
+                String searchQuery = EmojiCatalog.toSearchQuery(query);
+                if (!searchQuery.equals(query)) model.addAttribute("emojiQuery", searchQuery);
                 List<TavilySearchService.Result> found = List.of();
                 String memeQuery = doMemeFirst ? SitePolicy.memeQueryFor(query) : "";
                 if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
@@ -65,7 +68,7 @@ public class PageRankingController {
                     }
                     if (found != null && !found.isEmpty()) model.addAttribute("memeQuery", memeQuery);
                 }
-                if (found == null || found.isEmpty()) found = search.search(query);
+                if (found == null || found.isEmpty()) found = search.search(searchQuery);
                 urlList = found.stream().map(TavilySearchService.Result::url).toList();
                 source = "Tavily 搜尋「" + query + "」";
                 if (urlList.isEmpty()) {
