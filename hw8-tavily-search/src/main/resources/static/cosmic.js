@@ -4338,19 +4338,6 @@
       });
     }
 
-    // 寫實 3D 光學卡片微傾角（套用於 /images 圖片卡片、搜尋結果卡與子頁迷你 3D 球框）
-    document.querySelectorAll('.grid .card, .sub-orb-frame').forEach(card => {
-      card.addEventListener('pointermove', (e) => {
-        const r = card.getBoundingClientRect();
-        const nx = ((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2;
-        const ny = ((e.clientY - r.top) / Math.max(1, r.height) - 0.5) * 2;
-        card.style.transform = `perspective(820px) rotateY(${(nx * 6.5).toFixed(2)}deg) rotateX(${(-ny * 5.5).toFixed(2)}deg) translateY(-3px)`;
-      });
-      card.addEventListener('pointerleave', () => {
-        card.style.transform = '';
-      });
-    });
-
     const inlineCanvas = document.getElementById('orbital-globe-inline');
     const inlineLabels = document.getElementById('orbital-labels-inline');
     const inlineSats = document.getElementById('orbital-sats-inline');

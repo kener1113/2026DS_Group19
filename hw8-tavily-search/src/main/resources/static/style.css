@@ -1177,13 +1177,12 @@ tr.failed { color: var(--text-dim); opacity: 0.78; }
   color: var(--text-muted);
 }
 
-/* 圖片卡片網格（無邊框深空懸浮 3D 透視玻璃卡片） */
+/* 圖片卡片網格（深空霧面玻璃卡片，取消 3D 旋轉晃動確保檢視與點擊證據穩定清晰） */
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(238px, 1fr));
   gap: 22px;
   margin-top: 24px;
-  perspective: 1100px;
 }
 .card {
   position: relative;
@@ -1195,8 +1194,7 @@ tr.failed { color: var(--text-dim); opacity: 0.78; }
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
-  transition: transform 0.22s ease, background 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
-  will-change: transform;
+  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 .card::before {
   content: "";
@@ -1213,10 +1211,12 @@ tr.failed { color: var(--text-dim); opacity: 0.78; }
     0 0 34px rgba(var(--accent-rgb), 0.22);
 }
 .card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(var(--accent-rgb), 0.36);
   background: rgba(16, 26, 56, 0.56);
   box-shadow:
-    0 24px 56px rgba(0, 0, 0, 0.65),
-    0 0 32px rgba(var(--accent-rgb), 0.28);
+    0 22px 48px rgba(0, 0, 0, 0.62),
+    0 0 28px rgba(var(--accent-rgb), 0.24);
 }
 .card img {
   display: block;
