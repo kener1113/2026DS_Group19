@@ -1,42 +1,32 @@
 # 圖片排序評估（固定案例重播）
 
-為什麼要存檔：Tavily 每次回傳的圖片可能不同，直接比較會混入「這次剛好搜到」的運氣。
-這裡先把每個案例的 Tavily 回應與來源頁 HTML 存下來，之後所有排序方法都在**同一份候選池**上比較。
+固定 Tavily 回應和來源頁 HTML，才能把候選池與排序效果分開比較。10 題查詢與 EXACT 條件在 cases.json。人工標記以圖片網址為鍵，支援 EXACT、TEMPLATE、NO、UNKNOWN。未列出的圖也視為 UNKNOWN。NO 只適用於目視確認不相關的圖。評分依圖片畫面，避免由網址或 Tavily 描述推測。
 
-| 檔案 | 內容 |
-| --- | --- |
-| `cases.json` | 10 個固定案例：查詢字串與 EXACT（目標圖）的判定標準 |
-| `labels.json` | 人工標記：`{"c01": {"圖片網址": "EXACT", "另一張": "TEMPLATE"}}`，沒列出的都算 NO |
-| `replay/<id>/tavily.json` | Tavily 原始回應（不含 API Key） |
-| `replay/<id>/pages/` | 來源頁 HTML 與抓取紀錄（含失敗原因） |
-| `replay/<id>/labeling.html` | 候選圖一覽，用瀏覽器打開來標記 |
-| `results.md`, `results.csv` | 評估結果 |
+在 repo 根目錄執行：
 
-## 執行（在 hw8-tavily-search 目錄）
-
-```bash
-mvn -q clean package
-# 1. 存檔（會呼叫 Tavily，需要環境變數 TAVILY_API_KEY；已有存檔的案例會略過）
-java -jar target/memedetective-hw8-1.0.0.jar --spring.main.web-application-type=none --eval.mode=capture --eval.dir=../eval
-# 2. 產生標記用的一覽頁，打開 eval/replay/c01/labeling.html 等，把目標圖網址填進 labels.json
-java -jar target/memedetective-hw8-1.0.0.jar --spring.main.web-application-type=none --eval.mode=sheets --eval.dir=../eval
-# 3. 重播並計算指標（不連網路、不需要 Key）
-java -jar target/memedetective-hw8-1.0.0.jar --spring.main.web-application-type=none --eval.mode=evaluate --eval.dir=../eval
+```sh
+(cd hw8-tavily-search && ./mvnw clean test package)
+jar=hw8-tavily-search/target/memedetective-hw8-1.0.0.jar
+# capture 使用既有環境變數 TAVILY_API_KEY，既有存檔會略過。
+java -jar "$jar" --spring.main.web-application-type=none --eval.mode=capture --eval.dir=eval
+# 離線產生檢閱頁，圖片預覽時瀏覽器會向第三方來源請求圖片。
+env -u TAVILY_API_KEY java -jar "$jar" --spring.main.web-application-type=none --eval.mode=sheets --eval.dir=eval
+# 審閱並寫入 labels.json 後，離線產生結果與每個方法的逐圖順序。
+for mode in evaluate review; do
+  env -u TAVILY_API_KEY java -jar "$jar" --spring.main.web-application-type=none --eval.mode="$mode" --eval.dir=eval
+done
+python3 eval/partial-bounds.py eval/review-order.csv eval
 ```
 
-要重抓某個案例，刪掉 `replay/<id>/` 再跑 capture；全部重抓加 `--eval.overwrite=true`（舊標記可能對不上新候選）。
+重抓時建議另開評估目錄並複製 cases.json。覆寫會改變候選與人工標記的對應。快照包含 Tavily 原始回應、抓取完成時間、來源頁抓取結果及成功擷取的 HTML。第三方來源 HTML 預設由 .gitignore 排除，完整重播須取得原快照。截圖只用於判讀證據，重播排序採用儲存的文字訊號。
 
-## 指標
+## 評分
 
-- **Recall@5 / Recall@10**：EXACT 是否在前 5／10 名。
-- **Exact Hit@1**：第 1 名是否就是 EXACT。
-- **MRR@10**：第一個 EXACT 名次的倒數（超過 10 名算 0）的平均。
-- **Template Hit@5**：前 5 名是否有 EXACT 或 TEMPLATE。
-- **好／同／差**：每個案例中，重排後第一個 EXACT 的名次比 API 原始順位前面、相同、後面的案例數。目標不在候選池的案例不計入。
+- 固定池比較使用同一個原查詢的候選。比較 API、K 係數開啟、V 係數開啟、K+V。V 是 Tavily 圖片描述，沒有 OCR。重排各組仍共用 API 順位先驗、領域訊號、懲罰與多樣性衰減。K 涵蓋非 Tavily 圖片描述的加權文字證據，包含網頁欄位及圖片 URL 等欄位。
+- Recall@5/10 是第一個 EXACT 是否在前 5/10 名的案例比例。Exact Hit@1 是第一名為 EXACT 的比例。MRR@10 是第一個 EXACT 名次的倒數平均，第 11 名之後得 0。Template Hit@5 允許 EXACT 或 TEMPLATE。
+- 固定池排序的改善、相同、退步以第一個 EXACT 名次與 API 比較，排除兩者均沒有 EXACT 的案例。正式點估計只納入完整標記的案例。partial-bounds.py 另外輸出已知標記下的保守上下界，未知圖片在下界不給命中，在上界允許命中。逐案例 CSV 的名次 0 表示沒有找到該類候選，需搭配未知數判讀。
+- 雙查詢獨立列出候選池大小、EXACT 是否在候選池、RRF 順位及該池上套用 K+V 後的名次。雙查詢配對需要兩池都完整標記。原查詢已有 meme／梗圖時，產品規則通常不送第二查詢。要驗證雙查詢，另建一份案例檔，保留同一 target 並使用未含此類詞語的查詢。雙查詢的收錄率和固定池排序的改善統計使用各自分母。
 
-注意：重排只改變順序，不會產生新候選。目標不在候選池時，任何排序方法都救不回來，要靠多查詢（RRF）或 Stage 4 擴充查詢。
+## 本機網站及 Stage 6
 
-## 版本控制
-
-`replay/*/pages/`（第三方網頁原始 HTML）預設不上傳 GitHub（見 `.gitignore`），避免把別人的網頁內容散佈出去、也避免 repo 變大。
-`tavily.json`、`labels.json`、`results.*` 會上傳。只有存檔的人能完整重播重排結果；其他組員要重跑請自己 capture。
+啟動網站，例如 `java -jar "$jar" --server.port=18081`。另一個終端執行 `bash eval/live-smoke.sh live-evidence` 保存實際 HTTP 回應。參照 STAGE6.md 產生與執行 LLM 配對輸入。
