@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import tw.edu.nccu.memedetective.ranking.Keyword;
 import tw.edu.nccu.memedetective.ranking.KeywordParser;
 import tw.edu.nccu.memedetective.ranking.PageNode;
+import tw.edu.nccu.memedetective.ranking.QueryTerms;
 import tw.edu.nccu.memedetective.ranking.RankingEngine;
+import tw.edu.nccu.memedetective.ranking.SitePolicy;
 
 /**
  * Stage 0/1/3 頁面：
@@ -53,11 +55,12 @@ public class PageRankingController {
                 if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
                 applyMemeFirst = doMemeFirst;
                 List<TavilySearchService.Result> found = List.of();
-                String memeQuery = doMemeFirst ? tw.edu.nccu.memedetective.ranking.SitePolicy.memeQueryFor(query) : "";
+                String memeQuery = doMemeFirst ? SitePolicy.memeQueryFor(query) : "";
                 if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
                     try {
                         found = search.search(memeQuery);
-                    } catch (TavilySearchService.SearchException ignored) {
+                    } catch (TavilySearchService.SearchException e) {
+                        if (!e.isRetryable()) throw e;
                         found = List.of();
                     }
                     if (found != null && !found.isEmpty()) model.addAttribute("memeQuery", memeQuery);
@@ -94,39 +97,19 @@ public class PageRankingController {
     }
 
     /** 多語系功能詞在每個網頁都大量出現，只會稀釋排名；從搜尋詞自動產生關鍵字時略過（使用者手動輸入的不受影響）。 */
-    static final java.util.Set<String> STOPWORDS = tw.edu.nccu.memedetective.image.QueryExpander.STOPWORDS;
+    static final java.util.Set<String> STOPWORDS = QueryTerms.STOPWORDS;
 
-    static final int MAX_AUTO_TERM = 30;
+    static final int MAX_AUTO_TERM = QueryTerms.MAX_AUTO_TERM;
 
     static List<String> keywordsFromQuery(String query) {
-        if (query == null || query.isBlank()) return List.of();
-        List<String> all = Arrays.stream(query.split("\\s+"))
-                .map(tw.edu.nccu.memedetective.image.QueryExpander::stripEdgePunctuation)
-                .filter(s -> !s.isBlank()).toList();
-        List<String> kept = all.stream().filter(s -> !STOPWORDS.contains(s.toLowerCase(java.util.Locale.ROOT))).toList();
-        // 一長串沒有空白的輸入（實測：300 個「梗」）整串變成一個關鍵字只會讓表格爆寬、分數全 0，截到 30 字
-        return (kept.isEmpty() ? all : kept).stream()
-                .map(t -> t.codePointCount(0, t.length()) > MAX_AUTO_TERM ? t.substring(0, t.offsetByCodePoints(0, MAX_AUTO_TERM)) : t)
-                .distinct().limit(tw.edu.nccu.memedetective.ranking.KeywordParser.MAX_KEYWORDS).toList();
+        return QueryTerms.keywordsFromQuery(query);
     }
 
-    /**
-     * 從搜尋詞直接建立 Keyword 清單（不經過 KeywordParser 的冒號權重語法，避免 Re:Zero 或 10:30 報錯或竄改權重）。
-     * 梗圖優先模式下若含主題詞，格式詞（meme／梗圖／ミーム／짤／мем 等）權重降為 GENRE_WEIGHT（0.25）。
-     */
     static List<Keyword> autoKeywordsFromQuery(String query, boolean memeFirst) {
-        List<String> terms = keywordsFromQuery(query);
-        boolean hasTopic = terms.stream().anyMatch(t -> !tw.edu.nccu.memedetective.image.QueryExpander.isGenreTerm(t));
-        java.util.Map<String, Keyword> dedup = new java.util.LinkedHashMap<>();
-        for (String t : terms) {
-            double w = (memeFirst && hasTopic && tw.edu.nccu.memedetective.image.QueryExpander.isGenreTerm(t))
-                    ? tw.edu.nccu.memedetective.image.QueryExpander.GENRE_WEIGHT : 1.0;
-            dedup.putIfAbsent(tw.edu.nccu.memedetective.ranking.KeywordCounter.normalize(t), new Keyword(t, w));
-        }
-        return new java.util.ArrayList<>(dedup.values());
+        return QueryTerms.autoKeywordsFromQuery(query, memeFirst);
     }
 
     static String formatWeight(double w) {
-        return w == Math.rint(w) ? String.valueOf((long) w) : String.valueOf(w);
+        return QueryTerms.formatWeight(w);
     }
 }

@@ -120,6 +120,21 @@ public class PageTree {
 
     void applyMemeFirstPolicy() {
         if (!hasSiteScore) return;
+        boolean hasTopicTerms = root.getMatches().stream()
+                .anyMatch(m -> !QueryTerms.isGenreTerm(m.keyword().term()));
+        boolean hitTopic = hitsTopicTerm(root) || topChildren.stream().anyMatch(PageTree::hitsTopicTerm);
+
+        // 與 /pages 對齊：僅命中格式詞（meme/梗圖等）卻未命中任何主題詞的網站，壓縮刷分並降權 ×0.35，不得拿梗圖站加權
+        if (hasTopicTerms && !hitTopic && siteScore > 0) {
+            if (siteScore > 5.0) {
+                double compressed = 5.0 + Math.log1p(siteScore - 5.0) * 2.0;
+                siteScore = compressed;
+            }
+            siteScore *= 0.35;
+            penaltyReason = "僅命中格式詞、未命中主題詞 ×0.35";
+            notes.add("梗圖優先降權：" + penaltyReason);
+            return;
+        }
         SitePolicy.Penalty penalty = SitePolicy.nonMemePagePenalty(root.getUrl(), root.getTitle());
         if (penalty.applied()) {
             siteScore *= penalty.factor();
@@ -133,6 +148,11 @@ public class PageTree {
             penaltyReason = memeReason + " ×" + SitePolicy.PAGE_MEME_BOOST;
             notes.add("梗圖優先加權：" + penaltyReason);
         }
+    }
+
+    private static boolean hitsTopicTerm(PageNode n) {
+        return n != null && n.getMatches().stream()
+                .anyMatch(m -> m.count() > 0 && !QueryTerms.isGenreTerm(m.keyword().term()));
     }
 
     public String getPenaltyReason() { return penaltyReason; }

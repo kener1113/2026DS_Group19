@@ -9,7 +9,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -39,9 +42,16 @@ public class SiteExplorer {
             "(?i)^/(login|logout|signin|sign-in|signup|sign-up|register|privacy|terms|tos|about|contact|cookie|cookies|account|settings|help|faq|nav-?\\d*)(/|$)");
 
     private final HtmlHandler html;
+    private final ExecutorService crawlExecutor;
 
     public SiteExplorer(HtmlHandler html) {
+        this(html, BackendExecutors.shared());
+    }
+
+    @Autowired
+    public SiteExplorer(HtmlHandler html, BackendExecutors executors) {
         this.html = html;
+        this.crawlExecutor = executors.crawlExecutor();
     }
 
     public PageTree explore(String startUrl, List<Keyword> keywords, Limits limits) {
@@ -156,30 +166,26 @@ public class SiteExplorer {
         if (unique.isEmpty()) throw new IllegalArgumentException("請至少輸入一個網站起始網址");
         if (unique.size() > 5) throw new IllegalArgumentException("網站最多 5 個（每站最多抓 " + limits.maxPages() + " 頁）");
         if (keywords.isEmpty()) throw new IllegalArgumentException("請至少輸入一個關鍵字");
-        // 各網站互不相干，平行探索（每站內部仍是單執行緒 BFS）；結果依輸入順序收集，排序時同分保留輸入順序。
-        List<PageTree> trees = new ArrayList<>();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(unique.size());
-        try {
-            List<java.util.concurrent.Future<PageTree>> futures = new ArrayList<>();
-            for (String u : unique) futures.add(pool.submit(() -> explore(u, keywords, limits)));
-            for (int i = 0; i < unique.size(); i++) {
-                try {
-                    trees.add(futures.get(i).get());
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("探索被中斷", e);
-                } catch (java.util.concurrent.ExecutionException e) {
-                    // 單一網站發生未預期錯誤時隔離處理，不影響其他網站的探索結果
-                    PageNode failedRoot = new PageNode(unique.get(i), 1, 0, null);
-                    failedRoot.applyFetch(FetchedPage.failure(unique.get(i), FetchStatus.NETWORK_ERROR, 0, "探索時發生未預期錯誤"));
-                    PageTree failedTree = new PageTree(failedRoot);
-                    failedTree.addVisited(failedRoot);
-                    failedTree.computeSiteScore(PageTree.DEFAULT_ALPHA, PageTree.DEFAULT_TOP_N);
-                    trees.add(failedTree);
-                }
+        // 各網站互不相干，共用有界執行緒池平行探索（每站內部仍是單執行緒 BFS）；結果依輸入順序收集，排序時同分保留輸入順序。
+        List<PageTree> trees = new ArrayList<>(unique.size());
+        List<Future<PageTree>> futures = new ArrayList<>(unique.size());
+        for (String u : unique) futures.add(crawlExecutor.submit(() -> explore(u, keywords, limits)));
+        for (int i = 0; i < unique.size(); i++) {
+            try {
+                trees.add(futures.get(i).get());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                for (int j = i + 1; j < futures.size(); j++) futures.get(j).cancel(true);
+                throw new IllegalStateException("探索被中斷", e);
+            } catch (java.util.concurrent.ExecutionException e) {
+                // 單一網站發生未預期錯誤時隔離處理，不影響其他網站的探索結果
+                PageNode failedRoot = new PageNode(unique.get(i), 1, 0, null);
+                failedRoot.applyFetch(FetchedPage.failure(unique.get(i), FetchStatus.NETWORK_ERROR, 0, "探索時發生未預期錯誤"));
+                PageTree failedTree = new PageTree(failedRoot);
+                failedTree.addVisited(failedRoot);
+                failedTree.computeSiteScore(PageTree.DEFAULT_ALPHA, PageTree.DEFAULT_TOP_N);
+                trees.add(failedTree);
             }
-        } finally {
-            pool.shutdownNow();
         }
         List<PageTree> scored = new ArrayList<>(trees.stream().filter(PageTree::hasSiteScore).toList());
         if (memeFirst) scored.forEach(PageTree::applyMemeFirstPolicy);

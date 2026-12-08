@@ -192,22 +192,13 @@ public class TavilySearchService {
   * 不重複呼叫 Tavily，省額度也比較快。只快取成功的回應。
   */
  static final class RecentCache {
-  private record Cached(tools.jackson.databind.JsonNode value, long at) {}
-  private final int max;
-  private final long ttlMillis;
-  private final java.util.function.LongSupplier clock;
-  private final java.util.LinkedHashMap<String, Cached> map = new java.util.LinkedHashMap<>(16, 0.75f, true) {
-   @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Cached> e) { return size() > max; }
-  };
-  RecentCache(int max, long ttlMillis, java.util.function.LongSupplier clock) { this.max = max; this.ttlMillis = ttlMillis; this.clock = clock; }
-  synchronized tools.jackson.databind.JsonNode get(String key) {
-   Cached e = map.get(key);
-   if (e == null) return null;
-   if (clock.getAsLong() - e.at() > ttlMillis) { map.remove(key); return null; }
-   return e.value();
+  private final tw.edu.nccu.memedetective.ranking.TtlLruCache<String, tools.jackson.databind.JsonNode> delegate;
+  RecentCache(int max, long ttlMillis, java.util.function.LongSupplier clock) {
+   this.delegate = new tw.edu.nccu.memedetective.ranking.TtlLruCache<>(max, ttlMillis, clock);
   }
-  synchronized void put(String key, tools.jackson.databind.JsonNode value) { map.put(key, new Cached(value, clock.getAsLong())); }
-  synchronized int size() { return map.size(); }
+  tools.jackson.databind.JsonNode get(String key) { return delegate.get(key); }
+  void put(String key, tools.jackson.databind.JsonNode value) { delegate.put(key, value); }
+  int size() { return delegate.size(); }
  }
  private final RecentCache recent = new RecentCache(200, 15 * 60 * 1000L, System::currentTimeMillis);
 
@@ -225,22 +216,28 @@ public class TavilySearchService {
    if (status == 429 || status == 432 || status == 433) throw new SearchException("搜尋次數或額度已達限制，請稍後重試或檢查 Tavily 額度。");
    if (status == 400 || status == 422) {
     log.warn("Tavily 拒絕這個查詢（HTTP {}）", status);
-    throw new SearchException("搜尋引擎無法處理這個查詢（例如只有符號或表情符號），請換個關鍵字。");
+    throw new SearchException("搜尋引擎無法處理這個查詢（例如只有符號或表情符號），請換個關鍵字。", true);
    }
    if (status != 200) {
     log.warn("Tavily 回應 HTTP {}", status);
-    throw new SearchException("搜尋服務暫時無法使用，請稍後重試。");
+    throw new SearchException("搜尋服務暫時無法使用，請稍後重試。", true);
    }
    var root = mapper.readTree(response.body());
-   if (!root.path("results").isArray()) throw new SearchException("搜尋服務回傳格式異常，請稍後重試。");
+   if (!root.path("results").isArray()) throw new SearchException("搜尋服務回傳格式異常，請稍後重試。", true);
    return root;
   } catch (SearchException e) { throw e;
-  } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new SearchException("搜尋已中斷，請重試。");
-  } catch (Exception e) { throw new SearchException("搜尋連線逾時或回應異常，請檢查網路後重試。"); }
+  } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new SearchException("搜尋已中斷，請重試。", true);
+  } catch (Exception e) { throw new SearchException("搜尋連線逾時或回應異常，請檢查網路後重試。", true); }
  }
  static boolean safeUrl(String url) {
   try { var uri = URI.create(url); return ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme())) && uri.getHost() != null && uri.getUserInfo() == null; }
   catch (IllegalArgumentException e) { return false; }
  }
- public static class SearchException extends RuntimeException { public SearchException(String message) { super(message); } }
+ public static class SearchException extends RuntimeException {
+  private final boolean retryable;
+  public SearchException(String message) { this(message, false); }
+  public SearchException(String message, boolean retryable) { super(message); this.retryable = retryable; }
+  /** 是否屬於可降級重試的錯誤（例如查詢語法 400 或暫時性連線逾時）；未設定金鑰、401/403、429 額度滿皆為 false。 */
+  public boolean isRetryable() { return retryable; }
+ }
 }

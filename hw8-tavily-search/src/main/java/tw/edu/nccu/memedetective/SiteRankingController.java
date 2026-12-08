@@ -15,7 +15,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import tw.edu.nccu.memedetective.ranking.Keyword;
 import tw.edu.nccu.memedetective.ranking.KeywordParser;
 import tw.edu.nccu.memedetective.ranking.PageTree;
+import tw.edu.nccu.memedetective.ranking.QueryTerms;
 import tw.edu.nccu.memedetective.ranking.SiteExplorer;
+import tw.edu.nccu.memedetective.ranking.SitePolicy;
 
 /**
  * Stage 2：輸入網站起始網址與關鍵字，BFS 探索子網頁並依 SiteScore 排名。
@@ -59,7 +61,7 @@ public class SiteRankingController {
                 skipped.add("#" + rank + " " + host + "（同網站已列入）");
                 continue;
             }
-            if (skipUncrawlable && tw.edu.nccu.memedetective.ranking.SitePolicy.uncrawlableSocialHost(r.url()) != null) {
+            if (skipUncrawlable && SitePolicy.uncrawlableSocialHost(r.url()) != null) {
                 deferred.add(new Deferred(r.url().strip(), host, rank));
                 continue;
             }
@@ -107,14 +109,15 @@ public class SiteRankingController {
             } else {
                 if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
                 applyMemeFirst = doMemeFirst;
-                List<String> excludeDomains = List.copyOf(tw.edu.nccu.memedetective.ranking.SitePolicy.UNCRAWLABLE_SOCIAL_HOSTS);
+                List<String> excludeDomains = List.copyOf(SitePolicy.UNCRAWLABLE_SOCIAL_HOSTS);
                 List<TavilySearchService.Result> found = List.of();
-                String memeQuery = doMemeFirst ? tw.edu.nccu.memedetective.ranking.SitePolicy.memeQueryFor(query) : "";
+                String memeQuery = doMemeFirst ? SitePolicy.memeQueryFor(query) : "";
                 if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
                     try {
                         found = search.search(memeQuery, 15, excludeDomains);
                         if (found == null || found.isEmpty()) found = search.search(memeQuery);
-                    } catch (TavilySearchService.SearchException ignored) {
+                    } catch (TavilySearchService.SearchException e) {
+                        if (!e.isRetryable()) throw e;
                         found = List.of();
                     }
                     if (found != null && !found.isEmpty()) model.addAttribute("memeQuery", memeQuery);
@@ -122,7 +125,8 @@ public class SiteRankingController {
                 if (found == null || found.isEmpty()) {
                     try {
                         found = search.search(query, 15, excludeDomains);
-                    } catch (TavilySearchService.SearchException ignored) {
+                    } catch (TavilySearchService.SearchException e) {
+                        if (!e.isRetryable()) throw e;
                         found = List.of();
                     }
                 }
@@ -141,7 +145,7 @@ public class SiteRankingController {
                 model.addAttribute("source", "Tavily 搜尋「" + query + "」的前 " + list.size() + " 個不同網站");
             }
             List<Keyword> parsed = keywords.isBlank()
-                    ? PageRankingController.autoKeywordsFromQuery(query, applyMemeFirst)
+                    ? QueryTerms.autoKeywordsFromQuery(query, applyMemeFirst)
                     : KeywordParser.parse(keywords);
             List<PageTree> trees;
             if (!slots.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
@@ -156,7 +160,7 @@ public class SiteRankingController {
             // 僅在使用者手動填寫 keywords 時回填正規化結果；留空自動拆詞時保持空白，避免下次改搜新 q 時沿用舊關鍵字
             if (!keywords.isBlank()) {
                 model.addAttribute("keywords", parsed.stream()
-                        .map(k -> k.term() + ":" + PageRankingController.formatWeight(k.weight())).collect(Collectors.joining(", ")));
+                        .map(k -> k.term() + ":" + QueryTerms.formatWeight(k.weight())).collect(Collectors.joining(", ")));
             }
             model.addAttribute("parsedKeywords", parsed);
             model.addAttribute("trees", trees);

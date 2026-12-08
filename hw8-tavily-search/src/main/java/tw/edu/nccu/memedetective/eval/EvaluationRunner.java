@@ -29,12 +29,17 @@ import tw.edu.nccu.memedetective.ranking.HtmlHandler;
 public class EvaluationRunner {
     public static final int MAX_RESULTS = 10;
 
-    /** 要比較的排序方法：名稱、是否重排、λ、μ。 */
-    public record Variant(String name, boolean rerank, double lambda, double mu) {}
+    /** 要比較的排序方法：名稱、是否重排、λ、μ、是否啟用雙查詢 RRF 融合。 */
+    public record Variant(String name, boolean rerank, double lambda, double mu, boolean dualQueryRrf) {
+        public Variant(String name, boolean rerank, double lambda, double mu) {
+            this(name, rerank, lambda, mu, false);
+        }
+    }
 
     public static final List<Variant> VARIANTS = List.of(
             new Variant("API 原始順位", false, 0, 0),
             new Variant("重排 λ=1 μ=1（預設）", true, 1, 1),
+            new Variant("雙查詢 RRF + 重排 λ=1 μ=1", true, 1, 1, true),
             new Variant("重排 λ=0.4 μ=0.6（Proposal 範例）", true, 0.4, 0.6),
             new Variant("只用網頁文字 K（μ=0）", true, 1, 0),
             new Variant("只用 Tavily 描述 V（λ=0）", true, 0, 1));
@@ -55,8 +60,22 @@ public class EvaluationRunner {
             JsonNode json = tavily.imageSearchJson(c.query(), MAX_RESULTS);
             store.saveTavily(c.id(), json);
             ImageSearchResult r = TavilySearchService.parseImages(c.query(), json);
+            ImageSearchResult poolForPages = r;
+            String memeQuery = ImageRanker.memeQueryFor(c.query());
+            if (!memeQuery.isEmpty() && memeQuery.length() <= 300) {
+                try {
+                    JsonNode memeJson = tavily.imageSearchJson(memeQuery, MAX_RESULTS);
+                    store.saveMemeTavily(c.id(), memeJson);
+                    ImageSearchResult memeRes = TavilySearchService.parseImages(memeQuery, memeJson);
+                    if (!memeRes.candidates().isEmpty()) {
+                        poolForPages = ImageRanker.fuseRrf(c.query(), r, memeRes);
+                    }
+                } catch (TavilySearchService.SearchException e) {
+                    if (!e.isRetryable()) throw e;
+                }
+            }
             Set<String> sources = new LinkedHashSet<>();
-            for (ImageCandidate ic : r.candidates()) if (ic.hasSource()) sources.add(ic.sourcePageUrl());
+            for (ImageCandidate ic : poolForPages.candidates()) if (ic.hasSource()) sources.add(ic.sourcePageUrl());
             Map<String, HtmlHandler.PageWithHtml> pages = new LinkedHashMap<>();
             for (String u : sources) {
                 if (pages.size() >= 10) break;
@@ -64,7 +83,7 @@ public class EvaluationRunner {
             }
             store.savePages(c.id(), pages);
             long ok = pages.values().stream().filter(p -> p.page().ok()).count();
-            log.add(String.format("%s：%d 張候選，來源頁 %d/%d 成功", c.id(), r.candidates().size(), ok, pages.size()));
+            log.add(String.format("%s：%d 張候選，來源頁 %d/%d 成功", c.id(), poolForPages.candidates().size(), ok, pages.size()));
         }
         return log;
     }
@@ -73,10 +92,18 @@ public class EvaluationRunner {
         return TavilySearchService.parseImages(c.query(), store.loadTavily(c.id()));
     }
 
+    ImageSearchResult replayDualRrf(EvalCase c, ImageSearchResult original) throws IOException {
+        if (!store.hasMemeTavily(c.id())) return original;
+        String memeQuery = ImageRanker.memeQueryFor(c.query());
+        ImageSearchResult meme = TavilySearchService.parseImages(memeQuery.isEmpty() ? c.query() : memeQuery, store.loadMemeTavily(c.id()));
+        return ImageRanker.fuseRrf(c.query(), original, meme);
+    }
+
     /** 依某個方法排序後的候選（imageUrl 順序）。 */
     List<ImageCandidate> order(EvalCase c, ImageSearchResult r, Variant v) throws IOException {
         if (!v.rerank()) return r.candidates();
-        ImageRanking ranking = new ImageRanker(new ReplayHtmlHandler(store.loadPages(c.id()))).rank(r, v.lambda(), v.mu());
+        ImageSearchResult input = v.dualQueryRrf() ? replayDualRrf(c, r) : r;
+        ImageRanking ranking = new ImageRanker(new ReplayHtmlHandler(store.loadPages(c.id()))).rank(input, v.lambda(), v.mu());
         return ranking.images().stream().map(RankedImage::candidate).toList();
     }
 
@@ -88,7 +115,7 @@ public class EvaluationRunner {
                 log.add(c.id() + "：沒有存檔，請先 capture");
                 continue;
             }
-            ImageSearchResult r = replay(c);
+            ImageSearchResult r = replayDualRrf(c, replay(c));
             Map<String, Label> lab = labels.getOrDefault(c.id(), Map.of());
             StringBuilder sb = new StringBuilder();
             sb.append("<!doctype html><meta charset=utf-8><title>").append(esc(c.id())).append(" 標記</title>")

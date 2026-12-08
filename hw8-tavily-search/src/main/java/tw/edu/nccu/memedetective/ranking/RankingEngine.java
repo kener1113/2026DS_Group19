@@ -6,8 +6,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -20,16 +20,22 @@ import org.springframework.stereotype.Service;
 @Service
 public class RankingEngine {
     public static final int MAX_URLS = 10;
-    private static final int FETCH_THREADS = 4;
 
     static final Comparator<PageNode> BY_SCORE_THEN_INPUT =
             Comparator.comparingDouble(PageNode::getScore).reversed()
                     .thenComparingInt(PageNode::getInputOrder);
 
     private final HtmlHandler html;
+    private final ExecutorService crawlExecutor;
 
     public RankingEngine(HtmlHandler html) {
+        this(html, BackendExecutors.shared());
+    }
+
+    @Autowired
+    public RankingEngine(HtmlHandler html, BackendExecutors executors) {
         this.html = html;
+        this.crawlExecutor = executors.crawlExecutor();
     }
 
     public List<PageNode> rankPages(List<String> urls, List<Keyword> keywords) {
@@ -61,9 +67,9 @@ public class RankingEngine {
     static void applyMemeFirstPolicy(PageNode node, int keywordCount) {
         String memeReason = SitePolicy.memePageReason(node.getUrl(), node.getTitle());
         boolean hasTopicTerms = node.getMatches().stream()
-                .anyMatch(m -> !tw.edu.nccu.memedetective.image.QueryExpander.isGenreTerm(m.keyword().term()));
+                .anyMatch(m -> !QueryTerms.isGenreTerm(m.keyword().term()));
         boolean hitTopic = node.getMatches().stream()
-                .anyMatch(m -> m.count() > 0 && !tw.edu.nccu.memedetective.image.QueryExpander.isGenreTerm(m.keyword().term()));
+                .anyMatch(m -> m.count() > 0 && !QueryTerms.isGenreTerm(m.keyword().term()));
 
         if (keywordCount >= 2) {
             long hit = node.getMatches().stream().filter(m -> m.count() > 0).count();
@@ -119,24 +125,20 @@ public class RankingEngine {
     }
 
     private List<FetchedPage> fetchAll(List<String> urls) {
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(FETCH_THREADS, urls.size()));
-        try {
-            List<Future<FetchedPage>> futures = new ArrayList<>();
-            for (String u : urls) futures.add(pool.submit(() -> html.fetch(u)));
-            List<FetchedPage> out = new ArrayList<>();
-            for (int i = 0; i < urls.size(); i++) {
-                try {
-                    out.add(futures.get(i).get());
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    out.add(FetchedPage.failure(urls.get(i), FetchStatus.NETWORK_ERROR, 0, "抓取被中斷"));
-                } catch (Exception e) {
-                    out.add(FetchedPage.failure(urls.get(i), FetchStatus.NETWORK_ERROR, 0, "抓取發生錯誤"));
-                }
+        List<Future<FetchedPage>> futures = new ArrayList<>(urls.size());
+        for (String u : urls) futures.add(crawlExecutor.submit(() -> html.fetch(u)));
+        List<FetchedPage> out = new ArrayList<>(urls.size());
+        for (int i = 0; i < urls.size(); i++) {
+            try {
+                out.add(futures.get(i).get());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                for (int j = i + 1; j < futures.size(); j++) futures.get(j).cancel(true);
+                out.add(FetchedPage.failure(urls.get(i), FetchStatus.NETWORK_ERROR, 0, "抓取被中斷"));
+            } catch (Exception e) {
+                out.add(FetchedPage.failure(urls.get(i), FetchStatus.NETWORK_ERROR, 0, "抓取發生錯誤"));
             }
-            return out;
-        } finally {
-            pool.shutdownNow();
         }
+        return out;
     }
 }

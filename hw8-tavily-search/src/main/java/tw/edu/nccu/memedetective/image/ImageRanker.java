@@ -13,11 +13,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import tw.edu.nccu.memedetective.ranking.BackendExecutors;
 import tw.edu.nccu.memedetective.ranking.FetchedPage;
 import tw.edu.nccu.memedetective.ranking.HtmlHandler;
 import tw.edu.nccu.memedetective.ranking.ImageContext;
@@ -57,12 +58,23 @@ public class ImageRanker {
     private static final Pattern RESIZE_FILL = Pattern.compile("resize:fill:(\\d+):(\\d+)");
 
     private final HtmlHandler html;
+    private final ExecutorService crawlExecutor;
 
     public ImageRanker(HtmlHandler html) {
+        this(html, BackendExecutors.shared());
+    }
+
+    @Autowired
+    public ImageRanker(HtmlHandler html, BackendExecutors executors) {
         this.html = html;
+        this.crawlExecutor = executors.crawlExecutor();
     }
 
     public ImageRanking rank(ImageSearchResult search, double lambda, double mu) {
+        return rank(search, lambda, mu, true);
+    }
+
+    public ImageRanking rank(ImageSearchResult search, double lambda, double mu, boolean memeFirst) {
         List<ImageCandidate> candidates = search.candidates();
         Map<String, FetchedPage> pages = fetchSourcePages(candidates);
         int failed = (int) pages.values().stream().filter(p -> !p.ok()).count();
@@ -134,15 +146,15 @@ public class ImageRanker {
             // 平滑分母：缺少來源頁時不硬除以 9（避免頂層圖被過度懲罰），但至少除以 3 防止單靠檔名就拿滿分
             double k = presentKWeight == 0 ? 0 : kSum / Math.max(presentKWeight, MIN_K_WEIGHT_DENOM);
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
-            // 主題門檻（Topic-Gated Meme Boost）：若候選池中已有主題相關圖片，完全未命中主題的無關梗圖不給 M 加分
-            MemeSignal meme = (!hasActiveTopic || hitTopic) ? memeSignal(c, texts.get(i)) : new MemeSignal(0, "");
-            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i));
+            // 主題門檻（Topic-Gated Meme Boost）：僅在 memeFirst 啟用且命中主題時給予 M 加分
+            MemeSignal meme = (memeFirst && (!hasActiveTopic || hitTopic)) ? memeSignal(c, texts.get(i)) : new MemeSignal(0, "");
+            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i), memeFirst);
             double penalty = noise.factor();
             double fin = (p + lambda * k + mu * v + meme.boost()) * penalty;
-            scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise.reason(), fin, evidence));
+            scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise.reason(), 1.0, fin, evidence));
         }
 
-        // 4. 依初始分數排序後套用「同來源頁多樣性衰減」（避免單一網頁洗版 Top-5），再做最終排序
+        // 4. 依初始分數排序後套用「同來源頁多樣性衰減」（避免單一網頁洗版 Top-5），記錄衰減係數供公式透明呈現
         scored.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
                 .thenComparingInt(RankedImage::baseRank));
         Map<String, Integer> pageSeen = new HashMap<>();
@@ -158,7 +170,7 @@ public class ImageRanker {
             }
             if (decay < 1.0) {
                 diversified.add(new RankedImage(r.candidate(), r.baseRank(), 0, r.p(), r.k(), r.v(),
-                        r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.finalScore() * decay, r.evidence()));
+                        r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), decay, r.finalScore() * decay, r.evidence()));
             } else {
                 diversified.add(r);
             }
@@ -169,7 +181,7 @@ public class ImageRanker {
         for (int i = 0; i < diversified.size(); i++) {
             RankedImage r = diversified.get(i);
             ranked.add(new RankedImage(r.candidate(), r.baseRank(), i + 1, r.p(), r.k(), r.v(),
-                    r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.finalScore(), r.evidence()));
+                    r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.diversityDecay(), r.finalScore(), r.evidence()));
         }
         int fetched = pages.size() - failed;
         return new ImageRanking(search.query(), terms, lambda, mu, NOISE_PENALTY, fetched, failed, ranked);
@@ -308,6 +320,11 @@ public class ImageRanker {
      */
     static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx) {
+        return noisePenalty(c, texts, ctx, true);
+    }
+
+    static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
+            ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst) {
         var none = tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty.NONE;
         String path;
         try {
@@ -343,6 +360,14 @@ public class ImageRanker {
             return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                     NOISE_PENALTY, "網頁標示尺寸 " + ctx.width() + "×" + ctx.height() + "，是小圖");
         }
+        if (ctx != null && ctx.width() > 0 && ctx.height() > 0) {
+            int big = Math.max(ctx.width(), ctx.height()), small = Math.min(ctx.width(), ctx.height());
+            if (big >= 200 && (double) big / small > 3.2) {
+                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                        NOISE_PENALTY, "長寬比過極端（" + ctx.width() + "×" + ctx.height() + "，疑似橫幅／廣告）");
+            }
+        }
+        if (!memeFirst) return none;
         String stockHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
                 tw.edu.nccu.memedetective.ranking.SitePolicy.STOCK_PHOTO_HOSTS, c.imageUrl(), c.sourcePageUrl());
         if (stockHost != null) {
@@ -374,13 +399,6 @@ public class ImageRanker {
             if (dm.find() && !hasMemeText) {
                 return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                         NOISE_PENALTY, f.label() + "含「" + dm.group() + "」，疑似字典／翻譯／百科而非梗圖");
-            }
-        }
-        if (ctx != null && ctx.width() > 0 && ctx.height() > 0) {
-            int big = Math.max(ctx.width(), ctx.height()), small = Math.min(ctx.width(), ctx.height());
-            if (big >= 200 && (double) big / small > 3.2) {
-                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
-                        NOISE_PENALTY, "長寬比過極端（" + ctx.width() + "×" + ctx.height() + "，疑似橫幅／廣告）");
             }
         }
         if (!hasMemeText) {
@@ -592,23 +610,19 @@ public class ImageRanker {
         }
         Map<String, FetchedPage> out = new HashMap<>();
         if (urls.isEmpty()) return out;
-        ExecutorService pool = Executors.newFixedThreadPool(Math.min(4, urls.size()));
-        try {
-            Map<String, Future<FetchedPage>> futures = new HashMap<>();
-            for (String u : urls) futures.put(u, pool.submit(() -> html.fetch(u)));
-            for (var e : futures.entrySet()) {
-                try {
-                    out.put(e.getKey(), e.getValue().get());
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                    out.put(e.getKey(), FetchedPage.failure(e.getKey(), tw.edu.nccu.memedetective.ranking.FetchStatus.NETWORK_ERROR, 0, "中斷"));
-                } catch (Exception ex) {
-                    out.put(e.getKey(), FetchedPage.failure(e.getKey(), tw.edu.nccu.memedetective.ranking.FetchStatus.NETWORK_ERROR, 0, "抓取錯誤"));
-                }
+        Map<String, Future<FetchedPage>> futures = new java.util.LinkedHashMap<>();
+        for (String u : urls) futures.put(u, crawlExecutor.submit(() -> html.fetch(u)));
+        for (var e : futures.entrySet()) {
+            try {
+                out.put(e.getKey(), e.getValue().get());
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                futures.values().forEach(f -> f.cancel(true));
+                out.put(e.getKey(), FetchedPage.failure(e.getKey(), tw.edu.nccu.memedetective.ranking.FetchStatus.NETWORK_ERROR, 0, "中斷"));
+            } catch (Exception ex) {
+                out.put(e.getKey(), FetchedPage.failure(e.getKey(), tw.edu.nccu.memedetective.ranking.FetchStatus.NETWORK_ERROR, 0, "抓取錯誤"));
             }
-            return out;
-        } finally {
-            pool.shutdownNow();
         }
+        return out;
     }
 }

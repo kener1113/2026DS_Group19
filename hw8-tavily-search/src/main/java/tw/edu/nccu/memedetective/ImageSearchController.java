@@ -1,11 +1,15 @@
 package tw.edu.nccu.memedetective;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import tw.edu.nccu.memedetective.image.ImageRanker;
 import tw.edu.nccu.memedetective.image.ImageSearchResult;
+import tw.edu.nccu.memedetective.ranking.BackendExecutors;
 
 /**
  * 圖片搜尋頁：Tavily 即時取得候選（Candidate Retrieval），再用 Java 重排（Exact-Version Ranking）。
@@ -16,10 +20,17 @@ public class ImageSearchController {
     static final int MAX_RESULTS = 10;
     private final TavilySearchService service;
     private final ImageRanker ranker;
+    private final ExecutorService searchExecutor;
 
     public ImageSearchController(TavilySearchService service, ImageRanker ranker) {
+        this(service, ranker, BackendExecutors.shared());
+    }
+
+    @Autowired
+    public ImageSearchController(TavilySearchService service, ImageRanker ranker, BackendExecutors executors) {
         this.service = service;
         this.ranker = ranker;
+        this.searchExecutor = executors.searchExecutor();
     }
 
     @GetMapping("/images")
@@ -55,37 +66,38 @@ public class ImageSearchController {
             if (!runMemeQuery) {
                 result = service.searchImages(query, MAX_RESULTS);
             } else {
-                // 原查詢與梗圖補強查詢並行送出，降低雙查詢延遲約一半
-                java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
-                try {
-                    java.util.concurrent.Future<ImageSearchResult> origFuture =
-                            pool.submit(() -> service.searchImages(query, MAX_RESULTS));
-                    java.util.concurrent.Future<ImageSearchResult> memeFuture = pool.submit(() -> {
-                        try {
-                            return service.searchImages(memeQuery, MAX_RESULTS);
-                        } catch (TavilySearchService.SearchException ignored) {
-                            return null;
-                        }
-                    });
-                    result = unwrapSearchFuture(origFuture);
-                    ImageSearchResult memeResult = null;
+                // 原查詢與梗圖補強查詢透過共用有界執行緒池並行送出，降低雙查詢延遲約一半
+                Future<ImageSearchResult> origFuture =
+                        searchExecutor.submit(() -> service.searchImages(query, MAX_RESULTS));
+                Future<ImageSearchResult> memeFuture = searchExecutor.submit(() -> {
                     try {
-                        memeResult = memeFuture.get();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    } catch (java.util.concurrent.ExecutionException ignored) {
-                        // 補強查詢失敗時退回原始查詢結果，不中斷搜尋
+                        return service.searchImages(memeQuery, MAX_RESULTS);
+                    } catch (TavilySearchService.SearchException e) {
+                        if (!e.isRetryable()) throw e;
+                        return null;
                     }
-                    if (memeResult != null && !memeResult.candidates().isEmpty()) {
-                        result = ImageRanker.fuseRrf(query, result, memeResult);
-                        model.addAttribute("memeQuery", memeQuery);
-                    }
-                } finally {
-                    pool.shutdownNow();
+                });
+                try {
+                    result = unwrapSearchFuture(origFuture);
+                } catch (RuntimeException e) {
+                    memeFuture.cancel(true);
+                    throw e;
+                }
+                ImageSearchResult memeResult = null;
+                try {
+                    memeResult = memeFuture.get();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (java.util.concurrent.ExecutionException ignored) {
+                    // 主查詢已成功時，補強查詢失敗就退回主查詢結果，不中斷搜尋
+                }
+                if (memeResult != null && !memeResult.candidates().isEmpty()) {
+                    result = ImageRanker.fuseRrf(query, result, memeResult);
+                    model.addAttribute("memeQuery", memeQuery);
                 }
             }
             model.addAttribute("result", result);
-            if (doRerank) model.addAttribute("ranking", ranker.rank(result, l, m));
+            if (doRerank) model.addAttribute("ranking", ranker.rank(result, l, m, doMemeFirst));
         } catch (TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
         }

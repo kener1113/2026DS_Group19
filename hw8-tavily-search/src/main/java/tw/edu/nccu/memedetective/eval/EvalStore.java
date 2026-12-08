@@ -80,6 +80,19 @@ public class EvalStore {
         return Files.exists(caseDir(id).resolve("tavily.json"));
     }
 
+    public void saveMemeTavily(String id, JsonNode json) throws IOException {
+        Files.createDirectories(caseDir(id));
+        Files.writeString(caseDir(id).resolve("tavily_meme.json"), mapper.writerWithDefaultPrettyPrinter().writeValueAsString(json));
+    }
+
+    public JsonNode loadMemeTavily(String id) throws IOException {
+        return mapper.readTree(Files.readString(caseDir(id).resolve("tavily_meme.json")));
+    }
+
+    public boolean hasMemeTavily(String id) {
+        return Files.exists(caseDir(id).resolve("tavily_meme.json"));
+    }
+
     public void savePages(String id, Map<String, HtmlHandler.PageWithHtml> pages) throws IOException {
         Path pd = caseDir(id).resolve("pages");
         Files.createDirectories(pd);

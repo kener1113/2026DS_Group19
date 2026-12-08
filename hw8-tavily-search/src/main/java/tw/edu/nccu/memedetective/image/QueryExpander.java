@@ -7,9 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import tw.edu.nccu.memedetective.ranking.KeywordCounter;
+import tw.edu.nccu.memedetective.ranking.QueryTerms;
 
 /**
  * 把使用者的描述轉成查詢概念（Query Expansion），三個人工整理、可檢查的 HashMap 字典：
@@ -23,36 +22,11 @@ import tw.edu.nccu.memedetective.ranking.KeywordCounter;
 public final class QueryExpander {
     public static final double EXPANSION_WEIGHT = 0.5;
     /** 格式／領域輔助詞（如「梗圖」「meme」「ミーム」「짤」「мем」）與主題詞同時出現時的基礎權重，避免壓過主題詞。 */
-    public static final double GENRE_WEIGHT = 0.25;
+    public static final double GENRE_WEIGHT = QueryTerms.GENRE_WEIGHT;
 
-    static final Set<String> GENRE_TERMS = Set.of(
-            "梗圖", "迷因", "表情包", "貼圖", "meme", "memes", "gif",
-            "ミーム", "ネタ画像", "コラ画像", "クソコラ",
-            "밈", "짤", "짤방",
-            "мем", "мемы", "mème", "mèmes", "momo", "momos", "plantilla");
+    static final Set<String> GENRE_TERMS = QueryTerms.GENRE_TERMS;
 
-    public static final Set<String> STOPWORDS = Set.of(
-            // English
-            "a", "an", "the", "is", "are", "was", "be", "this", "that", "it", "its", "of", "in", "on", "at",
-            "to", "for", "and", "or", "with", "by", "from", "as", "what", "how", "why",
-            // Chinese
-            "的", "了",
-            // Japanese particles
-            "の", "は", "が", "を", "に", "で", "と", "も", "や", "か", "へ",
-            // Korean particles
-            "은", "는", "이", "가", "을", "를", "의", "에", "에서", "도", "만",
-            // French
-            "le", "la", "les", "de", "du", "des", "et", "en", "ou", "un", "une", "pour", "par", "sur", "avec", "dans", "est",
-            // Spanish
-            "el", "los", "las", "del", "y", "o", "por", "para", "con", "se", "que", "es", "su",
-            // German
-            "der", "die", "das", "und", "zu", "den", "von", "mit", "ist", "für", "auf", "ein", "eine", "im",
-            // Russian
-            "и", "в", "во", "не", "на", "с", "со", "что", "это", "как", "по", "к", "но", "из", "для");
-
-    private static final Pattern EDGE_PUNCT = Pattern.compile("^[\\p{P}\\p{S}]+|[\\p{P}\\p{S}]+$");
-    private static final Pattern KATAKANA_RUN = Pattern.compile("[\\p{IsKatakana}ー]{2,}");
-    private static final Pattern HAS_HAN = Pattern.compile("\\p{IsHan}");
+    public static final Set<String> STOPWORDS = QueryTerms.STOPWORDS;
 
     static final Map<String, List<String>> SPLIT = new HashMap<>();
     static final Map<String, List<String>> VARIANTS = new HashMap<>();
@@ -127,32 +101,12 @@ public final class QueryExpander {
 
     /** 去除詞首尾標點（保留詞中冒號、連字號與撇號，例如 Re:Zero、cat-like、don't）。 */
     public static String stripEdgePunctuation(String token) {
-        if (token == null) return "";
-        String cleaned = EDGE_PUNCT.matcher(token.strip()).replaceAll("");
-        return cleaned.isEmpty() ? token.strip() : cleaned;
+        return QueryTerms.stripEdgePunctuation(token);
     }
 
     /** 針對無空格日文混合詞（如「猫ミーム面白い」），沿片假名區塊自然切分成子概念（「猫」「ミーム」「面白い」）。 */
     static List<String> segmentMixedScript(String token) {
-        if (token.length() < 4 || SPLIT.containsKey(token) || VARIANTS.containsKey(token)) return List.of(token);
-        if (!HAS_HAN.matcher(token).find()) return List.of(token);
-        Matcher m = KATAKANA_RUN.matcher(token);
-        if (!m.find()) return List.of(token);
-        List<String> parts = new ArrayList<>();
-        int pos = 0;
-        do {
-            if (m.start() > pos) {
-                String before = token.substring(pos, m.start()).strip();
-                if (!before.isEmpty()) parts.add(before);
-            }
-            parts.add(m.group());
-            pos = m.end();
-        } while (m.find());
-        if (pos < token.length()) {
-            String tail = token.substring(pos).strip();
-            if (!tail.isEmpty()) parts.add(tail);
-        }
-        return parts.size() > 1 ? parts : List.of(token);
+        return QueryTerms.segmentMixedScript(token, t -> SPLIT.containsKey(t) || VARIANTS.containsKey(t));
     }
 
     public static List<QueryTerm> expand(String query) {
@@ -204,7 +158,7 @@ public final class QueryExpander {
     }
 
     public static boolean isGenreTerm(String term) {
-        return term != null && GENRE_TERMS.contains(term.toLowerCase(Locale.ROOT));
+        return QueryTerms.isGenreTerm(term);
     }
 
     private static boolean isCovered(Map<String, QueryTerm> concepts, String term) {

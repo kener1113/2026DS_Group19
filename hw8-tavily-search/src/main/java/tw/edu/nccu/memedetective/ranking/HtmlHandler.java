@@ -17,7 +17,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -35,57 +43,54 @@ import org.springframework.stereotype.Component;
 public class HtmlHandler {
     public static final int MAX_BYTES = 2 * 1024 * 1024;
     public static final int MAX_REDIRECTS = 3;
+    public static final long BODY_READ_TIMEOUT_MS = 6_000L;
+    static final long NEGATIVE_CACHE_TTL_MS = 60 * 1000L;
     static final String USER_AGENT = "Mozilla/5.0 (compatible; MemeDetective-NCCU-DS-CourseProject/0.1)";
 
     private final HttpClient client;
     private final Predicate<URI> hostAllowed;
     private final RecentPageCache recentCache;
-    private final RobotsCache robotsCache;
-    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<PageWithHtml>> inFlight =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final TtlLruCache<String, PageWithHtml> negativeCache;
+    private final TtlLruCache<String, Optional<String>> robotsCache;
+    private final long bodyReadTimeoutMs;
+    private final ScheduledExecutorService timeoutScheduler;
+    private final ConcurrentHashMap<String, CompletableFuture<PageWithHtml>> inFlight = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletableFuture<Optional<String>>> inFlightRobots = new ConcurrentHashMap<>();
 
     public HtmlHandler() {
+        this(BackendExecutors.shared());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public HtmlHandler(BackendExecutors executors) {
         this(HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .build(), HtmlHandler::isPublicHost, new RecentPageCache(100, 5 * 60 * 1000L, System::currentTimeMillis));
+                        .connectTimeout(Duration.ofSeconds(5))
+                        .followRedirects(HttpClient.Redirect.NEVER)
+                        .build(),
+                HtmlHandler::isPublicHost,
+                new RecentPageCache(100, 5 * 60 * 1000L, System::currentTimeMillis),
+                BODY_READ_TIMEOUT_MS,
+                executors.timeoutScheduler());
     }
 
     HtmlHandler(HttpClient client, Predicate<URI> hostAllowed) {
-        this(client, hostAllowed, null);
+        this(client, hostAllowed, null, BODY_READ_TIMEOUT_MS, BackendExecutors.shared().timeoutScheduler());
     }
 
     HtmlHandler(HttpClient client, Predicate<URI> hostAllowed, RecentPageCache recentCache) {
+        this(client, hostAllowed, recentCache, BODY_READ_TIMEOUT_MS, BackendExecutors.shared().timeoutScheduler());
+    }
+
+    HtmlHandler(HttpClient client, Predicate<URI> hostAllowed, RecentPageCache recentCache,
+                long bodyReadTimeoutMs, ScheduledExecutorService timeoutScheduler) {
         this.client = client;
         this.hostAllowed = hostAllowed;
         this.recentCache = recentCache;
-        this.robotsCache = recentCache != null ? new RobotsCache(100, 15 * 60 * 1000L, System::currentTimeMillis) : null;
-    }
-
-    /** 短期 robots.txt 快取（15 分鐘，以 host 為鍵），避免 /sites 連續查詢重複抓取同站 robots.txt。 */
-    private static final class RobotsCache {
-        private record CachedRobots(String txt, long at) {}
-        private final int max;
-        private final long ttlMillis;
-        private final java.util.function.LongSupplier clock;
-        private final java.util.LinkedHashMap<String, CachedRobots> map = new java.util.LinkedHashMap<>(16, 0.75f, true) {
-            @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, CachedRobots> e) { return size() > max; }
-        };
-
-        RobotsCache(int max, long ttlMillis, java.util.function.LongSupplier clock) {
-            this.max = max;
-            this.ttlMillis = ttlMillis;
-            this.clock = clock;
-        }
-
-        synchronized CachedRobots get(String key) {
-            CachedRobots e = map.get(key);
-            if (e == null) return null;
-            if (clock.getAsLong() - e.at() > ttlMillis) { map.remove(key); return null; }
-            return e;
-        }
-
-        synchronized void put(String key, String txt) { map.put(key, new CachedRobots(txt, clock.getAsLong())); }
+        LongSupplier clock = recentCache != null ? recentCache.clock() : System::currentTimeMillis;
+        this.negativeCache = recentCache != null ? new TtlLruCache<>(200, NEGATIVE_CACHE_TTL_MS, clock) : null;
+        this.robotsCache = recentCache != null ? new TtlLruCache<>(100, 15 * 60 * 1000L, clock) : null;
+        this.bodyReadTimeoutMs = bodyReadTimeoutMs;
+        this.timeoutScheduler = timeoutScheduler;
     }
 
     /** 抓取並同時回傳原始 HTML（評估實驗存檔與 Demo 錄製共用）；失敗時 html 為 null。 */
@@ -93,33 +98,32 @@ public class HtmlHandler {
 
     /** 最近抓取成功網頁的短期 LRU 快取（預設 100 頁、5 分鐘），調整 λ/μ 重排時不必重抓所有來源頁。 */
     static final class RecentPageCache {
-        private record Cached(PageWithHtml value, long at) {}
-        private final int max;
-        private final long ttlMillis;
-        private final java.util.function.LongSupplier clock;
-        private final java.util.LinkedHashMap<String, Cached> map = new java.util.LinkedHashMap<>(16, 0.75f, true) {
-            @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Cached> e) { return size() > max; }
-        };
+        private final TtlLruCache<String, PageWithHtml> delegate;
+        private final LongSupplier clock;
 
-        RecentPageCache(int max, long ttlMillis, java.util.function.LongSupplier clock) {
-            this.max = max;
-            this.ttlMillis = ttlMillis;
+        RecentPageCache(int max, long ttlMillis, LongSupplier clock) {
+            this.delegate = new TtlLruCache<>(max, ttlMillis, clock);
             this.clock = clock;
         }
 
-        synchronized PageWithHtml get(String key) {
-            Cached e = map.get(key);
-            if (e == null) return null;
-            if (clock.getAsLong() - e.at() > ttlMillis) { map.remove(key); return null; }
-            return e.value();
-        }
+        LongSupplier clock() { return clock; }
 
-        synchronized void put(String key, PageWithHtml value) { map.put(key, new Cached(value, clock.getAsLong())); }
+        PageWithHtml get(String key) { return delegate.get(key); }
+
+        void put(String key, PageWithHtml value) { delegate.put(key, value); }
+    }
+
+    private static boolean isCacheableFailure(FetchStatus status) {
+        return status == FetchStatus.HTTP_ERROR || status == FetchStatus.TIMEOUT
+                || status == FetchStatus.NETWORK_ERROR || status == FetchStatus.NOT_HTML
+                || status == FetchStatus.TOO_LARGE || status == FetchStatus.TOO_MANY_REDIRECTS;
     }
 
     public PageWithHtml fetchWithHtml(String url) {
+        String rawUrl = url == null ? "" : url.strip();
+        String cacheKey = SiteExplorer.normalize(rawUrl);
         if (demo.replay()) {
-            var cached = demo.get("page", url);
+            var cached = demo.get("page", cacheKey).or(() -> demo.get("page", rawUrl));
             if (cached.isEmpty()) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "Demo 重播模式：沒有這個網頁的存檔"), null);
             var n = mapper.readTree(cached.get());
             FetchStatus status = FetchStatus.valueOf(n.path("status").asText());
@@ -129,13 +133,16 @@ public class HtmlHandler {
             }
             return new PageWithHtml(FetchedPage.failure(url, status, n.path("httpStatus").asInt(0), n.path("message").asText("")), null);
         }
-        String cacheKey = SiteExplorer.normalize(url == null ? "" : url.strip());
         if (recentCache != null && !demo.record()) {
             PageWithHtml hit = recentCache.get(cacheKey);
             if (hit != null) return hit;
+            if (negativeCache != null) {
+                PageWithHtml neg = negativeCache.get(cacheKey);
+                if (neg != null) return neg;
+            }
         }
-        java.util.concurrent.CompletableFuture<PageWithHtml> mine = new java.util.concurrent.CompletableFuture<>();
-        java.util.concurrent.CompletableFuture<PageWithHtml> running = inFlight.putIfAbsent(cacheKey, mine);
+        CompletableFuture<PageWithHtml> mine = new CompletableFuture<>();
+        CompletableFuture<PageWithHtml> running = inFlight.putIfAbsent(cacheKey, mine);
         if (running != null) {
             try {
                 return running.join();
@@ -146,7 +153,11 @@ public class HtmlHandler {
         PageWithHtml result;
         try {
             result = fetchLive(url);
-            if (recentCache != null && result.page().ok()) recentCache.put(cacheKey, result);
+            if (recentCache != null && result.page().ok()) {
+                recentCache.put(cacheKey, result);
+            } else if (negativeCache != null && isCacheableFailure(result.page().status())) {
+                negativeCache.put(cacheKey, result);
+            }
             if (demo.record()) {
                 FetchedPage page = result.page();
                 var n = mapper.createObjectNode();
@@ -155,7 +166,7 @@ public class HtmlHandler {
                 n.put("finalUrl", page.finalUrl());
                 n.put("message", page.message());
                 if (page.ok() && result.html() != null) n.put("html", result.html());
-                demo.put("page", url, n.toString());
+                demo.put("page", cacheKey, n.toString());
             }
             mine.complete(result);
             return result;
@@ -236,13 +247,11 @@ public class HtmlHandler {
                 closeQuietly(response.body());
                 return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NOT_HTML, status, contentType), null);
             }
-            byte[] bytes;
-            try (InputStream in = response.body()) {
-                bytes = readLimited(in);
-            } catch (IOException e) {
-                return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, status, "讀取內容失敗"), null);
-            }
-            if (bytes == null) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB"), null);
+            ReadResult read = readWithTimeout(response.body(), bodyReadTimeoutMs);
+            if (read.timedOut()) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TIMEOUT, status, "讀取內容逾時"), null);
+            if (read.ioError()) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, status, "讀取內容失敗"), null);
+            if (read.tooLarge()) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB"), null);
+            byte[] bytes = read.bytes();
             String headerCharset = headerCharsetName(contentType);
             Document doc;
             try {
@@ -341,42 +350,82 @@ public class HtmlHandler {
     }
 
     /**
-     * 讀取網站的 robots.txt。回傳 null 代表沒有可用的 robots.txt（404、非 200 或抓取失敗），
-     * 呼叫端依 {@link RobotsRules#allowAll()} 處理並記錄原因。
+     * 讀取網站的 robots.txt（支援最多 {@value #MAX_REDIRECTS} 次安全重導向與 15 分鐘快取＋併發去重）。
+     * 回傳 null 代表沒有可用的 robots.txt（404、非 200 或抓取失敗），呼叫端依 {@link RobotsRules#allowAll()} 處理。
      */
     public String fetchRobotsTxt(URI siteRoot) {
-        String key = siteRoot.resolve("/robots.txt").toString();
-        if (demo.replay()) return demo.get("robots", key).filter(s -> !s.isEmpty()).orElse(null);
-        if (robotsCache != null && !demo.record()) {
-            RobotsCache.CachedRobots hit = robotsCache.get(key);
-            if (hit != null) return hit.txt();
+        String rawKey = siteRoot.resolve("/robots.txt").toString();
+        String key = SiteExplorer.normalize(rawKey);
+        if (demo.replay()) {
+            return demo.get("robots", key).or(() -> demo.get("robots", rawKey))
+                    .filter(s -> !s.isEmpty()).orElse(null);
         }
-        String txt = fetchRobotsLive(siteRoot);
-        if (robotsCache != null) robotsCache.put(key, txt);
-        if (demo.record()) demo.put("robots", key, txt == null ? "" : txt);
-        return txt;
+        if (robotsCache != null && !demo.record()) {
+            Optional<String> hit = robotsCache.get(key);
+            if (hit != null) return hit.orElse(null);
+        }
+        CompletableFuture<Optional<String>> mine = new CompletableFuture<>();
+        CompletableFuture<Optional<String>> running = inFlightRobots.putIfAbsent(key, mine);
+        if (running != null) {
+            try {
+                return running.join().orElse(null);
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+        try {
+            String txt = fetchRobotsLive(siteRoot);
+            Optional<String> wrapped = Optional.ofNullable(txt);
+            if (robotsCache != null) robotsCache.put(key, wrapped);
+            if (demo.record()) demo.put("robots", key, txt == null ? "" : txt);
+            mine.complete(wrapped);
+            return txt;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            inFlightRobots.remove(key, mine);
+        }
     }
 
     private String fetchRobotsLive(URI siteRoot) {
         URI robots = siteRoot.resolve("/robots.txt");
-        if (!isHttpUrl(robots) || !hostAllowed.test(robots)) return null;
-        try {
-            HttpRequest request = HttpRequest.newBuilder(robots)
-                    .timeout(Duration.ofSeconds(4))
-                    .header("User-Agent", USER_AGENT)
-                    .GET().build();
-            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream in = response.body()) {
-                if (response.statusCode() != 200) return null;
-                byte[] bytes = readLimited(in);
-                return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!isHttpUrl(robots) || !hostAllowed.test(robots)) return null;
+            HttpResponse<InputStream> response;
+            try {
+                HttpRequest request = HttpRequest.newBuilder(robots)
+                        .timeout(Duration.ofSeconds(4))
+                        .header("User-Agent", USER_AGENT)
+                        .GET().build();
+                response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (IOException | IllegalArgumentException e) {
+                return null;
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return null;
-        } catch (IOException | IllegalArgumentException e) {
-            return null;
+            int status = response.statusCode();
+            if (status >= 300 && status < 400) {
+                closeQuietly(response.body());
+                String location = response.headers().firstValue("Location").orElse(null);
+                if (location == null) return null;
+                try {
+                    robots = robots.resolve(location);
+                } catch (IllegalArgumentException e) {
+                    return null;
+                }
+                continue;
+            }
+            if (status != 200) {
+                closeQuietly(response.body());
+                return null;
+            }
+            ReadResult read = readWithTimeout(response.body(), Math.min(bodyReadTimeoutMs, 4_000L));
+            if (read.timedOut() || read.ioError() || read.tooLarge()) return null;
+            return new String(read.bytes(), StandardCharsets.UTF_8);
         }
+        return null;
     }
 
     /** 移除 script、style 等不可見元素，回傳「標題 + 內文」的可見文字。 */
@@ -412,17 +461,41 @@ public class HtmlHandler {
         }
     }
 
-    private static byte[] readLimited(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int total = 0;
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            total += n;
-            if (total > MAX_BYTES) return null;
-            out.write(buf, 0, n);
+    private record ReadResult(byte[] bytes, boolean timedOut, boolean tooLarge, boolean ioError) {}
+
+    /**
+     * 帶總逾時與大小上限的串流讀取：HttpClient 的 request timeout 在 ofInputStream() 模式下
+     * 僅涵蓋收到 Response Headers，因此由獨立計時器在超時時強制關閉 InputStream，防止慢速伺服器卡死執行緒。
+     */
+    private ReadResult readWithTimeout(InputStream rawIn, long timeoutMs) {
+        if (rawIn == null) return new ReadResult(new byte[0], false, false, false);
+        AtomicBoolean timedOut = new AtomicBoolean(false);
+        long deadlineNanos = System.nanoTime() + Math.max(1L, timeoutMs) * 1_000_000L;
+        ScheduledFuture<?> guard = timeoutScheduler.schedule(() -> {
+            timedOut.set(true);
+            closeQuietly(rawIn);
+        }, Math.max(1L, timeoutMs), TimeUnit.MILLISECONDS);
+        try (InputStream in = rawIn) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int total = 0;
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                if (timedOut.get() || System.nanoTime() > deadlineNanos) {
+                    return new ReadResult(null, true, false, false);
+                }
+                total += n;
+                if (total > MAX_BYTES) return new ReadResult(null, false, true, false);
+                out.write(buf, 0, n);
+            }
+            if (timedOut.get()) return new ReadResult(null, true, false, false);
+            return new ReadResult(out.toByteArray(), false, false, false);
+        } catch (IOException e) {
+            if (timedOut.get()) return new ReadResult(null, true, false, false);
+            return new ReadResult(null, false, false, true);
+        } finally {
+            guard.cancel(false);
         }
-        return out.toByteArray();
     }
 
     private static String headerCharsetName(String contentType) {

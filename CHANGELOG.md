@@ -2,6 +2,27 @@
 
 本文件記錄 **MemeDetective** 各版本的主要功能與修正項目。
 
+## ver1.6（2026-12-08）
+
+後端架構健壯性、可解釋性、併發資源控管與跨入口一致性全面加固（自動測試由 112 項增加至 119 項，全數通過；所有 HW8 與 Stage 0–6 課程公式維持 100% 相容）：
+
+### P0｜正確性、公式可解釋性與穩定度
+- **`/images` 多樣性衰減公式完全透明化（`RankedImage` / `ImageRanker` / `images.html`）**：於 `RankedImage` 記錄 `diversityDecay`，並在前端公式列與卡片明示 `× 0.85` 及「同來源頁多樣性衰減」，確保畫面上 `FinalScore = (P + λ·K + μ·V + M) × 雜訊懲罰 × 多樣性衰減` 左右完全相等。
+- **`/sites` 補齊零主題詞保護（`PageTree.applyMemeFirstPolicy`）**：與 `/pages` 對齊，當網站（根頁與相關子頁）僅靠格式詞（`meme`/`梗圖` 等）刷分而未命中任何主題詞時，不再給予 `×1.6` 梗圖站加權，改為壓縮刷分並降權 `×0.35`。
+- **`HtmlHandler` Body 串流總逾時保護**：新增 `readWithTimeout()`（預設 6 秒），以獨立計時器在超時時強制關閉 `InputStream` 並回報 `FetchStatus.TIMEOUT`，防止慢速伺服器在回傳 Response Headers 後無限阻塞執行緒。
+- **Tavily 致命錯誤 Fast-Fail（`TavilySearchService.SearchException`）**：區分 `retryable` 旗標（未設定金鑰 / 401 / 403 / 429 / Demo 缺檔為 `false`，400 / 5xx / 逾時為 `true`）；`/pages`、`/sites`、`/images` 遇不可重試錯誤立刻拋出，不再吞掉並重複呼叫 Tavily API。
+
+### P1｜併發池管理、快取強化與跨入口一致
+- **統一有界執行緒池（`BackendExecutors`）**：以 Spring 管理的具名 daemon 執行緒池（附 `@PreDestroy` 關閉）取代四處每請求現場建立並 `shutdownNow` 的 `ExecutorService`，控管多人併發時的執行緒資源上限。
+- **失敗頁 60 秒負快取與 `robots.txt` 安全重導（`HtmlHandler`）**：對 403 / 逾時等暫時性抓取失敗新增 60 秒負快取以加速 `/images` 調參重排；`fetchRobotsTxt()` 補上最多 3 次 301/302 重導（每跳重檢 SSRF 內網位址）與併發 `inFlightRobots` 去重。
+- **跨入口一致性與離線評估雙查詢 RRF**：`/images` 將 `memeFirst` 旗標完整傳遞至 `ImageRanker.rank(..., memeFirst)`（`false` 時關閉 `M` 加權與領域降權，保留技術性介面雜訊過濾）；`/pages` 與 `/sites` 同步套用 `segmentMixedScript()` 切分無空格日文混合詞；`EvalStore` 與 `EvaluationRunner` 新增 `tavily_meme.json` 存檔重播與「雙查詢 RRF + 重排 λ=1 μ=1」變體評估。
+
+### P2｜架構清理與解除循環依賴
+- **解除 `ranking <-> image` 套件循環依賴與 Controller 互調**：抽出共用工具 `ranking.QueryTerms` 集中多語停用詞、格式詞與自動拆詞邏輯，消除 `ranking` 對 `image` 的反向依賴與 `SiteRankingController` 對 `PageRankingController` 的靜態互調。
+- **收斂泛型 `TtlLruCache<K, V>` 與 `DemoCache` 正規化鍵**：統一 `TavilySearchService` 與 `HtmlHandler` 三處重複的 TTL+LRU 快取實作；`HtmlHandler` 讀寫 `DemoCache` 統一採用 `SiteExplorer.normalize()` 並保留舊未正規化鍵相容回退。
+
+---
+
 ## ver1.5（2026-12-08）
 
 多語系（Hybrid A+ 在地精準召回 ＋ 英文原圖橋接）與後端搜尋／爬蟲／重排全面升級（自動測試由 103 項增加至 112 項，全數通過；所有 HW8 與 Stage 0–6 課程公式維持 100% 相容）：
