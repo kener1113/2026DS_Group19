@@ -38,6 +38,10 @@ public final class SitePolicy {
             "fmkorea.com",
             "pikabu.ru", "meme-arsenal.com", "mem-hub.ru", "joyreactor.cc");
 
+    /** 自動產生頭像的服務：圖是依亂數種子或帳號畫出來的，不可能是使用者要找的梗圖（實測「蛤貓」排第 2 的機器人頭像）。 */
+    public static final Set<String> AVATAR_GENERATOR_HOSTS = Set.of(
+            "dicebear.com", "gravatar.com", "robohash.org", "ui-avatars.com", "multiavatar.com");
+
     public static final Set<String> STOCK_PHOTO_HOSTS = Set.of(
             "shutterstock.com", "gettyimages.com", "istockphoto.com", "alamy.com",
             "dreamstime.com", "123rf.com", "depositphotos.com", "vecteezy.com");
