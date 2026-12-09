@@ -84,7 +84,7 @@ class BackendDesignHardeningTest {
 
         when(mockedTavily.searchImages(q, ImageSearchController.MAX_RESULTS)).thenReturn(res);
         MockMvcBuilders.webAppContextSetup(context).build()
-                .perform(get("/images").param("q", q))
+                .perform(get("/images").param("q", q).param("rerank", "legacy"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("同來源頁多樣性衰減 ×0.85")));
     }
