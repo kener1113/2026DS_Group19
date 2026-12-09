@@ -36,7 +36,7 @@
       code: 'STAGE 3 · RRF',
       urlLabel: '/images',
       title: '圖片重排',
-      sub: 'P+λK+μV+M 多模態梗圖檢索',
+      sub: 'P+0.5·min(T,V) 證據重排梗圖',
       href: '/images',
       color: '#c084fc',
       rgb: [0.75, 0.52, 0.99],
