@@ -84,7 +84,7 @@ class BackendDesignHardeningTest {
 
         when(mockedTavily.searchImages(q, ImageSearchController.MAX_RESULTS)).thenReturn(res);
         MockMvcBuilders.webAppContextSetup(context).build()
-                .perform(get("/images").param("q", q))
+                .perform(get("/images").param("q", q).param("rerank", "legacy"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("同來源頁多樣性衰減 ×0.85")));
     }
@@ -298,11 +298,11 @@ class BackendDesignHardeningTest {
         assertTrue(store.hasMemeTavily("c02"));
 
         Files.writeString(evalDir.resolve("labels.json"),
-                "{\"c02\":{\"https://i.imgflip.com/this-is-fine.jpg\":\"EXACT\"}}");
+                "{\"c02\":{\"https://i.imgflip.com/this-is-fine.jpg\":\"EXACT\",\"https://news.test/fine-weather.jpg\":\"NO\"}}");
         String md = runner.evaluate();
-        assertTrue(md.contains("雙查詢 RRF + 重排 λ=1 μ=1"), md);
+        assertTrue(md.contains("| c02 | 1 | 2 | false | true | 1 | 1 | 已配對 |"), md);
         String csv = Files.readString(evalDir.resolve("results.csv"));
         assertTrue(csv.contains("\"API 原始順位\",0,0"), csv);
-        assertTrue(csv.contains("\"雙查詢 RRF + 重排 λ=1 μ=1\",1,1"), csv);
+        assertTrue(csv.contains("\"雙查詢 RRF + K+V\",1,1"), csv);
     }
 }

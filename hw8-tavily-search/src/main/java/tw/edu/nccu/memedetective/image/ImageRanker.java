@@ -75,6 +75,16 @@ public class ImageRanker {
     }
 
     public ImageRanking rank(ImageSearchResult search, double lambda, double mu, boolean memeFirst) {
+        return rank(search, lambda, mu, memeFirst, false);
+    }
+
+    /** Offline experiment: P + 0.5 × min(verified image-local text, Tavily description coverage). */
+    public ImageRanking rankConservatively(ImageSearchResult search) {
+        return rank(search, DEFAULT_LAMBDA, DEFAULT_MU, false, true);
+    }
+
+    private ImageRanking rank(ImageSearchResult search, double lambda, double mu, boolean memeFirst,
+                              boolean conservative) {
         List<ImageCandidate> candidates = search.candidates();
         Map<String, FetchedPage> pages = fetchSourcePages(candidates);
         int failed = (int) pages.values().stream().filter(p -> !p.ok()).count();
@@ -117,6 +127,7 @@ public class ImageRanker {
             double kSum = 0;
             int presentKWeight = 0;
             double v = 0;
+            double imageLocalCoverage = 0;
             boolean hitTopic = false;
             for (EvidenceField f : EvidenceField.values()) {
                 String text = texts.get(i).get(f);
@@ -137,6 +148,9 @@ public class ImageRanker {
                 }
                 double cov = weightSum == 0 ? 0 : hit / weightSum;
                 evidence.add(new Evidence(f, true, text, cov, matched, ""));
+                if (f == EvidenceField.ALT || f == EvidenceField.CAPTION) {
+                    imageLocalCoverage = Math.max(imageLocalCoverage, cov);
+                }
                 if (f == EvidenceField.DESCRIPTION) v = cov;
                 else {
                     kSum += f.kWeight() * cov;
@@ -146,9 +160,15 @@ public class ImageRanker {
             // 平滑分母：缺少來源頁時不硬除以 9（避免頂層圖被過度懲罰），但至少除以 3 防止單靠檔名就拿滿分
             double k = presentKWeight == 0 ? 0 : kSum / Math.max(presentKWeight, MIN_K_WEIGHT_DENOM);
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
+            if (conservative) {
+                double trusted = matchesImageUrl(contexts.get(i), c.imageUrl()) ? imageLocalCoverage : 0;
+                double score = p + 0.5 * Math.min(trusted, v);
+                scored.add(new RankedImage(c, c.apiRank(), 0, p, trusted, v, 0.0, "", 1.0, "", 1.0, score, evidence));
+                continue;
+            }
             // 主題門檻（Topic-Gated Meme Boost）：僅在 memeFirst 啟用且命中主題時給予 M 加分
             MemeSignal meme = (memeFirst && (!hasActiveTopic || hitTopic)) ? memeSignal(c, texts.get(i)) : new MemeSignal(0, "");
-            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i), memeFirst);
+            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i), memeFirst, search.query());
             double penalty = noise.factor();
             double fin = (p + lambda * k + mu * v + meme.boost()) * penalty;
             scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise.reason(), 1.0, fin, evidence));
@@ -161,7 +181,7 @@ public class ImageRanker {
         List<RankedImage> diversified = new ArrayList<>(scored.size());
         for (RankedImage r : scored) {
             double decay = 1.0;
-            if (r.candidate().hasSource()) {
+            if (!conservative && r.candidate().hasSource()) {
                 String srcKey = tw.edu.nccu.memedetective.ranking.SiteExplorer.normalize(r.candidate().sourcePageUrl());
                 int nth = pageSeen.merge(srcKey, 1, Integer::sum);
                 if (nth == 2) decay = 0.85;
@@ -185,6 +205,13 @@ public class ImageRanker {
         }
         int fetched = pages.size() - failed;
         return new ImageRanking(search.query(), terms, lambda, mu, NOISE_PENALTY, fetched, failed, ranked);
+    }
+
+    private static boolean matchesImageUrl(ImageContext context, String url) {
+        if (context == null) return false;
+        String key = ImageCandidate.normalize(url);
+        return ImageCandidate.normalize(context.src()).equals(key)
+                || context.extraSrcs().stream().anyMatch(src -> ImageCandidate.normalize(src).equals(key));
     }
 
     private static final Pattern ASCII_ALPHA = Pattern.compile("[a-z]{3,}");
@@ -320,11 +347,21 @@ public class ImageRanker {
      */
     static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx) {
-        return noisePenalty(c, texts, ctx, true);
+        return noisePenalty(c, texts, ctx, true, "");
     }
 
     static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst) {
+        return noisePenalty(c, texts, ctx, memeFirst, "");
+    }
+
+    /**
+     * @param query 使用者查詢；網址裡的雜訊字（如 button、emoji）若正是查詢要找的東西，就不當成介面圖示。
+     *              例：查「two buttons meme」時，two-buttons-meme-template.webp 不是按鈕圖示（eval c09）。
+     */
+    static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
+            ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst, String query) {
+        String queryLower = query == null ? "" : query.toLowerCase(Locale.ROOT);
         var none = tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty.NONE;
         String path;
         try {
@@ -336,6 +373,7 @@ public class ImageRanker {
         Matcher url = NOISE_URL.matcher(path);
         while (url.find()) {
             if (url.group(1).equalsIgnoreCase("icon") && NOT_REALLY_ICON.matcher(path).find()) continue;
+            if (queryLower.contains(url.group(1).toLowerCase(Locale.ROOT))) continue;
             return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                     NOISE_PENALTY, "網址含「" + url.group(1) + "」，疑似 logo／頭像／圖示／佔位圖");
         }
@@ -417,8 +455,11 @@ public class ImageRanker {
                             tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_PENALTY, f.label() + "含「" + nm.group() + "」，疑似小說／書城而非梗圖");
                 }
             }
-            String newsHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
-                    tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_HOSTS, c.sourcePageUrl(), c.imageUrl());
+            // 只有「來源頁是新聞報導」才算新聞配圖；圖片剛好放在新聞網站的 CDN 不代表它是新聞照片。
+            // eval c06：Tavily 頂層圖片 media.nownews.com/... 就是黑人問號原圖（沒有來源頁），
+            // 原本只憑圖片網域 ×0.45，從第 1 名掉到第 46 名。
+            String newsHost = c.hasSource() ? tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                    tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_HOSTS, c.sourcePageUrl()) : null;
             if (newsHost != null) {
                 return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                         tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_PENALTY, "新聞媒體配圖（" + newsHost + "），非梗圖");

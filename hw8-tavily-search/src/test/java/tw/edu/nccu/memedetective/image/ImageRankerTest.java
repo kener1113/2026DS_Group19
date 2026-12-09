@@ -46,6 +46,28 @@ class ImageRankerTest {
     }
 
     @Test
+    void conservativeRankingRequiresDescriptionAndMatchingImageContext() {
+        String query = "penguin";
+        String source = "https://example.test/article";
+        String image = "https://cdn.test/penguin-photo.jpg";
+        String first = "https://cdn.test/first.jpg";
+        var candidates = List.of(top(1, first, query, query), onPage(2, image, source, query, query, query));
+        var search = new ImageSearchResult(query, candidates, 2, 1, 1, 0);
+
+        HtmlHandler html = mock(HtmlHandler.class);
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200,
+                "<img src='https://other.test/penguin-photo.jpg' alt='penguin'>"));
+        var ranker = new ImageRanker(html);
+        assertEquals(first, ranker.rankConservatively(search).images().get(0).candidate().imageUrl());
+
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200,
+                "<img src='" + image + "' alt='penguin'>"));
+        var ranked = ranker.rankConservatively(search).images().get(0);
+        assertEquals(image, ranked.candidate().imageUrl());
+        assertEquals(ranked.p() + 0.5, ranked.finalScore(), 1e-9);
+    }
+
+    @Test
     void huhCatTargetMovesFromSecondToFirst() {
         ImageRanking r = new ImageRanker(failingPages()).rank(huhCatLive(), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
         RankedImage first = r.images().get(0);
@@ -209,6 +231,39 @@ class ImageRankerTest {
         assertTrue(first.hasMemeBoost());
         assertEquals(3, r.images().stream().filter(RankedImage::isNoise).count());
         assertTrue(r.images().stream().filter(RankedImage::isNoise).allMatch(i -> i.noiseReason().contains("字典")));
+    }
+
+    @Test
+    void queryWordInImageUrlIsNotTreatedAsInterfaceIcon() {
+        // eval c09：查 two buttons 時，網址含 button 的正確模板原本被當按鈕圖示 ×0.25，從第 1 名掉到第 19 名
+        String q = "two buttons meme sweating";
+        List<ImageCandidate> cs = List.of(
+                top(1, "https://cdn-useast1.kapwing.com/static/templates/two-buttons-meme-template-full-a8336bc4.webp",
+                        "two buttons meme sweating", q),
+                top(2, "https://cdn.test/artwork/sweating-guy.jpg", "two buttons sweating", q),
+                top(3, "https://cdn.test/ui/button-submit.png", "a button", "cat meme"));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 3, 0, 3, 0), 1, 1);
+        RankedImage template = r.images().stream().filter(i -> i.candidate().imageUrl().contains("kapwing")).findFirst().orElseThrow();
+        assertEquals(1.0, template.noisePenalty(), 1e-9);
+        assertEquals(1, template.newRank());
+        // 查詢沒提到 button 時，同樣的規則仍會擋下真正的按鈕圖示
+        var other = ImageRanker.noisePenalty(cs.get(2), java.util.Map.of(), null, true, "cat meme");
+        assertEquals(ImageRanker.NOISE_PENALTY, other.factor(), 1e-9);
+    }
+
+    @Test
+    void imageOnNewsCdnWithoutNewsSourcePageIsNotPenalized() {
+        // eval c06：Tavily 頂層圖片放在 nownews 的 CDN、沒有來源頁，原本只憑圖片網域 ×0.45 從第 1 名掉到第 46 名
+        String q = "黑人問號 梗圖";
+        String desc = "A black man with a fade haircut and goatee ... surrounded by question marks.";
+        var exact = new ImageCandidate("https://media.nownews.com/nn_media/thumbnail/2023/10/1697610780985-490c32a5a81b48eeb4f71a042a84a14f-576x576.webp",
+                "", "", desc, 1, 0, q, ImageCandidate.Origin.TOP_LEVEL);
+        assertEquals(1.0, ImageRanker.noisePenalty(exact, java.util.Map.of(EvidenceField.DESCRIPTION, desc), null, true, q).factor(), 1e-9);
+        // 來源頁是新聞報導、且沒有梗圖特徵的配圖照舊降權
+        var story = new ImageCandidate("https://udn.com/photo/1.jpg", "https://udn.com/news/story/1", "網嘆都是同齡人 新聞報導",
+                "", 2, 1, q, ImageCandidate.Origin.RESULT_PAGE);
+        assertEquals(tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_PENALTY,
+                ImageRanker.noisePenalty(story, java.util.Map.of(EvidenceField.TITLE, "網嘆都是同齡人 新聞報導"), null, true, q).factor(), 1e-9);
     }
 
     @Test
