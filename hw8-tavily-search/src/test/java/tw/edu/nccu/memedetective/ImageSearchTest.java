@@ -140,6 +140,25 @@ class ImageSearchTest {
     }
 
     @Test
+    void orderLabelSaysRrfOnlyWhenFusionActuallyRan() throws Exception {
+        when(mocked.searchImages("huh cat", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("huh cat",
+                List.of(new ImageCandidate("https://cdn.test/orig.jpg", "", "", "a cat", 1, 0, "huh cat", ImageCandidate.Origin.TOP_LEVEL)),
+                1, 0, 1, 0));
+        when(mocked.searchImages("huh cat meme", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("huh cat meme",
+                List.of(new ImageCandidate("https://cdn.test/meme.jpg", "", "", "huh cat meme", 1, 0, "huh cat meme", ImageCandidate.Origin.TOP_LEVEL)),
+                1, 0, 1, 0));
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        // 觸發 RRF：標成融合順位，不能叫原始順位
+        mvc.perform(get("/images").param("q", "huh cat").param("rerank", "api"))
+                .andExpect(content().string(containsString("<h2>RRF 融合順位</h2>")))
+                .andExpect(content().string(not(containsString("<h2>Tavily 原始順位</h2>"))));
+        // 關閉梗圖優先：只有原查詢，才是 Tavily 原始順位
+        mvc.perform(get("/images").param("q", "huh cat").param("rerank", "api").param("memeFirst", "false"))
+                .andExpect(content().string(containsString("<h2>Tavily 原始順位</h2>")))
+                .andExpect(content().string(not(containsString("<h2>RRF 融合順位</h2>"))));
+    }
+
+    @Test
     void pageShowsImagesSourcesAndHonestCounts() throws Exception {
         when(mocked.searchImages("this is fine", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("this is fine",
                 List.of(new ImageCandidate("https://i.kym.test/fine.jpg", "https://kym.test/this-is-fine", "This Is Fine | KYM",
@@ -149,7 +168,7 @@ class ImageSearchTest {
         MockMvcBuilders.webAppContextSetup(context).build()
                 .perform(get("/images").param("q", "this is fine").param("rerank", "false"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("API 原始順位")))
+                .andExpect(content().string(containsString("<h2>Tavily 原始順位</h2>")))
                 .andExpect(content().string(containsString("src=\"https://i.kym.test/fine.jpg\"")))
                 .andExpect(content().string(containsString("href=\"https://kym.test/this-is-fine\"")))
                 .andExpect(content().string(containsString("1/3 筆結果網頁有附圖")))
@@ -211,7 +230,7 @@ class ImageSearchTest {
                 .andExpect(content().string(containsString("舊版 K+V：λ")))
                 .andExpect(content().string(containsString("value=\"legacy\" selected")));
         mvc.perform(get("/images").param("q", "白貓 蛤").param("rerank", "api"))
-                .andExpect(content().string(containsString("API 原始順位")))
+                .andExpect(content().string(containsString("<h2>Tavily 原始順位</h2>")))
                 .andExpect(content().string(not(containsString("重排結果"))));
     }
 

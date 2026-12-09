@@ -5,22 +5,22 @@
 <main>
 <section class="hero">
   <h1>描述一張梗圖，<span>找出那一版。</span></h1>
-  <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據重排。預設「Java 修正版」：FinalScore = P + 0.5 × min(T, V)，P 是原始順位，T 是確認屬於同一張圖的 alt／caption 文字，V 是 Tavily 圖片描述，兩種證據互相支持才加分。可切換「舊版 K+V」：(P + λ·K + μ·V + M) × 雜訊懲罰 × 多樣性衰減，或只看 API 原始順位。缺少的證據記為 Missing，不加分。</p>
+  <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據重排。預設「Java 修正版」：FinalScore = P + 0.5 × min(T, V)，P 是重排前的順位（Tavily 原始順位；觸發 RRF 時為融合順位），T 是確認屬於同一張圖的 alt／caption 文字，V 是 Tavily 圖片描述，兩種證據互相支持才加分。可切換「舊版 K+V」：(P + λ·K + μ·V + M) × 雜訊懲罰 × 多樣性衰減，或不重排（顯示 API 順位）。缺少的證據記為 Missing，不加分。</p>
 </section>
 <section class="console-section image-console">
 <form action="/images" method="get" id="image-form"><div class="search"><input name="q" type="search" th:value="${q}" maxlength="300" required placeholder="例如：白貓 蛤 七彩背景 梗圖、😭🐱、🔥🐶"><button type="submit">找圖片 ↗</button></div>
 <p class="hint control-bar"><label>λ <input class="mini" name="lambda" th:value="${lambda}" size="3"></label> <label>μ <input class="mini" name="mu" th:value="${mu}" size="3"></label>
-<label>排序 <select name="rerank"><option value="conservative" th:selected="${mode == 'conservative'}">Java 修正版（預設）</option><option value="api" th:selected="${mode == 'api'}">API 原始順位</option><option value="legacy" th:selected="${mode == 'legacy'}">舊版 K+V（λ、μ）</option></select></label>
+<label>排序 <select name="rerank"><option value="conservative" th:selected="${mode == 'conservative'}">Java 修正版（預設）</option><option value="api" th:selected="${mode == 'api'}">不重排（API 順位）</option><option value="legacy" th:selected="${mode == 'legacy'}">舊版 K+V（λ、μ）</option></select></label>
 <label>召回 <select name="memeFirst"><option value="true" th:selected="${memeFirst}">梗圖優先（雙查詢 RRF）</option><option value="false" th:selected="${!memeFirst}">僅原查詢</option></select></label></p></form></section>
 <section class="notice" th:if="${error != null}" role="alert"><h2>暫時無法搜尋</h2><p th:text="${error}"></p></section>
 
 <section class="results" th:if="${result != null}">
-<div class="result-head"><h2 th:text="${ranking != null} ? '重排結果' : 'API 原始順位'"></h2><span th:text="|${result.candidates().size()} 張 · 頂層 ${result.topLevelImages()} 張 · ${result.resultsWithImages()}/${result.resultCount()} 筆結果網頁有附圖 · ${result.withSource()} 張有來源頁|"></span></div>
+<div class="result-head"><h2 th:text="${ranking != null} ? '重排結果' : (${memeQuery != null} ? 'RRF 融合順位' : 'Tavily 原始順位')"></h2><span th:text="|${result.candidates().size()} 張 · 頂層 ${result.topLevelImages()} 張 · ${result.resultsWithImages()}/${result.resultCount()} 筆結果網頁有附圖 · ${result.withSource()} 張有來源頁|"></span></div>
 <p class="emoji-hint" th:if="${emojiQuery != null}" th:text="|表情符號語意轉譯：「${q}」→「${emojiQuery}」|"></p>
 <div class="notice" th:if="${result.candidates().isEmpty()}"><h3>沒有找到圖片</h3><p>換個描述，或加上「梗圖」、「meme」再試一次。</p></div>
 
 <th:block th:if="${ranking != null and !result.candidates().isEmpty()}">
-<p class="hint" th:if="${memeQuery != null}" th:text="|已啟用梗圖優先雙查詢 RRF 融合：原查詢＋「${memeQuery}」|"></p>
+<p class="hint" th:if="${memeQuery != null}" th:text="|已觸發梗圖優先雙查詢 RRF 融合：原查詢＋「${memeQuery}」。以下順位（含「原 #」）是 RRF 融合順位，不是 Tavily 原始順位。|"></p>
 <p class="hint" th:if="${mode == 'conservative'}" th:text="|Java 修正版：Final = P + 0.5 × min(T, V)。T 是「確認是同一張圖」的 alt／caption 覆蓋率，V 是 Tavily 圖片描述覆蓋率；兩者都支持才加分，否則維持原始順位分數 P（不使用 λ、μ、M、雜訊懲罰與多樣性衰減）。來源頁抓取成功 ${ranking.sourcePagesFetched()} 頁、失敗 ${ranking.sourcePagesFailed()} 頁 · ${ranking.movedUp()} 張名次上升|"></p>
 <p class="hint" th:unless="${mode == 'conservative'}" th:text="|舊版 K+V：λ = ${ranking.lambda()} · μ = ${ranking.mu()} · 雜訊懲罰 ×${ranking.noisePenalty()} · 來源頁抓取成功 ${ranking.sourcePagesFetched()} 頁、失敗 ${ranking.sourcePagesFailed()} 頁 · ${ranking.movedUp()} 張名次上升|"></p>
 <div class="table-wrap"><table class="rank"><thead><tr><th>查詢概念</th><th>其他寫法（命中打 0.5 折）</th><th>來源</th><th>基礎權重</th><th>IDF</th><th>w(c)</th></tr></thead>
