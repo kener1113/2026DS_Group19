@@ -168,7 +168,7 @@ public class ImageRanker {
             }
             // 主題門檻（Topic-Gated Meme Boost）：僅在 memeFirst 啟用且命中主題時給予 M 加分
             MemeSignal meme = (memeFirst && (!hasActiveTopic || hitTopic)) ? memeSignal(c, texts.get(i)) : new MemeSignal(0, "");
-            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i), memeFirst);
+            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i), memeFirst, search.query());
             double penalty = noise.factor();
             double fin = (p + lambda * k + mu * v + meme.boost()) * penalty;
             scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise.reason(), 1.0, fin, evidence));
@@ -347,11 +347,21 @@ public class ImageRanker {
      */
     static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx) {
-        return noisePenalty(c, texts, ctx, true);
+        return noisePenalty(c, texts, ctx, true, "");
     }
 
     static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst) {
+        return noisePenalty(c, texts, ctx, memeFirst, "");
+    }
+
+    /**
+     * @param query 使用者查詢；網址裡的雜訊字（如 button、emoji）若正是查詢要找的東西，就不當成介面圖示。
+     *              例：查「two buttons meme」時，two-buttons-meme-template.webp 不是按鈕圖示（eval c09）。
+     */
+    static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
+            ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst, String query) {
+        String queryLower = query == null ? "" : query.toLowerCase(Locale.ROOT);
         var none = tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty.NONE;
         String path;
         try {
@@ -363,6 +373,7 @@ public class ImageRanker {
         Matcher url = NOISE_URL.matcher(path);
         while (url.find()) {
             if (url.group(1).equalsIgnoreCase("icon") && NOT_REALLY_ICON.matcher(path).find()) continue;
+            if (queryLower.contains(url.group(1).toLowerCase(Locale.ROOT))) continue;
             return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                     NOISE_PENALTY, "網址含「" + url.group(1) + "」，疑似 logo／頭像／圖示／佔位圖");
         }
@@ -444,8 +455,11 @@ public class ImageRanker {
                             tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_PENALTY, f.label() + "含「" + nm.group() + "」，疑似小說／書城而非梗圖");
                 }
             }
-            String newsHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
-                    tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_HOSTS, c.sourcePageUrl(), c.imageUrl());
+            // 只有「來源頁是新聞報導」才算新聞配圖；圖片剛好放在新聞網站的 CDN 不代表它是新聞照片。
+            // eval c06：Tavily 頂層圖片 media.nownews.com/... 就是黑人問號原圖（沒有來源頁），
+            // 原本只憑圖片網域 ×0.45，從第 1 名掉到第 46 名。
+            String newsHost = c.hasSource() ? tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                    tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_HOSTS, c.sourcePageUrl()) : null;
             if (newsHost != null) {
                 return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                         tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_PENALTY, "新聞媒體配圖（" + newsHost + "），非梗圖");
