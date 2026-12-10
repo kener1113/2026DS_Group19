@@ -18,7 +18,7 @@ import tw.edu.nccu.memedetective.ranking.QueryTerms;
  * <ul>
  *   <li>{@code conservative}（預設）：P + 0.5 × min(經圖片網址驗證的 alt/caption 覆蓋率 T, Tavily 描述覆蓋率 V)，
  *       見 {@link ImageRanker#rankConservatively}；離線評估與 Tavily 原始順位持平，且沒有舊版的錯誤懲罰。</li>
- *   <li>{@code legacy}：舊版 (P + λ·K + μ·V + M) × 雜訊懲罰 × 多樣性衰減，保留作對照與調 λ、μ。</li>
+ *   <li>{@code legacy}：領域加權版（組員版，參數名稱 legacy 保留舊網址相容）(P + λ·K + μ·V + M + S) × 雜訊懲罰 × 多樣性衰減，保留作對照與調 λ、μ。</li>
  *   <li>{@code api}（或 false）：只顯示 API 原始順位。</li>
  * </ul>
  */
@@ -144,7 +144,7 @@ public class ImageSearchController {
     static final String MODE_LEGACY = "legacy";
     static final String MODE_API = "api";
 
-    /** 解析排序模式；"false"/"api" 為 API 原始順位，"legacy" 為舊版 K+V，其餘（含舊網址的 "true"）皆用預設修正版。 */
+    /** 解析排序模式；"false"/"api" 為 API 原始順位，"legacy" 為領域加權版（Domain-Aware），其餘（含舊網址的 "true"）皆用預設修正版。 */
     static String rankMode(String rerank) {
         String r = rerank == null ? "" : rerank.strip().toLowerCase(java.util.Locale.ROOT);
         if (r.equals("false") || r.equals(MODE_API)) return MODE_API;
