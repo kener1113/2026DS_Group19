@@ -12,7 +12,6 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import tw.edu.nccu.memedetective.ranking.EmojiCatalog;
 import tw.edu.nccu.memedetective.ranking.Keyword;
 import tw.edu.nccu.memedetective.ranking.KeywordParser;
 import tw.edu.nccu.memedetective.ranking.PageTree;
@@ -110,8 +109,12 @@ public class SiteRankingController {
             } else {
                 if (query.length() > 300) throw new IllegalArgumentException("關鍵字請勿超過 300 個字。");
                 applyMemeFirst = doMemeFirst;
-                String searchQuery = EmojiCatalog.toSearchQuery(query);
-                if (!searchQuery.equals(query)) model.addAttribute("emojiQuery", searchQuery);
+                QueryTerms.SymbolQuery sq = QueryTerms.translateSymbols(query);
+                String searchQuery = sq.searchQuery();
+                if (sq.translated(query)) {
+                    model.addAttribute("emojiQuery", searchQuery);
+                    model.addAttribute("symbolHintLabel", sq.hintLabel());
+                }
                 List<String> excludeDomains = List.copyOf(SitePolicy.UNCRAWLABLE_SOCIAL_HOSTS);
                 List<TavilySearchService.Result> found = List.of();
                 String memeQuery = doMemeFirst ? SitePolicy.memeQueryFor(query) : "";

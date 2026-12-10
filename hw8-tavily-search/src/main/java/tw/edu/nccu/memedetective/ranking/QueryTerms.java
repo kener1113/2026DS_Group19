@@ -2,6 +2,7 @@ package tw.edu.nccu.memedetective.ranking;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -122,20 +123,90 @@ public final class QueryTerms {
         return parts.size() > 1 ? parts : List.of(token);
     }
 
-    /** 從查詢字串抽出自動關鍵字詞彙（過濾停用詞、去除首尾標點、切分無空格日文混合詞與 Emoji 語意展開、限制長度與總數）。 */
+    /** 符號（Emoji / 顏文字）語意轉譯結果：保留轉譯字串與命中的符號類型，供頁面上準確呈現提示標籤。 */
+    public record SymbolQuery(String searchQuery, boolean hasEmoji, boolean hasKaomoji) {
+        public boolean translated(String original) {
+            return original != null && !searchQuery.equals(original);
+        }
+
+        public String hintLabel() {
+            if (hasEmoji && hasKaomoji) return "表情符號／顏文字語意轉譯";
+            if (hasKaomoji) return "顏文字語意轉譯";
+            return "表情符號語意轉譯";
+        }
+    }
+
+    /**
+     * 統一轉譯查詢中的顏文字（Kaomoji）與 Emoji 繪文字：先辨識完整顏文字（保護含 {@code ✿}/{@code ♥} 的顏文字），
+     * 再解析剩餘文字中的 Emoji，並去重連續重複符號；完全不含符號時原樣回傳。
+     */
+    public static SymbolQuery translateSymbols(String query) {
+        if (query == null || query.isBlank()) return new SymbolQuery(query == null ? "" : query, false, false);
+        List<KaomojiCatalog.Segment> segments = KaomojiCatalog.segment(query);
+        boolean hasKaomoji = segments.stream().anyMatch(KaomojiCatalog.Segment::kaomoji);
+        boolean hasEmoji = segments.stream().filter(s -> !s.kaomoji()).anyMatch(s -> EmojiCatalog.hasEmoji(s.text()));
+        if (!hasKaomoji && !hasEmoji) return new SymbolQuery(query, false, false);
+        if (!hasKaomoji) return new SymbolQuery(EmojiCatalog.toSearchQuery(query), true, false);
+
+        boolean preferZh = KaomojiCatalog.preferZhForSegments(segments);
+        Set<String> seen = new LinkedHashSet<>();
+        List<String> out = new ArrayList<>();
+        for (KaomojiCatalog.Segment seg : segments) {
+            if (seg.kaomoji()) {
+                KaomojiCatalog.KaomojiEntry e = seg.entry();
+                String mapped = (preferZh && !e.zh().isBlank()) ? e.zh() : e.en();
+                if (mapped.isBlank()) mapped = e.en();
+                for (String part : mapped.split("\\s+")) {
+                    String norm = part.toLowerCase(Locale.ROOT);
+                    if (!part.isBlank() && seen.add(norm)) out.add(part);
+                }
+            } else {
+                for (String tok : EmojiCatalog.tokenizePreservingEmoji(seg.text())) {
+                    if (EmojiCatalog.hasEmoji(tok)) {
+                        for (String part : EmojiCatalog.semanticKeywordsFor(tok, preferZh)) {
+                            String norm = part.toLowerCase(Locale.ROOT);
+                            if (!part.isBlank() && seen.add(norm)) out.add(part);
+                        }
+                    } else {
+                        String norm = tok.toLowerCase(Locale.ROOT);
+                        if (!tok.isBlank() && seen.add(norm)) out.add(tok);
+                    }
+                }
+            }
+        }
+        String joined = String.join(" ", out).strip();
+        if (joined.isEmpty()) return new SymbolQuery(query, hasEmoji, hasKaomoji);
+        if (joined.codePointCount(0, joined.length()) > 300) {
+            joined = joined.substring(0, joined.offsetByCodePoints(0, 300));
+        }
+        return new SymbolQuery(joined, hasEmoji, hasKaomoji);
+    }
+
+    public static String toSearchQuery(String query) {
+        return translateSymbols(query).searchQuery();
+    }
+
+    /** 從查詢字串抽出自動關鍵字詞彙（過濾停用詞、去除首尾標點、切分無空格日文混合詞與顏文字／Emoji 語意展開、限制長度與總數）。 */
     public static List<String> keywordsFromQuery(String query) {
         if (query == null || query.isBlank()) return List.of();
-        boolean preferZh = SitePolicy.HAS_HAN.matcher(query).find() && !SitePolicy.HAS_KANA.matcher(query).find();
+        List<KaomojiCatalog.Segment> segments = KaomojiCatalog.segment(query);
+        boolean preferZh = KaomojiCatalog.preferZhForSegments(segments);
         List<String> all = new ArrayList<>();
-        for (String raw : EmojiCatalog.tokenizePreservingEmoji(query)) {
-            if (EmojiCatalog.hasEmoji(raw)) {
-                all.addAll(EmojiCatalog.semanticKeywordsFor(raw, preferZh));
+        for (KaomojiCatalog.Segment seg : segments) {
+            if (seg.kaomoji()) {
+                all.addAll(KaomojiCatalog.semanticKeywordsFor(seg.text(), preferZh));
                 continue;
             }
-            String cleaned = stripEdgePunctuation(raw);
-            if (cleaned.isEmpty()) continue;
-            for (String part : segmentMixedScript(cleaned)) {
-                if (!part.isBlank()) all.add(part);
+            for (String raw : EmojiCatalog.tokenizePreservingEmoji(seg.text())) {
+                if (EmojiCatalog.hasEmoji(raw)) {
+                    all.addAll(EmojiCatalog.semanticKeywordsFor(raw, preferZh));
+                    continue;
+                }
+                String cleaned = stripEdgePunctuation(raw);
+                if (cleaned.isEmpty()) continue;
+                for (String part : segmentMixedScript(cleaned)) {
+                    if (!part.isBlank()) all.add(part);
+                }
             }
         }
         List<String> kept = all.stream().filter(s -> !STOPWORDS.contains(s.toLowerCase(Locale.ROOT))).toList();

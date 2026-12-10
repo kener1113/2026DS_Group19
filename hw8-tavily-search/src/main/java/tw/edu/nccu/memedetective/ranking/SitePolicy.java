@@ -182,7 +182,7 @@ public final class SitePolicy {
      */
     public static String memeQueryFor(String query) {
         if (query == null || query.isBlank()) return "";
-        String base = EmojiCatalog.hasEmoji(query) ? EmojiCatalog.toSearchQuery(query) : query;
+        String base = QueryTerms.toSearchQuery(query);
         if (base.isBlank() || ALREADY_MEME_QUERY.matcher(base).find()) return "";
         if (HAS_KANA.matcher(base).find()) return base + " ミーム";
         if (HAS_HANGUL.matcher(base).find()) return base + " 밈";

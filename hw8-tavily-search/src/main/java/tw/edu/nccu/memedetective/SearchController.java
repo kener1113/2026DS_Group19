@@ -3,7 +3,7 @@ import java.util.Map;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
-import tw.edu.nccu.memedetective.ranking.EmojiCatalog;
+import tw.edu.nccu.memedetective.ranking.QueryTerms;
 @Controller
 public class SearchController {
  private final TavilySearchService service;
@@ -26,8 +26,12 @@ public class SearchController {
   if (!q.isEmpty() && query.isEmpty()) model.addAttribute("error", "請輸入搜尋關鍵字。");
   else if (query.length() > 300) model.addAttribute("error", "關鍵字請勿超過 300 個字。");
   else if (!query.isEmpty()) {
-   String searchQuery = EmojiCatalog.toSearchQuery(query);
-   if (!searchQuery.equals(query)) model.addAttribute("emojiQuery", searchQuery);
+   QueryTerms.SymbolQuery sq = QueryTerms.translateSymbols(query);
+   String searchQuery = sq.searchQuery();
+   if (sq.translated(query)) {
+    model.addAttribute("emojiQuery", searchQuery);
+    model.addAttribute("symbolHintLabel", sq.hintLabel());
+   }
    try { model.addAttribute("results", service.search(searchQuery)); }
    catch (TavilySearchService.SearchException e) { model.addAttribute("error", e.getMessage()); }
   }

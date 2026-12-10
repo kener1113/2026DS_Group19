@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import tw.edu.nccu.memedetective.image.ImageRanker;
 import tw.edu.nccu.memedetective.image.ImageSearchResult;
 import tw.edu.nccu.memedetective.ranking.BackendExecutors;
-import tw.edu.nccu.memedetective.ranking.EmojiCatalog;
+import tw.edu.nccu.memedetective.ranking.QueryTerms;
 
 /**
  * 圖片搜尋頁：Tavily 即時取得候選（Candidate Retrieval），再用 Java 重排（Exact-Version Ranking）。
@@ -61,8 +61,12 @@ public class ImageSearchController {
             return "images";
         }
         try {
-            String searchQuery = EmojiCatalog.toSearchQuery(query);
-            if (!searchQuery.equals(query)) model.addAttribute("emojiQuery", searchQuery);
+            QueryTerms.SymbolQuery sq = QueryTerms.translateSymbols(query);
+            String searchQuery = sq.searchQuery();
+            if (sq.translated(query)) {
+                model.addAttribute("emojiQuery", searchQuery);
+                model.addAttribute("symbolHintLabel", sq.hintLabel());
+            }
             String memeQuery = doMemeFirst ? ImageRanker.memeQueryFor(query) : "";
             boolean runMemeQuery = !memeQuery.isEmpty() && memeQuery.length() <= 300;
             ImageSearchResult result;

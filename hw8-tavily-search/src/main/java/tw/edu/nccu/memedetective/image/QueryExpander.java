@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import tw.edu.nccu.memedetective.ranking.EmojiCatalog;
+import tw.edu.nccu.memedetective.ranking.KaomojiCatalog;
 import tw.edu.nccu.memedetective.ranking.KeywordCounter;
 import tw.edu.nccu.memedetective.ranking.QueryTerms;
 
@@ -113,18 +114,24 @@ public final class QueryExpander {
     public static List<QueryTerm> expand(String query) {
         String normalizedQuery = KeywordCounter.normalize(query);
         List<String> tokens = new ArrayList<>();
-        for (String rawToken : EmojiCatalog.tokenizePreservingEmoji(normalizedQuery)) {
-            if (EmojiCatalog.hasEmoji(rawToken)) {
-                String canonicalEmoji = EmojiCatalog.canonicalKey(rawToken);
-                if (!canonicalEmoji.isEmpty()) tokens.add(canonicalEmoji);
+        for (KaomojiCatalog.Segment seg : KaomojiCatalog.segment(normalizedQuery)) {
+            if (seg.kaomoji()) {
+                if (!seg.text().isEmpty()) tokens.add(seg.text());
                 continue;
             }
-            String token = stripEdgePunctuation(rawToken);
-            if (token.isEmpty() || STOPWORDS.contains(token.toLowerCase(Locale.ROOT))) continue;
-            List<String> splitParts = SPLIT.containsKey(token) ? SPLIT.get(token) : segmentMixedScript(token);
-            for (String part : splitParts) {
-                String normPart = KeywordCounter.normalize(part);
-                if (!normPart.isEmpty() && !STOPWORDS.contains(normPart)) tokens.add(normPart);
+            for (String rawToken : EmojiCatalog.tokenizePreservingEmoji(seg.text())) {
+                if (EmojiCatalog.hasEmoji(rawToken)) {
+                    String canonicalEmoji = EmojiCatalog.canonicalKey(rawToken);
+                    if (!canonicalEmoji.isEmpty()) tokens.add(canonicalEmoji);
+                    continue;
+                }
+                String token = stripEdgePunctuation(rawToken);
+                if (token.isEmpty() || STOPWORDS.contains(token.toLowerCase(Locale.ROOT))) continue;
+                List<String> splitParts = SPLIT.containsKey(token) ? SPLIT.get(token) : segmentMixedScript(token);
+                for (String part : splitParts) {
+                    String normPart = KeywordCounter.normalize(part);
+                    if (!normPart.isEmpty() && !STOPWORDS.contains(normPart)) tokens.add(normPart);
+                }
             }
         }
         if (tokens.isEmpty() && !normalizedQuery.isEmpty()) tokens.add(normalizedQuery);
@@ -149,10 +156,14 @@ public final class QueryExpander {
 
     private static final String CJK_PARTICLES = "啦啊喔哦呀耶咧嗎呢吧了欸誒";
 
-    /** 取得詞彙變體：整合人工字典、Emoji 語意中英與梗圖別名、以及中文語氣詞詞幹（如「發瘋啦」→「發瘋」）。 */
+    /** 取得詞彙變體：整合人工字典、顏文字與 Emoji 語意中英別名、以及中文語氣詞詞幹（如「發瘋啦」→「發瘋」）。 */
     private static List<String> variantsFor(String term) {
         List<String> out = new ArrayList<>(normalizedList(VARIANTS.get(term)));
-        if (term != null && EmojiCatalog.hasEmoji(term)) {
+        if (term != null && KaomojiCatalog.lookup(term).isPresent()) {
+            for (String v : KaomojiCatalog.variantsFor(term)) {
+                if (!out.contains(v)) out.add(v);
+            }
+        } else if (term != null && EmojiCatalog.hasEmoji(term)) {
             for (String v : EmojiCatalog.variantsFor(term)) {
                 if (!out.contains(v)) out.add(v);
             }

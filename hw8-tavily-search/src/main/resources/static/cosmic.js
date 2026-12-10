@@ -131,23 +131,34 @@
     }
   }
 
+  function looksLikeKaomoji(str) {
+    if (!str) return false;
+    return /[ωдД皿益ಥ╥πಠ눈¬╬╯┻┬ツᴥﻌع∀▽△≧≦◕✿✧♥♡ΣΦ⊙°・•ﾟ´¯﹏‿︶︿ヮ〇ェっづつงฅლ╹◡]/.test(str)
+      || /(?:^|\s)(?:QAQ|QQ|orz|OTZ|OTL|XD+|uwu|OwO|T_T|T\^T|;_;|O_O|-_-|\^_\^|>_<|<3|:[DP()3O])(?:\s|$)/i.test(str);
+  }
+
   function extractSearchTerms(rawQ, rawKeywords) {
     const out = [];
     const pushClean = (s) => {
-      const t = String(s || '').trim().replace(/^["'「『（(]+|["'」』）)]+$/g, '');
-      if (!t || t.length > 18) return;
+      const trimmed = String(s || '').trim();
+      const t = looksLikeKaomoji(trimmed) ? trimmed : trimmed.replace(/^["'「『（(]+|["'」』）)]+$/g, '');
+      if (!t || t.length > 20) return;
       if (t.length < 2 && !containsEmojiGlyph(t)) return;
       if (/^https?:\/\//i.test(t)) return;
       out.push(t);
     };
     if (rawQ && String(rawQ).trim()) {
       const q = String(rawQ).trim();
-      const parts = q.split(/[\s,，、;；/|]+/).filter(Boolean);
-      if (parts.length === 1) {
-        pushClean(parts[0]);
+      if (looksLikeKaomoji(q) && q.length <= 20) {
+        pushClean(q);
       } else {
-        if (q.length <= 12) pushClean(q);
-        parts.forEach(pushClean);
+        const parts = q.split(/[\s,，、;；/|]+/).filter(Boolean);
+        if (parts.length === 1) {
+          pushClean(parts[0]);
+        } else {
+          if (q.length <= 12) pushClean(q);
+          parts.forEach(pushClean);
+        }
       }
     }
     if (rawKeywords && String(rawKeywords).trim()) {
