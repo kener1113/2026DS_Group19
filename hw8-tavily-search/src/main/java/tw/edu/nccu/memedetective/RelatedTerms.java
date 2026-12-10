@@ -45,6 +45,21 @@ final class RelatedTerms {
     /** 單一可點擊的相關搜尋建議：顯示文字、送出查詢字串、簡短來源標記。 */
     public record RelatedSearch(String label, String query, String meta) {}
 
+    /** 本機設定的固定相關搜尋（由 {@link LocalMemeLibrary} 讀 local-memes/related.txt 提供），排在自動推導的相關搜尋前面。 */
+    static volatile java.util.function.Function<String, List<String>> curated = q -> List.of();
+
+    static List<RelatedSearch> curatedFor(String query) {
+        List<RelatedSearch> out = new ArrayList<>();
+        try {
+            for (String term : curated.apply(query)) {
+                if (term != null && !term.isBlank() && term.length() <= 300) out.add(new RelatedSearch(term, term, "本機相關搜尋"));
+            }
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+        return out;
+    }
+
     private static final List<String> ZH_IMAGE_REFINEMENTS = List.of("原圖", "梗圖", "貼圖", "表情包", "模板", "出處");
     private static final List<String> EN_IMAGE_REFINEMENTS = List.of("template", "original", "blank", "reaction", "meme", "origin");
     private static final List<String> ZH_WEB_REFINEMENTS = List.of("梗圖", "出處", "意思", "由來", "原圖", "懶人包");
@@ -164,7 +179,7 @@ final class RelatedTerms {
         if (!related.isEmpty()) {
             model.addAttribute("expandedQuery", base + " " + related.stream().limit(2).map(RelatedTerm::term).collect(Collectors.joining(" ")));
         }
-        List<RelatedSearch> inlineItems = new ArrayList<>();
+        List<RelatedSearch> inlineItems = new ArrayList<>(curatedFor(base));
         for (RelatedTerm rt : related) {
             String fullQuery = (base + " " + rt.term()).strip();
             if (fullQuery.length() <= 300) {
@@ -189,6 +204,12 @@ final class RelatedTerms {
         String base = query.strip();
         String normBase = KeywordCounter.normalize(base);
         Map<String, RelatedSearch> unique = new LinkedHashMap<>();
+
+        // 0. 本機設定的固定相關搜尋（例如人名的暱稱、別稱）最優先
+        for (RelatedSearch rs : curatedFor(base)) {
+            if (unique.size() >= maxItems) break;
+            addIfNew(unique, rs.label(), rs.query(), rs.meta());
+        }
 
         // 1. 優先放入從目前結果共現推導出的 Stage 4 關聯詞
         for (RelatedTerm rt : extracted) {

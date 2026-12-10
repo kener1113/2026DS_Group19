@@ -232,6 +232,34 @@ class ImageRankerTest {
     }
 
     @Test
+    void localLibraryCandidatesAreFusedByRrfAndScoredWithTheSameFormula() {
+        String q = "郁方";
+        ImageSearchResult web = new ImageSearchResult(q, List.of(
+                top(1, "https://example.test/a.jpg", "郁方 出席活動", q),
+                onPage(2, "https://www.mzi8.com/rundata/1.png", "https://mzi8.com/ceshi/mz_1.html", "郁方名字的寓意", "郁方", q),
+                top(3, "https://example.test/b.jpg", "", q)), 3, 1, 2, 0);
+        ImageCandidate local = new ImageCandidate("/local-memes/%E9%83%81%E6%96%B9.png", "", "", "郁方 上課 舉手 梗圖",
+                1, 0, q, ImageCandidate.Origin.LOCAL_LIBRARY, "本機梗圖庫");
+
+        ImageSearchResult fused = ImageRanker.fuseLocal(q, web, List.of(local));
+        assertEquals(4, fused.candidates().size());
+        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, fused.candidates().get(1).origin());
+        assertEquals(2, fused.candidates().get(1).apiRank());
+
+        // 名次由同一套公式決定（不保證第一）；這裡檢查本機候選確實參與重排、分數照公式計算
+        RankedImage r = new ImageRanker(failingPages()).rank(fused, 1, 1).images().stream()
+                .filter(i -> i.candidate().origin() == ImageCandidate.Origin.LOCAL_LIBRARY).findFirst().orElseThrow();
+        assertEquals(1.0, r.v(), 1e-9);
+        assertTrue(r.hasMemeBoost());
+        ImageRanking ranked = new ImageRanker(failingPages()).rank(fused, 1, 1);
+        double expected = (r.p() + ranked.lambda() * r.k() + ranked.mu() * r.v() + r.memeBoost() + r.anchorBoost())
+                * r.noisePenalty() * r.diversityDecay();
+        assertEquals(expected, r.finalScore(), 1e-9);
+        assertTrue(r.evidence().stream().filter(e -> !e.present()).allMatch(e -> e.missingReason().contains("本機圖片")));
+        assertEquals(web, ImageRanker.fuseLocal(q, web, List.of()));
+    }
+
+    @Test
     void cjkParticleStemVariantMatchesMemeWithoutParticle() {
         List<QueryTerm> terms = QueryExpander.expand("發瘋啦 嚴厲斥責");
         QueryTerm first = terms.get(0);

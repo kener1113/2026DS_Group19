@@ -127,7 +127,7 @@ public class EvaluationRunner {
                 Label l = lab.getOrDefault(EvalStore.imageKey(ic.imageUrl()), Label.NO);
                 sb.append("<figure class=").append(l).append("><img loading=lazy referrerpolicy=no-referrer src=\"").append(esc(ic.imageUrl())).append("\">")
                   .append("<figcaption>#").append(ic.apiRank()).append(" ").append(l == Label.NO ? "" : "<b>" + l + "</b> ")
-                  .append(ic.origin() == ImageCandidate.Origin.TOP_LEVEL ? "頂層" : "網頁").append("<br><code>").append(esc(ic.imageUrl())).append("</code><br>")
+                  .append(ic.origin() == ImageCandidate.Origin.TOP_LEVEL ? "頂層" : ic.origin() == ImageCandidate.Origin.LOCAL_LIBRARY ? "本機" : "網頁").append("<br><code>").append(esc(ic.imageUrl())).append("</code><br>")
                   .append(esc(ic.apiDescription())).append("</figcaption></figure>");
             }
             store.write("replay/" + c.id() + "/labeling.html", sb.toString());
