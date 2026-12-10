@@ -51,6 +51,10 @@ public class ImageRanker {
     public static final double MEME_TEXT_BOOST = 0.15;
     /** 來源頁抓取失敗或 DOM 找不到該圖時，頁面層級 TITLE 的折衷係數（避免未驗證標題拉高無關附圖）。 */
     static final double UNVERIFIED_TITLE_FACTOR = 0.5;
+    /** 首名錨點相似度權重（偽相關回饋）：與重排第 1 名越相似的非雜訊圖給予額外加分，但絕不反超第 1 名。 */
+    public static final double ANCHOR_SIM_WEIGHT = 0.30;
+    /** 最低相似度門檻：低於 0.15 的零星偶然重疊不加分。 */
+    static final double ANCHOR_SIM_MIN = 0.15;
     static final int MAX_SOURCE_PAGES = 10;
     static final int SMALL_IMAGE_PX = 100;
 
@@ -186,14 +190,169 @@ public class ImageRanker {
         }
         diversified.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
                 .thenComparingInt(RankedImage::baseRank));
-        List<RankedImage> ranked = new ArrayList<>();
-        for (int i = 0; i < diversified.size(); i++) {
-            RankedImage r = diversified.get(i);
+
+        // 5. 首名錨點相似度加權（Top-1 Pseudo-Relevance Feedback）：
+        //    以重排第 1 名為心理目標錨點，與其文字／概念越相似的非雜訊候選給予額外加分 S，且嚴格限制不得反超第 1 名
+        List<RankedImage> anchored = applyTop1AnchorBoost(diversified, terms.size());
+
+        List<RankedImage> ranked = new ArrayList<>(anchored.size());
+        for (int i = 0; i < anchored.size(); i++) {
+            RankedImage r = anchored.get(i);
             ranked.add(new RankedImage(r.candidate(), r.baseRank(), i + 1, r.p(), r.k(), r.v(),
-                    r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.diversityDecay(), r.finalScore(), r.evidence()));
+                    r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.diversityDecay(),
+                    r.finalScore(), r.evidence(), r.anchorBoost(), r.anchorSimilarity()));
         }
         int fetched = pages.size() - failed;
         return new ImageRanking(search.query(), terms, lambda, mu, NOISE_PENALTY, fetched, failed, ranked);
+    }
+
+    private static final Pattern SIM_WORD = Pattern.compile(
+            "[\\p{IsLatin}][\\p{IsLatin}0-9']{1,}|[\\p{IsCyrillic}]{2,}|[\\p{IsHangul}]{2,}|[\\p{IsHiragana}\\p{IsKatakana}ー]{2,}");
+    private static final Pattern SIM_HAN = Pattern.compile("\\p{IsHan}{2,}");
+    private static final String SIM_HAN_EDGE = "的了是在和與也就都而及或之這那一不有為被把讓給從對很又";
+    private static final Set<String> SIM_STOPWORDS = Set.of(
+            "the", "and", "for", "are", "was", "were", "but", "not", "you", "your", "with", "this", "that", "these",
+            "those", "from", "have", "has", "had", "into", "out", "over", "its", "his", "her", "their", "they",
+            "them", "one", "two", "also", "just", "only", "very", "like", "been", "being", "each", "other", "such",
+            "known", "shows", "showing", "image", "images", "photo", "picture", "jpg", "jpeg", "png", "webp", "gif",
+            "in", "on", "at", "to", "of", "by", "an", "as", "it", "be", "or", "if", "is", "no", "so", "up");
+
+    /**
+     * 以重排第 1 名為目標錨點，計算後續非雜訊候選與第 1 名的內容＋概念相似度並加上 S：
+     * {@code FinalScore = (P + λ·K + μ·V + M + S) × noisePenalty × diversityDecay}。
+     * 第 1 名固定守住首位（任何候選加分後皆嚴格低於第 1 名分數）。
+     */
+    private static List<RankedImage> applyTop1AnchorBoost(List<RankedImage> sorted, int termCount) {
+        if (sorted.size() < 2) return sorted;
+        RankedImage anchor = sorted.get(0);
+        if (anchor.isNoise()) return sorted;
+        Set<String> anchorTokens = extractSimilarityTokens(anchor);
+        Set<String> anchorConcepts = extractMatchedConcepts(anchor);
+        if (anchorTokens.isEmpty() && anchorConcepts.isEmpty()) return sorted;
+
+        double anchorScore = anchor.finalScore();
+        List<RankedImage> out = new ArrayList<>(sorted.size());
+        out.add(anchor);
+        boolean anyBoosted = false;
+
+        for (int i = 1; i < sorted.size(); i++) {
+            RankedImage r = sorted.get(i);
+            if (r.isNoise()) {
+                out.add(r);
+                continue;
+            }
+            double sim = computeAnchorSimilarity(anchorTokens, anchorConcepts, r, termCount);
+            if (sim < ANCHOR_SIM_MIN) {
+                out.add(r);
+                continue;
+            }
+            double rawBoost = ANCHOR_SIM_WEIGHT * sim;
+            double mult = r.noisePenalty() * r.diversityDecay();
+            if (mult <= 0) {
+                out.add(r);
+                continue;
+            }
+            // 嚴格守住第 1 名不被反超，並留出微小安全緩衝
+            double maxFinal = Math.max(r.finalScore(), anchorScore - 0.001);
+            double maxBoost = (maxFinal - r.finalScore()) / mult;
+            double boost = Math.min(rawBoost, maxBoost);
+            if (boost <= 1e-6) {
+                out.add(r);
+                continue;
+            }
+            anyBoosted = true;
+            double newFinal = r.finalScore() + boost * mult;
+            out.add(new RankedImage(r.candidate(), r.baseRank(), 0, r.p(), r.k(), r.v(),
+                    r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.diversityDecay(),
+                    newFinal, r.evidence(), boost, sim));
+        }
+        if (!anyBoosted) return sorted;
+        // 保持第 1 名固定不動，僅重排 #2..N
+        List<RankedImage> tail = new ArrayList<>(out.subList(1, out.size()));
+        tail.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
+                .thenComparingInt(RankedImage::baseRank));
+        List<RankedImage> merged = new ArrayList<>(out.size());
+        merged.add(anchor);
+        merged.addAll(tail);
+        return merged;
+    }
+
+    static double computeAnchorSimilarity(Set<String> anchorTokens, Set<String> anchorConcepts,
+                                          RankedImage candidate, int termCount) {
+        Set<String> candTokens = extractSimilarityTokens(candidate);
+        double tokenSim = cosineOverlap(anchorTokens, candTokens);
+        if (termCount < 2 || anchorConcepts.isEmpty()) {
+            return tokenSim;
+        }
+        Set<String> candConcepts = extractMatchedConcepts(candidate);
+        double conceptSim = cosineOverlap(anchorConcepts, candConcepts);
+        return 0.75 * tokenSim + 0.25 * conceptSim;
+    }
+
+    private static Set<String> extractSimilarityTokens(RankedImage r) {
+        StringBuilder sb = new StringBuilder();
+        boolean hasImageLocal = false;
+        String titleText = null;
+        for (Evidence e : r.evidence()) {
+            if (!e.present() || e.text().isBlank()) continue;
+            if (e.field() == EvidenceField.TITLE) {
+                titleText = e.text();
+            } else {
+                sb.append(e.text()).append(' ');
+                hasImageLocal = true;
+            }
+        }
+        if (!hasImageLocal && titleText != null) {
+            sb.append(titleText);
+        }
+        if (sb.isEmpty() && !r.candidate().apiDescription().isBlank()) {
+            sb.append(r.candidate().apiDescription());
+        }
+        if (sb.isEmpty()) return Set.of();
+        String norm = KeywordCounter.foldTradToSimp(
+                KeywordCounter.kanaToHiragana(KeywordCounter.foldDiacritics(sb.toString())));
+        Set<String> tokens = new LinkedHashSet<>();
+        Matcher wm = SIM_WORD.matcher(norm);
+        while (wm.find()) {
+            String w = wm.group();
+            if (!SIM_STOPWORDS.contains(w) && !w.matches("\\d+")) {
+                tokens.add(w);
+            }
+        }
+        Matcher hm = SIM_HAN.matcher(norm);
+        while (hm.find()) {
+            String run = hm.group();
+            for (int i = 0; i + 2 <= run.length(); i++) {
+                char c0 = run.charAt(i), c1 = run.charAt(i + 1);
+                if (SIM_HAN_EDGE.indexOf(c0) >= 0 || SIM_HAN_EDGE.indexOf(c1) >= 0) continue;
+                tokens.add(run.substring(i, i + 2));
+            }
+        }
+        return tokens;
+    }
+
+    private static Set<String> extractMatchedConcepts(RankedImage r) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Evidence e : r.evidence()) {
+            if (!e.present()) continue;
+            for (String m : e.matchedTerms()) {
+                String clean = m.endsWith("（譯）") ? m.substring(0, m.length() - 3) : m;
+                if (!clean.isEmpty()) out.add(clean);
+            }
+        }
+        return out;
+    }
+
+    private static double cosineOverlap(Set<String> a, Set<String> b) {
+        if (a.isEmpty() || b.isEmpty()) return 0.0;
+        Set<String> smaller = a.size() <= b.size() ? a : b;
+        Set<String> larger = a.size() <= b.size() ? b : a;
+        int inter = 0;
+        for (String s : smaller) {
+            if (larger.contains(s)) inter++;
+        }
+        if (inter == 0) return 0.0;
+        return inter / Math.sqrt((double) a.size() * b.size());
     }
 
     private static final Pattern ASCII_ALPHA = Pattern.compile("[a-z]{3,}");

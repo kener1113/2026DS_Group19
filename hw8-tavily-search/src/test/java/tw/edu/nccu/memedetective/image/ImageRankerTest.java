@@ -341,4 +341,49 @@ class ImageRankerTest {
         List<QueryTerm> simpTerms = QueryExpander.expand("清明上河图");
         assertEquals(QueryExpander.EXPANSION_WEIGHT, ImageRanker.matchLevel("清明上河圖 梗圖", simpTerms.get(0)), 1e-6);
     }
+
+    @Test
+    void top1AnchorSimilarityBoostsSiblingMemeWithoutOvertakingTop1OrBoostingNoise() {
+        String q = "清明上河圖";
+        List<ImageCandidate> cs = List.of(
+                // #1 錨點圖：清明上河圖古畫梗圖
+                top(1, "https://cdn.test/anchor.jpg",
+                        "Ancient Chinese painting Qingming scroll depicted as a funny man in traditional robe meme", q),
+                // #2 與 #1 主題無關的漫威圖（原始順位高於 #4，但與 #1 相似度極低）
+                top(2, "https://cdn.test/marvel.jpg",
+                        "Captain America and Marvel superheroes standing in a modern city", q),
+                // #3 硬性雜訊 logo（就算描述和 #1 一模一樣也不得拿到 S 加分）
+                top(3, "https://cdn.test/site_logo.png",
+                        "Ancient Chinese painting Qingming scroll depicted as a funny man in traditional robe meme", q),
+                // #4 同風格古畫迷因（原始順位較後，但與 #1 高度相似 → 應拿到 S 加分並超車 #2，但絕不反超 #1）
+                top(4, "https://cdn.test/sibling.jpg",
+                        "Ancient Chinese painting Qingming scroll showing a man in traditional robe sitting", q));
+
+        ImageRanking r = new ImageRanker(failingPages()).rank(
+                new ImageSearchResult(q, cs, 4, 0, 4, 0), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
+
+        // #1 固定維持首位，自己不加 S
+        RankedImage first = r.images().get(0);
+        assertEquals("https://cdn.test/anchor.jpg", first.candidate().imageUrl());
+        assertFalse(first.hasAnchorBoost());
+
+        // 同風格古畫圖拿到首名相似度加分，從 #4 升到 #2 超車無關漫威圖，且嚴格低於 #1
+        RankedImage second = r.images().get(1);
+        assertEquals("https://cdn.test/sibling.jpg", second.candidate().imageUrl());
+        assertTrue(second.hasAnchorBoost(), "與 #1 高度相似的非雜訊圖應獲得 S 加分");
+        assertTrue(second.anchorSimilarity() > 0.5, "sim=" + second.anchorSimilarity());
+        assertTrue(second.finalScore() < first.finalScore(), "相似度加分絕不可反超第 1 名");
+
+        // 雜訊 logo 絕不給 S 加分
+        RankedImage logo = r.images().stream().filter(i -> i.candidate().imageUrl().contains("site_logo")).findFirst().orElseThrow();
+        assertTrue(logo.isNoise());
+        assertFalse(logo.hasAnchorBoost());
+
+        // 公式左右完全相等
+        for (RankedImage img : r.images()) {
+            double expected = (img.p() + r.lambda() * img.k() + r.mu() * img.v() + img.memeBoost() + img.anchorBoost())
+                    * img.noisePenalty() * img.diversityDecay();
+            assertEquals(expected, img.finalScore(), 1e-9);
+        }
+    }
 }

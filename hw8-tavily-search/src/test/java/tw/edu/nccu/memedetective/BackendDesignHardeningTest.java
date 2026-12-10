@@ -76,7 +76,7 @@ class BackendDesignHardeningTest {
         ImageRanking ranking = new ImageRanker(mockedHtml).rank(res, 1.0, 1.0, true);
 
         for (RankedImage img : ranking.images()) {
-            double expected = (img.p() + ranking.lambda() * img.k() + ranking.mu() * img.v() + img.memeBoost())
+            double expected = (img.p() + ranking.lambda() * img.k() + ranking.mu() * img.v() + img.memeBoost() + img.anchorBoost())
                     * img.noisePenalty() * img.diversityDecay();
             assertEquals(expected, img.finalScore(), 1e-9, "公式左右必須完全相等");
         }
