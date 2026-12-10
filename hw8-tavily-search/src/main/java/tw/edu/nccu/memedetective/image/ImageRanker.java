@@ -254,8 +254,9 @@ public class ImageRanker {
 
     private void collect(ImageCandidate c, Map<String, FetchedPage> pages, Map<EvidenceField, String> t,
                          Map<EvidenceField, String> m, List<ImageContext> contexts) {
+        boolean local = c.origin() == ImageCandidate.Origin.LOCAL_LIBRARY;
         if (!c.apiDescription().isBlank()) t.put(EvidenceField.DESCRIPTION, c.apiDescription());
-        else m.put(EvidenceField.DESCRIPTION, "Tavily 未提供描述");
+        else m.put(EvidenceField.DESCRIPTION, local ? "本機梗圖庫沒有描述檔" : "Tavily 未提供描述");
         String file = filenameText(c.imageUrl());
         if (!file.isEmpty()) t.put(EvidenceField.FILENAME, file);
         else m.put(EvidenceField.FILENAME, "網址沒有可讀的檔名");
@@ -263,7 +264,7 @@ public class ImageRanker {
         ImageContext ctx = null;
         if (!c.hasSource()) {
             for (EvidenceField f : List.of(EvidenceField.TITLE, EvidenceField.ALT, EvidenceField.CAPTION, EvidenceField.NEARBY)) {
-                m.put(f, "沒有來源頁");
+                m.put(f, local ? "本機圖片，沒有來源網頁" : "沒有來源頁");
             }
         } else {
             if (!c.sourceTitle().isBlank()) t.put(EvidenceField.TITLE, c.sourceTitle());
@@ -474,7 +475,9 @@ public class ImageRanker {
             Matcher m = tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_FEATURE_TEXT.matcher(text);
             if (m.find()) {
                 boost += MEME_TEXT_BOOST;
-                reasons.add(f.label() + "含梗圖特徵「" + m.group() + "」");
+                String label = f == EvidenceField.DESCRIPTION && c.origin() == ImageCandidate.Origin.LOCAL_LIBRARY
+                        ? "本機梗圖庫描述" : f.label();
+                reasons.add(label + "含梗圖特徵「" + m.group() + "」");
                 break;
             }
         }
@@ -532,6 +535,29 @@ public class ImageRanker {
                 topLevel,
                 original.skippedUnsafeUrls() + memeResult.skippedUnsafeUrls(),
                 List.copyOf(pagesByUrl.values()));
+    }
+
+    /**
+     * 混合檢索：網路候選（已依 API／雙查詢 RRF 排好）與本機梗圖庫候選各自視為一份排名，
+     * 用權重相同的 RRF（k = 10）融合成一份順位，P 依融合後的順位計算；同分時網路候選在前。
+     */
+    public static ImageSearchResult fuseLocal(String query, ImageSearchResult web, List<ImageCandidate> local) {
+        if (local == null || local.isEmpty()) return web;
+        final int k = 10;
+        List<ImageCandidate> all = new ArrayList<>(web.candidates());
+        all.addAll(local);
+        Map<ImageCandidate, Double> rrf = new java.util.IdentityHashMap<>();
+        for (ImageCandidate c : web.candidates()) rrf.put(c, 1.0 / (k + c.apiRank()));
+        for (int i = 0; i < local.size(); i++) rrf.put(local.get(i), 1.0 / (k + i + 1));
+        all.sort((a, b) -> Double.compare(rrf.get(b), rrf.get(a)));
+        List<ImageCandidate> merged = new ArrayList<>(all.size());
+        for (int i = 0; i < all.size(); i++) {
+            ImageCandidate c = all.get(i);
+            merged.add(new ImageCandidate(c.imageUrl(), c.sourcePageUrl(), c.sourceTitle(), c.apiDescription(),
+                    i + 1, c.resultRank(), query, c.origin(), c.sourceEvidence()));
+        }
+        return new ImageSearchResult(query, List.copyOf(merged), web.resultCount(), web.resultsWithImages(),
+                web.topLevelImages(), web.skippedUnsafeUrls(), web.resultPages());
     }
 
     private static final Pattern HEX_OR_ID_TOKEN = Pattern.compile("(?i)^[0-9a-f]{8,}$|^(?=.*\\d)(?=.*[a-f])[0-9a-f]{4,}$");

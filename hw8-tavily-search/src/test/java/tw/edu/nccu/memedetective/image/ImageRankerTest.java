@@ -280,6 +280,31 @@ class ImageRankerTest {
     }
 
     @Test
+    void localLibraryCandidatesAreFusedByRrfAndScoredWithTheSameFormula() {
+        String q = "郁方";
+        ImageSearchResult web = new ImageSearchResult(q, List.of(
+                top(1, "https://example.test/a.jpg", "郁方 出席活動", q),
+                onPage(2, "https://www.mzi8.com/rundata/1.png", "https://mzi8.com/ceshi/mz_1.html", "郁方名字的寓意", "郁方", q),
+                top(3, "https://example.test/b.jpg", "", q)), 3, 1, 2, 0);
+        ImageCandidate local = new ImageCandidate("/local-memes/%E9%83%81%E6%96%B9.png", "", "", "郁方 上課 舉手 梗圖",
+                1, 0, q, ImageCandidate.Origin.LOCAL_LIBRARY, "本機梗圖庫");
+
+        ImageSearchResult fused = ImageRanker.fuseLocal(q, web, List.of(local));
+        assertEquals(4, fused.candidates().size());
+        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, fused.candidates().get(1).origin());
+        assertEquals(2, fused.candidates().get(1).apiRank());
+
+        RankedImage r = new ImageRanker(failingPages()).rank(fused, 1, 1).images().get(0);
+        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, r.candidate().origin());
+        assertEquals(1.0, r.v(), 1e-9);
+        assertTrue(r.hasMemeBoost());
+        double expected = (r.p() + r.k() + r.v() + r.memeBoost()) * r.noisePenalty() * r.diversityDecay();
+        assertEquals(expected, r.finalScore(), 1e-9);
+        assertTrue(r.evidence().stream().filter(e -> !e.present()).allMatch(e -> e.missingReason().contains("本機圖片")));
+        assertEquals(web, ImageRanker.fuseLocal(q, web, List.of()));
+    }
+
+    @Test
     void cjkParticleStemVariantMatchesMemeWithoutParticle() {
         List<QueryTerm> terms = QueryExpander.expand("發瘋啦 嚴厲斥責");
         QueryTerm first = terms.get(0);
