@@ -55,6 +55,14 @@ public class ImageRanker {
     /** Know Your Meme 把每個條目的主圖放在 /entries/icons/ 底下，這裡的 icon 不是介面圖示。 */
     private static final Pattern NOT_REALLY_ICON = Pattern.compile("(?i)/entries/icons/");
     private static final Pattern NOISE_TEXT = Pattern.compile("(?i)\\b(logo|avatar|icon|profile picture)\\b|頭像|標誌|圖示|商標");
+    /** 廣告／流量統計的追蹤像素：網頁常把它們寫成 1×1 的 img，Tavily 也會把它們當成網頁附圖回傳。 */
+    private static final Pattern TRACKER_HOST = Pattern.compile(
+            "(^|\\.)(scorecardresearch|doubleclick|google-analytics|googletagmanager|quantserve|"
+            + "adsrvr|adnxs|moatads|chartbeat|demdex|omtrdc|bat\\.bing|pixel\\.wp|ads\\.linkedin)\\.|^pixel\\.");
+    private static final Pattern TRACKER_PATH = Pattern.compile("(?i)^/(tr|pixel|collect|beacon)(\\.gif)?/?$");
+    /** Instagram／Facebook 的圖片網址帶有簽章，oe 參數是十六進位的到期時間（Unix 秒），過期後 CDN 會拒絕回傳圖片。 */
+    private static final Pattern SIGNED_CDN_HOST = Pattern.compile("(^|\\.)(cdninstagram\\.com|fbcdn\\.net)$");
+    private static final Pattern SIGNED_EXPIRY = Pattern.compile("(?:^|&)oe=([0-9A-Fa-f]{1,12})(?:&|$)");
     private static final Pattern RESIZE_FILL = Pattern.compile("resize:fill:(\\d+):(\\d+)");
 
     private final HtmlHandler html;
@@ -327,11 +335,26 @@ public class ImageRanker {
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst) {
         var none = tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty.NONE;
         String path;
+        String host = "";
+        String query = "";
         try {
             URI u = URI.create(c.imageUrl());
             path = u.getPath() == null ? "" : u.getPath();
+            host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            query = u.getRawQuery() == null ? "" : u.getRawQuery();
         } catch (IllegalArgumentException e) {
             path = "";
+        }
+        if (TRACKER_HOST.matcher(host).find() || TRACKER_PATH.matcher(path).find()) {
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                    NOISE_PENALTY, "追蹤像素／廣告統計網址（" + host + "），不是圖片");
+        }
+        if (SIGNED_CDN_HOST.matcher(host).find()) {
+            Matcher oe = SIGNED_EXPIRY.matcher(query);
+            if (oe.find() && Long.parseLong(oe.group(1), 16) * 1000 < System.currentTimeMillis()) {
+                return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                        NOISE_PENALTY, "Instagram／Facebook 圖片網址的簽章已過期（oe 參數），圖片無法顯示");
+            }
         }
         Matcher url = NOISE_URL.matcher(path);
         while (url.find()) {

@@ -231,6 +231,39 @@ class ImageRankerTest {
     }
 
     @Test
+    void trackingPixelsArePenalizedAsNoise() {
+        String q = "this is fine dog fire";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://sb.scorecardresearch.com/p?c1=2&c2=17519299", "https://www.inverse.com/article/1", "This is Fine dog on fire", "This is Fine dog fire", q),
+                onPage(2, "https://www.facebook.com/tr?id=1&ev=PageView", "https://www.inverse.com/article/1", "This is Fine dog on fire", "This is Fine dog fire", q),
+                top(3, "https://i.kym-cdn.com/photos/images/original/000/001/this-is-fine.jpg", "this is fine dog fire meme", q),
+                onPage(4, "https://cdn.example.test/p/this-is-fine.png", "https://example.test/post", "This is Fine dog", "This is Fine dog fire", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 4, 3, 1, 0), 1, 1);
+
+        List<RankedImage> noise = r.images().stream().filter(RankedImage::isNoise).toList();
+        assertEquals(2, noise.size());
+        assertTrue(noise.stream().allMatch(i -> i.noiseReason().contains("追蹤像素")));
+        assertTrue(r.images().stream().filter(i -> i.candidate().imageUrl().contains("/p/this-is-fine")).noneMatch(RankedImage::isNoise));
+        assertTrue(r.images().indexOf(noise.get(0)) >= 2);
+    }
+
+    @Test
+    void expiredInstagramCdnUrlsArePenalizedAsNoise() {
+        String q = "this is fine dog fire";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://scontent.cdninstagram.com/v/t51.2885-15/1_n.jpg?stp=dst-jpg&oh=00_AY&oe=68D79D21", "https://www.instagram.com/popular/this-is-fine", "This is Fine dog fire", "This is Fine dog fire", q),
+                onPage(2, "https://scontent.cdninstagram.com/v/t51.2885-15/2_n.jpg?stp=dst-jpg&oh=00_AY&oe=FFFFFFFF", "https://www.instagram.com/popular/this-is-fine", "This is Fine dog fire", "This is Fine dog fire", q),
+                top(3, "https://i.kym-cdn.com/photos/images/original/000/001/this-is-fine.jpg", "this is fine dog fire meme", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 3, 2, 1, 0), 1, 1);
+
+        RankedImage expired = r.images().stream().filter(i -> i.candidate().imageUrl().contains("oe=68D79D21")).findFirst().orElseThrow();
+        RankedImage valid = r.images().stream().filter(i -> i.candidate().imageUrl().contains("oe=FFFFFFFF")).findFirst().orElseThrow();
+        assertTrue(expired.isNoise());
+        assertTrue(expired.noiseReason().contains("過期"));
+        assertTrue(!valid.isNoise());
+    }
+
+    @Test
     void cjkParticleStemVariantMatchesMemeWithoutParticle() {
         List<QueryTerm> terms = QueryExpander.expand("發瘋啦 嚴厲斥責");
         QueryTerm first = terms.get(0);
