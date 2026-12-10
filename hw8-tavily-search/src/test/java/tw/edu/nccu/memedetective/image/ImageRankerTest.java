@@ -331,4 +331,14 @@ class ImageRankerTest {
         assertEquals("drake hotline bling meme template full",
                 ImageRanker.filenameText("https://cdn-useast1.kapwing.com/static/templates/drake-hotline-bling-meme-template-XhUViWiPzALbbZs2-full.jpg"));
     }
+
+    @Test
+    void tradAndSimpChineseFoldMatchesCrossScriptMemeDescriptions() {
+        List<QueryTerm> tradTerms = QueryExpander.expand("熊貓頭 崩潰");
+        assertEquals(QueryExpander.EXPANSION_WEIGHT, ImageRanker.matchLevel("熊猫头 崩溃 表情包", tradTerms.get(0)), 1e-6);
+        assertEquals(QueryExpander.EXPANSION_WEIGHT, ImageRanker.matchLevel("熊猫头 崩溃 表情包", tradTerms.get(1)), 1e-6);
+
+        List<QueryTerm> simpTerms = QueryExpander.expand("清明上河图");
+        assertEquals(QueryExpander.EXPANSION_WEIGHT, ImageRanker.matchLevel("清明上河圖 梗圖", simpTerms.get(0)), 1e-6);
+    }
 }

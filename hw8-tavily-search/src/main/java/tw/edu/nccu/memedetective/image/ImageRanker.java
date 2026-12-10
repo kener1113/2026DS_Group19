@@ -226,7 +226,16 @@ public class ImageRanker {
             String hiraText = KeywordCounter.kanaToHiragana(normalizedText);
             if (KeywordCounter.countNormalized(hiraText, hiraTerm) > 0) return QueryExpander.EXPANSION_WEIGHT;
         }
-        // 3. 英文輕量單複數變體（cats ↔ cat、memes ↔ meme、stories ↔ story）
+        // 3. 中文繁簡字形互通（清明上河圖 ↔ 清明上河图、熊貓頭 ↔ 熊猫头、白貓 ↔ 白猫）
+        if (tw.edu.nccu.memedetective.ranking.SitePolicy.HAS_HAN.matcher(q.term()).find()) {
+            String simpTerm = KeywordCounter.foldTradToSimp(q.term());
+            String simpText = KeywordCounter.foldTradToSimp(normalizedText);
+            if ((!simpTerm.equals(q.term()) || !simpText.equals(normalizedText))
+                    && KeywordCounter.countNormalized(simpText, simpTerm) > 0) {
+                return QueryExpander.EXPANSION_WEIGHT;
+            }
+        }
+        // 4. 英文輕量單複數變體（cats ↔ cat、memes ↔ meme、stories ↔ story）
         for (String inflected : englishInflections(q.term())) {
             if (KeywordCounter.countNormalized(normalizedText, inflected) > 0) return QueryExpander.EXPANSION_WEIGHT;
         }

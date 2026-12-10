@@ -45,7 +45,7 @@ final class RelatedTerms {
     /** 單一可點擊的相關搜尋建議：顯示文字、送出查詢字串、簡短來源標記。 */
     public record RelatedSearch(String label, String query, String meta) {}
 
-    private static final List<String> ZH_IMAGE_REFINEMENTS = List.of("原圖", "梗圖", "表情包", "模板", "去背", "出處");
+    private static final List<String> ZH_IMAGE_REFINEMENTS = List.of("原圖", "梗圖", "貼圖", "表情包", "模板", "出處");
     private static final List<String> EN_IMAGE_REFINEMENTS = List.of("template", "original", "blank", "reaction", "meme", "origin");
     private static final List<String> ZH_WEB_REFINEMENTS = List.of("梗圖", "出處", "意思", "由來", "原圖", "懶人包");
     private static final List<String> EN_WEB_REFINEMENTS = List.of("meme", "origin", "meaning", "template", "examples", "explained");
