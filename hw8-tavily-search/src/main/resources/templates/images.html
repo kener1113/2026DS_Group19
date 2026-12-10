@@ -27,6 +27,10 @@
 <td th:text="${t.isExpansion()} ? |相關詞（${t.expandedFrom()}）| : '使用者輸入'"></td><td th:text="${t.baseWeight()}"></td>
 <td th:text="${t.idf() == 0} ? '候選中都沒有' : ${#numbers.formatDecimal(t.idf(), 1, 2)}"></td><td th:text="${#numbers.formatDecimal(t.weight(), 1, 2)}"></td></tr></tbody></table></div>
 <div class="grid">
+<figure th:each="p : ${pinned}" class="card pinned">
+<a th:href="@{/pinned/{n}(n=${p})}" target="_blank" rel="noopener noreferrer"><img th:src="@{/pinned/{n}(n=${p})}" alt="手動置頂圖片"></a>
+<figcaption><span class="rankno">📌</span><span class="badge">手動置頂</span>
+<div class="status">由使用者手動加入，不參與 FinalScore 計分與排名；下方名次照常從 #1 起算。</div></figcaption></figure>
 <figure th:each="r : ${ranking.images()}" class="card" th:classappend="${r.isNoise()} ? 'noise' : ''" th:with="c=${r.candidate()}">
 <a th:href="${c.imageUrl()}" target="_blank" rel="noopener noreferrer"><img th:src="${c.imageUrl()}" loading="lazy" referrerpolicy="no-referrer" th:alt="${c.apiDescription()}" onerror="this.onerror=null;this.classList.add('broken');this.alt='圖片無法載入，請點來源頁查看'"></a>
 <figcaption><span class="rankno" th:text="|#${r.newRank()}|"></span><span class="move" th:text="|原 #${r.baseRank()}${r.rankChange() > 0 ? ' ↑' + r.rankChange() : (r.rankChange() < 0 ? ' ↓' + (-r.rankChange()) : '')}|"></span>
@@ -45,6 +49,10 @@
 </div></th:block>
 
 <div class="grid" th:if="${ranking == null}">
+<figure th:each="p : ${pinned}" class="card pinned">
+<a th:href="@{/pinned/{n}(n=${p})}" target="_blank" rel="noopener noreferrer"><img th:src="@{/pinned/{n}(n=${p})}" alt="手動置頂圖片"></a>
+<figcaption><span class="rankno">📌</span><span class="badge">手動置頂</span>
+<div class="status">由使用者手動加入，不參與 FinalScore 計分與排名；下方名次照常從 #1 起算。</div></figcaption></figure>
 <figure th:each="c : ${result.candidates()}" class="card">
 <a th:href="${c.imageUrl()}" target="_blank" rel="noopener noreferrer"><img th:src="${c.imageUrl()}" loading="lazy" referrerpolicy="no-referrer" th:alt="${c.apiDescription()}" onerror="this.onerror=null;this.classList.add('broken');this.alt='圖片無法載入，請點來源頁查看'"></a>
 <figcaption><span class="rankno" th:text="|#${c.apiRank()}|"></span>

@@ -22,6 +22,9 @@ public class ImageSearchController {
     private final TavilySearchService service;
     private final ImageRanker ranker;
     private final ExecutorService searchExecutor;
+    /** 手動置頂圖片（本機 pinned/ 資料夾）；單元測試直接 new Controller 時為 null，不顯示置頂。 */
+    @Autowired(required = false)
+    private PinnedImages pinnedImages;
 
     public ImageSearchController(TavilySearchService service, ImageRanker ranker) {
         this(service, ranker, BackendExecutors.shared());
@@ -60,6 +63,7 @@ public class ImageSearchController {
             model.addAttribute("error", "λ、μ 必須介於 0 到 10。");
             return "images";
         }
+        model.addAttribute("pinned", pinnedImages == null ? java.util.List.of() : pinnedImages.find(query));
         try {
             String searchQuery = EmojiCatalog.toSearchQuery(query);
             if (!searchQuery.equals(query)) model.addAttribute("emojiQuery", searchQuery);
