@@ -83,6 +83,16 @@ public class ImageRanker {
     }
 
     public ImageRanking rank(ImageSearchResult search, double lambda, double mu, boolean memeFirst) {
+        return rank(search, lambda, mu, memeFirst, false);
+    }
+
+    /** Offline experiment: P + 0.5 × min(verified image-local text, Tavily description coverage). */
+    public ImageRanking rankConservatively(ImageSearchResult search) {
+        return rank(search, DEFAULT_LAMBDA, DEFAULT_MU, false, true);
+    }
+
+    private ImageRanking rank(ImageSearchResult search, double lambda, double mu, boolean memeFirst,
+                              boolean conservative) {
         List<ImageCandidate> candidates = search.candidates();
         Map<String, FetchedPage> pages = fetchSourcePages(candidates);
         int failed = (int) pages.values().stream().filter(p -> !p.ok()).count();
@@ -94,7 +104,7 @@ public class ImageRanker {
         for (ImageCandidate c : candidates) {
             Map<EvidenceField, String> t = new EnumMap<>(EvidenceField.class);
             Map<EvidenceField, String> m = new EnumMap<>(EvidenceField.class);
-            collect(c, pages, t, m, contexts);
+            collect(c, pages, t, m, contexts, !conservative);
             texts.add(t);
             missing.add(m);
         }
@@ -126,6 +136,7 @@ public class ImageRanker {
             List<Evidence> evidence = new ArrayList<>();
             double kSum = 0;
             double v = 0;
+            double imageLocalCoverage = 0;
             boolean hitTopic = false;
             for (EvidenceField f : EvidenceField.values()) {
                 String text = texts.get(i).get(f);
@@ -146,6 +157,9 @@ public class ImageRanker {
                 }
                 double cov = weightSum == 0 ? 0 : hit / weightSum;
                 evidence.add(new Evidence(f, true, text, cov, matched, ""));
+                if (f == EvidenceField.ALT || f == EvidenceField.CAPTION) {
+                    imageLocalCoverage = Math.max(imageLocalCoverage, cov);
+                }
                 if (f == EvidenceField.DESCRIPTION) {
                     v = cov;
                 } else {
@@ -159,6 +173,12 @@ public class ImageRanker {
             // 使用完整分母 9（Proposal 3.5）：避免抓頁失敗僅剩 TITLE 時反拿滿分，也縮小無來源頁頂層圖與網頁圖的結構落差
             double k = fullKWeight == 0 ? 0 : kSum / fullKWeight;
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
+            if (conservative) {
+                double trusted = matchesImageUrl(contexts.get(i), c.imageUrl()) ? imageLocalCoverage : 0;
+                double score = p + 0.5 * Math.min(trusted, v);
+                scored.add(new RankedImage(c, c.apiRank(), 0, p, trusted, v, 0.0, "", 1.0, "", 1.0, score, evidence));
+                continue;
+            }
             // 主題門檻（Topic-Gated Meme Boost）：僅在 memeFirst 啟用且命中主題時給予 M 加分
             MemeSignal meme = (memeFirst && (!hasActiveTopic || hitTopic)) ? memeSignal(c, texts.get(i), ctx) : new MemeSignal(0, "");
             tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), ctx, memeFirst, search.query());
@@ -174,7 +194,7 @@ public class ImageRanker {
         List<RankedImage> diversified = new ArrayList<>(scored.size());
         for (RankedImage r : scored) {
             double decay = 1.0;
-            if (r.candidate().hasSource()) {
+            if (!conservative && r.candidate().hasSource()) {
                 String srcKey = tw.edu.nccu.memedetective.ranking.SiteExplorer.normalize(r.candidate().sourcePageUrl());
                 int nth = pageSeen.merge(srcKey, 1, Integer::sum);
                 if (nth == 2) decay = 0.85;
@@ -193,7 +213,7 @@ public class ImageRanker {
 
         // 5. 首名錨點相似度加權（Top-1 Pseudo-Relevance Feedback）：
         //    以重排第 1 名為心理目標錨點，與其文字／概念越相似的非雜訊候選給予額外加分 S，且嚴格限制不得反超第 1 名
-        List<RankedImage> anchored = applyTop1AnchorBoost(diversified, terms.size());
+        List<RankedImage> anchored = conservative ? diversified : applyTop1AnchorBoost(diversified, terms.size());
 
         List<RankedImage> ranked = new ArrayList<>(anchored.size());
         for (int i = 0; i < anchored.size(); i++) {
@@ -355,6 +375,13 @@ public class ImageRanker {
         return inter / Math.sqrt((double) a.size() * b.size());
     }
 
+    private static boolean matchesImageUrl(ImageContext context, String url) {
+        if (context == null) return false;
+        String key = ImageCandidate.normalize(url);
+        return ImageCandidate.normalize(context.src()).equals(key)
+                || context.extraSrcs().stream().anyMatch(src -> ImageCandidate.normalize(src).equals(key));
+    }
+
     private static final Pattern ASCII_ALPHA = Pattern.compile("[a-z]{3,}");
 
     /**
@@ -422,7 +449,7 @@ public class ImageRanker {
     }
 
     private void collect(ImageCandidate c, Map<String, FetchedPage> pages, Map<EvidenceField, String> t,
-                         Map<EvidenceField, String> m, List<ImageContext> contexts) {
+                         Map<EvidenceField, String> m, List<ImageContext> contexts, boolean dedupeDescription) {
         String file = filenameText(c.imageUrl());
         if (!file.isEmpty()) t.put(EvidenceField.FILENAME, file);
         else m.put(EvidenceField.FILENAME, "網址沒有可讀的檔名");
@@ -455,7 +482,8 @@ public class ImageRanker {
         if (c.apiDescription().isBlank()) {
             m.put(EvidenceField.DESCRIPTION, "Tavily 未提供描述");
         } else {
-            EvidenceField dup = duplicateWebField(c.apiDescription(), t);
+            // 保守模式（Codex 評估版）沿用原定義：V 一律是 Tavily 描述覆蓋率，不做重複判斷，才能與鎖定標記的評估數字一致
+            EvidenceField dup = dedupeDescription ? duplicateWebField(c.apiDescription(), t) : null;
             if (dup != null) {
                 m.put(EvidenceField.DESCRIPTION, "與網頁文字（" + dup.label() + "）重複，不重複計入 V");
             } else {
