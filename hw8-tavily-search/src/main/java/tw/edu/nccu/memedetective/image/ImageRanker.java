@@ -175,8 +175,10 @@ public class ImageRanker {
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
             if (conservative) {
                 double trusted = matchesImageUrl(contexts.get(i), c.imageUrl()) ? imageLocalCoverage : 0;
-                double score = p + 0.5 * Math.min(trusted, v);
-                scored.add(new RankedImage(c, c.apiRank(), 0, p, trusted, v, 0.0, "", 1.0, "", 1.0, score, evidence));
+                // 修正版不用其他雜訊規則，只保留「自動產生的頭像」這一條：這類圖不可能是梗圖，且沒有誤殺風險
+                var avatar = avatarGeneratorPenalty(c);
+                double score = (p + 0.5 * Math.min(trusted, v)) * avatar.factor();
+                scored.add(new RankedImage(c, c.apiRank(), 0, p, trusted, v, 0.0, "", avatar.factor(), avatar.reason(), 1.0, score, evidence));
                 continue;
             }
             // 主題門檻（Topic-Gated Meme Boost）：僅在 memeFirst 啟用且命中主題時給予 M 加分
@@ -559,6 +561,8 @@ public class ImageRanker {
     static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst, String query) {
         String queryLower = query == null ? "" : query.toLowerCase(Locale.ROOT);
+        var avatar = avatarGeneratorPenalty(c);
+        if (avatar.applied()) return avatar;
         var none = tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty.NONE;
         String path;
         try {
@@ -670,6 +674,13 @@ public class ImageRanker {
             }
         }
         return none;
+    }
+
+    static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty avatarGeneratorPenalty(ImageCandidate c) {
+        String host = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                tw.edu.nccu.memedetective.ranking.SitePolicy.AVATAR_GENERATOR_HOSTS, c.imageUrl());
+        return host == null ? tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty.NONE
+                : new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "自動產生的頭像（" + host + "），不是梗圖");
     }
 
     /** 梗圖優先加權信號：來自已知梗圖專門站（+0.25）或文字含梗圖特徵（+0.15）。 */

@@ -233,6 +233,24 @@ class ImageRankerTest {
     }
 
     @Test
+    void generatedAvatarsArePenalizedInBothModes() {
+        // 實測「蛤貓」：dicebear 依亂數種子畫的機器人頭像排在第 2 名
+        String q = "蛤貓";
+        List<ImageCandidate> cs = List.of(
+                top(1, "https://memeprod.ap-south-1.linodeobjects.com/user-template/1.png", "蛤貓", q),
+                top(2, "https://api.dicebear.com/9.x/bottts/png?seed=110899", "", q),
+                top(3, "https://cdn.test/cat.jpg", "", q));
+        var search = new ImageSearchResult(q, cs, 3, 0, 3, 0);
+        for (ImageRanking r : List.of(new ImageRanker(failingPages()).rankConservatively(search),
+                new ImageRanker(failingPages()).rank(search, 1, 1))) {
+            RankedImage avatar = r.images().stream().filter(i -> i.candidate().imageUrl().contains("dicebear")).findFirst().orElseThrow();
+            assertEquals(ImageRanker.NOISE_PENALTY, avatar.noisePenalty(), 1e-9);
+            assertTrue(avatar.noiseReason().contains("dicebear.com"));
+            assertEquals(3, avatar.newRank());
+        }
+    }
+
+    @Test
     void queryWordInImageUrlIsNotTreatedAsInterfaceIcon() {
         // eval c09：查 two buttons 時，網址含 button 的正確模板原本被當按鈕圖示 ×0.25，從第 1 名掉到第 19 名
         String q = "two buttons meme sweating";
