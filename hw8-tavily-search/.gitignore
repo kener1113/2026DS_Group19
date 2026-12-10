@@ -8,3 +8,4 @@ application-local.properties
 *.log
 .DS_Store
 demo-cache/
+pinned/
