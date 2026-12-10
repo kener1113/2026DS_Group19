@@ -33,7 +33,8 @@
 <td th:text="${t.scored} ? ${#numbers.formatDecimal(t.root.score, 1, 2)} : 'Missing'"></td>
 <td th:text="${t.scored} ? ${#numbers.formatDecimal(t.childAverage, 1, 2)} : 'Missing'"></td>
 <td th:text="|${t.okCount()} / ${t.bfsOrder.size()}|"></td></tr></tbody></table></div>
-<details class="site-tree" th:each="t : ${trees}" th:id="'site-' + ${tStat.index}" th:open="${trees.size() == 1}">
+<th:block th:each="t, stat : ${trees}">
+<details class="site-tree" th:id="'site-' + ${stat.index}" th:open="${trees.size() == 1}">
 <summary><h3 th:text="${t.host.isEmpty()} ? ${T(tw.edu.nccu.memedetective.ranking.SiteExplorer).hostOf(t.root.url) ?: #strings.abbreviate(t.root.url, 40)} : ${t.host}"></h3><span class="hint">展開 BFS 樹與各頁計數</span></summary>
 <ul class="notes"><li th:each="n : ${t.notes}" th:text="${n}"></li></ul>
 <div class="table-wrap"><table class="rank tree"><thead><tr><th>深度</th><th>網頁</th><th th:each="k : ${parsedKeywords}" th:text="${k.term()}"></th><th>PageScore</th></tr></thead>
@@ -44,7 +45,20 @@
 <td th:each="m : ${p.matches}" th:text="${m.count()}"></td>
 <td th:if="${p.matches.isEmpty()}" th:each="k : ${parsedKeywords}">—</td>
 <td th:text="${p.fetchStatus != null and p.fetchStatus.name() == 'OK'} ? ${#numbers.formatDecimal(p.score, 1, 2)} : 'Missing'"></td></tr></tbody></table></div>
-</details></section>
+</details>
+<aside class="related-inline" aria-label="相關搜尋"
+       th:if="${relatedBands != null and !relatedBands.isEmpty() and !stat.last and stat.count % relatedBandStep == 0 and (stat.count / relatedBandStep - 1) < relatedBands.size()}"
+       th:with="band=${relatedBands[stat.count / relatedBandStep - 1]}">
+  <div class="related-inline-head"><span class="related-inline-title">相關搜尋</span></div>
+  <div class="related-inline-chips">
+    <a class="chip related-chip" th:each="item : ${band}" th:href="@{/sites(q=${item.query()})}" th:title="${item.meta()}">
+      <span class="related-chip-icon" aria-hidden="true">⌕</span>
+      <span th:text="${item.label()}"></span>
+      <small th:if="${!item.meta().isEmpty()}" th:text="${item.meta()}"></small>
+    </a>
+  </div>
+</aside>
+</th:block></section>
 <section class="related" th:if="${related != null}">
 <div class="result-head"><h2>Stage 4 · 相關關鍵字</h2><span th:text="${relatedFrom}"></span></div>
 <p class="hint">在前段多個網站都出現、在其餘網站較少出現的詞（分數 = 前段網站出現比例 − 其餘網站出現比例；只在一個網站出現的選單文字不算）。點一下用「原查詢＋該詞」再搜尋。</p>

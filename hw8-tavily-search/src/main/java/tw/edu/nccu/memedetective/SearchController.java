@@ -32,7 +32,11 @@ public class SearchController {
     model.addAttribute("emojiQuery", searchQuery);
     model.addAttribute("symbolHintLabel", sq.hintLabel());
    }
-   try { model.addAttribute("results", service.search(searchQuery)); }
+   try {
+    var results = service.search(searchQuery);
+    model.addAttribute("results", results);
+    RelatedTerms.fromSearch(model, query, results);
+   }
    catch (TavilySearchService.SearchException e) { model.addAttribute("error", e.getMessage()); }
   }
   return "index";

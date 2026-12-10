@@ -5,7 +5,7 @@
 <main>
 <section class="hero">
   <h1>描述一張梗圖，<span>找出那一版。</span></h1>
-  <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據與梗圖信號重排：<br>FinalScore = (P + λ·K + μ·V + M) × 雜訊懲罰 × 多樣性衰減。P 是原始順位，K 是來源頁文字證據，V 是圖片描述，M 是梗圖專門站／特徵加權。缺少的證據記為 Missing，不加分。</p>
+  <p class="intro">Tavily（include_images）即時取得候選圖片，再用 Java 依文字證據與梗圖信號重排：<br>FinalScore = (P + λ·K + μ·V + M) × 雜訊懲罰 × 多樣性衰減（預設 λ = 0.4、μ = 0.6）。P 是原始順位，K 是來源頁文字證據（以完整權重 9 計分，未驗證來源頁標題折半），V 是獨立視覺描述（與網頁文字重複時不重複計分），M 是梗圖專門站／特徵加權。缺少的證據記為 Missing，不加分。</p>
 </section>
 <section class="console-section image-console">
 <form action="/images" method="get" id="image-form"><div class="search"><input name="q" type="search" th:value="${q}" maxlength="300" required placeholder="例如：白貓 蛤 七彩背景 梗圖、😭🐱、(╯°□°）╯︵ ┻━┻、QAQ"><button type="submit">找圖片 ↗</button></div>
@@ -27,7 +27,8 @@
 <td th:text="${t.isExpansion()} ? |相關詞（${t.expandedFrom()}）| : '使用者輸入'"></td><td th:text="${t.baseWeight()}"></td>
 <td th:text="${t.idf() == 0} ? '候選中都沒有' : ${#numbers.formatDecimal(t.idf(), 1, 2)}"></td><td th:text="${#numbers.formatDecimal(t.weight(), 1, 2)}"></td></tr></tbody></table></div>
 <div class="grid">
-<figure th:each="r : ${ranking.images()}" class="card" th:classappend="${r.isNoise()} ? 'noise' : ''" th:with="c=${r.candidate()}">
+<th:block th:each="r, stat : ${ranking.images()}" th:with="c=${r.candidate()}">
+<figure class="card" th:classappend="${r.isNoise()} ? 'noise' : ''">
 <a th:href="${c.imageUrl()}" target="_blank" rel="noopener noreferrer"><img th:src="${c.imageUrl()}" loading="lazy" referrerpolicy="no-referrer" th:alt="${c.apiDescription()}" onerror="this.onerror=null;this.classList.add('broken');this.alt='圖片無法載入，請點來源頁查看'"></a>
 <figcaption><span class="rankno" th:text="|#${r.newRank()}|"></span><span class="move" th:text="|原 #${r.baseRank()}${r.rankChange() > 0 ? ' ↑' + r.rankChange() : (r.rankChange() < 0 ? ' ↓' + (-r.rankChange()) : '')}|"></span>
 <span class="badge muted" th:text="${c.origin().name() == 'TOP_LEVEL'} ? 'Tavily 圖片搜尋' : '結果網頁擷取'"></span>
@@ -42,10 +43,29 @@
 <span th:if="${e.present()}" th:text="|${#numbers.formatDecimal(e.coverage(), 1, 2)}${e.matchedTerms().isEmpty() ? '' : '（命中 ' + #strings.listJoin(e.matchedTerms(), '、') + '）'} — ${#strings.abbreviate(e.text(), 90)}|"></span>
 <span th:unless="${e.present()}" class="missing" th:text="|Missing（${e.missingReason()}）|"></span></li></ul></details>
 </figcaption></figure>
+<aside class="related-inline related-inline-grid" aria-label="相關搜尋"
+       th:if="${relatedBands != null and !relatedBands.isEmpty() and ((stat.count % relatedBandStep == 0 and (stat.count / relatedBandStep - 1) < relatedBands.size()) or (stat.last and stat.count < relatedBandStep))}"
+       th:with="bandIdx=${stat.count < relatedBandStep ? 0 : (stat.count / relatedBandStep - 1)}, band=${relatedBands[bandIdx]}">
+  <div class="related-inline-head">
+    <span class="related-inline-title">相關搜尋</span>
+    <a class="related-inline-more" th:href="@{/search(q=${q})}">查看網頁線索 ↗</a>
+  </div>
+  <div class="related-inline-chips">
+    <a class="chip related-chip" th:each="item : ${band}"
+       th:href="@{/images(q=${item.query()}, rerank=${rerank}, memeFirst=${memeFirst}, lambda=${lambda}, mu=${mu})}"
+       th:title="${item.meta()}">
+      <span class="related-chip-icon" aria-hidden="true">⌕</span>
+      <span th:text="${item.label()}"></span>
+      <small th:if="${!item.meta().isEmpty()}" th:text="${item.meta()}"></small>
+    </a>
+  </div>
+</aside>
+</th:block>
 </div></th:block>
 
 <div class="grid" th:if="${ranking == null}">
-<figure th:each="c : ${result.candidates()}" class="card">
+<th:block th:each="c, stat : ${result.candidates()}">
+<figure class="card">
 <a th:href="${c.imageUrl()}" target="_blank" rel="noopener noreferrer"><img th:src="${c.imageUrl()}" loading="lazy" referrerpolicy="no-referrer" th:alt="${c.apiDescription()}" onerror="this.onerror=null;this.classList.add('broken');this.alt='圖片無法載入，請點來源頁查看'"></a>
 <figcaption><span class="rankno" th:text="|#${c.apiRank()}|"></span>
 <span class="badge muted" th:text="${c.origin().name() == 'TOP_LEVEL'} ? 'Tavily 圖片搜尋' : '結果網頁擷取'"></span>
@@ -53,6 +73,24 @@
 <div class="url" th:text="${c.sourcePageUrl()}"></div></th:block>
 <div class="status" th:unless="${c.hasSource()}">來源頁：Missing（Tavily 未提供）</div>
 <p class="desc" th:if="${!c.apiDescription().isEmpty()}" th:text="|Tavily 描述（非網頁原文）：${c.apiDescription()}|"></p></figcaption></figure>
+<aside class="related-inline related-inline-grid" aria-label="相關搜尋"
+       th:if="${relatedBands != null and !relatedBands.isEmpty() and ((stat.count % relatedBandStep == 0 and (stat.count / relatedBandStep - 1) < relatedBands.size()) or (stat.last and stat.count < relatedBandStep))}"
+       th:with="bandIdx=${stat.count < relatedBandStep ? 0 : (stat.count / relatedBandStep - 1)}, band=${relatedBands[bandIdx]}">
+  <div class="related-inline-head">
+    <span class="related-inline-title">相關搜尋</span>
+    <a class="related-inline-more" th:href="@{/search(q=${q})}">查看網頁線索 ↗</a>
+  </div>
+  <div class="related-inline-chips">
+    <a class="chip related-chip" th:each="item : ${band}"
+       th:href="@{/images(q=${item.query()}, rerank=${rerank}, memeFirst=${memeFirst}, lambda=${lambda}, mu=${mu})}"
+       th:title="${item.meta()}">
+      <span class="related-chip-icon" aria-hidden="true">⌕</span>
+      <span th:text="${item.label()}"></span>
+      <small th:if="${!item.meta().isEmpty()}" th:text="${item.meta()}"></small>
+    </a>
+  </div>
+</aside>
+</th:block>
 </div></section>
 </main><footer><span>MemeDetective / Images</span><span><a href="/pages">Page Ranking</a> · <a href="/sites">Site Ranking</a> · <a href="/">搜尋</a></span></footer>
 <script src="/cosmic.js"></script>

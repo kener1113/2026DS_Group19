@@ -195,6 +195,46 @@ class ImageSearchTest {
         MockMvcBuilders.webAppContextSetup(context).build()
                 .perform(get("/images").param("q", "nothing"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("沒有找到圖片")));
+                .andExpect(content().string(containsString("沒有找到圖片")))
+                .andExpect(content().string(not(containsString("related-inline"))));
+    }
+
+    @Test
+    void imagesInsertInlineRelatedSearchBandsEverySixCardsInBothModes() throws Exception {
+        when(html.fetch(org.mockito.ArgumentMatchers.anyString())).thenAnswer(i -> tw.edu.nccu.memedetective.ranking.FetchedPage
+                .failure(i.getArgument(0), tw.edu.nccu.memedetective.ranking.FetchStatus.HTTP_ERROR, 403, "403"));
+        List<ImageCandidate> twelve = new java.util.ArrayList<>();
+        for (int i = 1; i <= 12; i++) {
+            twelve.add(new ImageCandidate(
+                    "https://cdn" + i + ".test/meme-" + i + ".jpg",
+                    "https://site" + i + ".test/post/" + i,
+                    "This Is Fine burning room dog comic #" + i,
+                    "burning room dog drinking coffee #" + i,
+                    i, i, "this is fine", ImageCandidate.Origin.RESULT_PAGE));
+        }
+        ImageSearchResult res = new ImageSearchResult("this is fine", twelve, 12, 12, 0, 0);
+        when(mocked.searchImages("this is fine", ImageSearchController.MAX_RESULTS)).thenReturn(res);
+        when(mocked.searchImages("this is fine meme", ImageSearchController.MAX_RESULTS)).thenReturn(res);
+
+        // 重排模式：12 張圖每 6 張下方插入 1 組滿寬相關搜尋列，共 2 組
+        String reranked = MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/images").param("q", "this is fine").param("memeFirst", "false"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("related-inline-grid")))
+                .andExpect(content().string(containsString("burning room")))
+                .andReturn().getResponse().getContentAsString();
+        int b1 = reranked.indexOf("related-inline-grid");
+        int b2 = reranked.indexOf("related-inline-grid", b1 + 1);
+        assertTrue(b1 > 0 && b2 > b1, "12 張圖片應於第 6 與第 12 張後各插入一組相關搜尋");
+
+        // 原始順位模式同樣支援每 6 張穿插相關搜尋
+        String raw = MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/images").param("q", "this is fine").param("rerank", "false").param("memeFirst", "false"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("related-inline-grid")))
+                .andReturn().getResponse().getContentAsString();
+        int r1 = raw.indexOf("related-inline-grid");
+        int r2 = raw.indexOf("related-inline-grid", r1 + 1);
+        assertTrue(r1 > 0 && r2 > r1, "API 原始順位模式也應每 6 張插入相關搜尋");
     }
 }

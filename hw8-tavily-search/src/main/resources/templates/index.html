@@ -37,7 +37,24 @@
     <a class="rank-link" th:unless="${results.isEmpty()}" th:href="@{/sites(q=${q})}">探索前 5 個網站並依 SiteScore 重新排名 →</a>
     <a class="rank-link" th:href="@{/images(q=${q})}">用同樣的描述找圖片候選 →</a>
     <div class="notice" th:if="${results.isEmpty()}"><h3>沒有找到結果</h3><p>換個關鍵字或縮短搜尋內容，再試一次吧。</p></div>
-    <article th:each="result : ${results}"><p class="url" th:text="${result.url}"></p><h3><a th:href="${result.url}" th:text="${result.title}" target="_blank" rel="noopener noreferrer"></a></h3><p class="summary" th:text="${result.content}"></p></article>
+    <th:block th:each="result, stat : ${results}">
+      <article><p class="url" th:text="${result.url}"></p><h3><a th:href="${result.url}" th:text="${result.title}" target="_blank" rel="noopener noreferrer"></a></h3><p class="summary" th:text="${result.content}"></p></article>
+      <aside class="related-inline" aria-label="相關搜尋"
+             th:if="${relatedBands != null and !relatedBands.isEmpty() and ((stat.count % relatedBandStep == 0 and (stat.count / relatedBandStep - 1) < relatedBands.size()) or (stat.last and stat.count < relatedBandStep))}"
+             th:with="bandIdx=${stat.count < relatedBandStep ? 0 : (stat.count / relatedBandStep - 1)}, band=${relatedBands[bandIdx]}">
+        <div class="related-inline-head">
+          <span class="related-inline-title">相關搜尋</span>
+          <a class="related-inline-more" th:href="@{/images(q=${q})}">改看圖片結果 ↗</a>
+        </div>
+        <div class="related-inline-chips">
+          <a class="chip related-chip" th:each="item : ${band}" th:href="@{/search(q=${item.query()})}" th:title="${item.meta()}">
+            <span class="related-chip-icon" aria-hidden="true">⌕</span>
+            <span th:text="${item.label()}"></span>
+            <small th:if="${!item.meta().isEmpty()}" th:text="${item.meta()}"></small>
+          </a>
+        </div>
+      </aside>
+    </th:block>
   </section>
 </main>
 <footer th:if="${showSearchPage}"><span>MemeDetective</span><span>Tavily · HW8</span></footer>

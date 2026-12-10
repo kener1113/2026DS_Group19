@@ -136,4 +136,34 @@ class PageRankingPageTest {
         org.junit.jupiter.api.Assertions.assertTrue(body.indexOf("memes.tw", tbody) < body.indexOf("moe.edu.tw", tbody),
                 "梗圖網站應排在成語典前面");
     }
+
+    @Test
+    void pagesInsertsInlineRelatedRowAfterFourthPage() throws Exception {
+        List<TavilySearchService.Result> five = List.of(
+                new TavilySearchService.Result("1", "https://p1.test/", ""),
+                new TavilySearchService.Result("2", "https://p2.test/", ""),
+                new TavilySearchService.Result("3", "https://p3.test/", ""),
+                new TavilySearchService.Result("4", "https://p4.test/", ""),
+                new TavilySearchService.Result("5", "https://p5.test/", ""));
+        when(search.search("this is fine")).thenReturn(five);
+        when(html.fetch(ArgumentMatchers.anyString())).thenAnswer(inv -> {
+            String u = inv.getArgument(0);
+            String text = switch (u) {
+                case "https://p1.test/" -> "fine fine fine dog burning room kc green";
+                case "https://p2.test/" -> "fine fine dog burning room gunshow";
+                case "https://p3.test/" -> "fine burning room kc green";
+                case "https://p4.test/" -> "fine weather report";
+                default -> "fine random footer";
+            };
+            return new FetchedPage(u, u, FetchStatus.OK, 200, u, text, "");
+        });
+        String body = mvc().perform(get("/pages").param("q", "this is fine").param("memeFirst", "false"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("related-inline-row")))
+                .andReturn().getResponse().getContentAsString();
+        int tbody = body.indexOf("<tbody>");
+        int inlineRow = body.indexOf("related-inline-row", tbody);
+        org.junit.jupiter.api.Assertions.assertTrue(inlineRow > body.indexOf("p4.test", tbody)
+                && inlineRow < body.indexOf("p5.test", tbody), "5 筆網頁結果時應在第 4 與第 5 筆之間插入內嵌相關搜尋列");
+    }
 }

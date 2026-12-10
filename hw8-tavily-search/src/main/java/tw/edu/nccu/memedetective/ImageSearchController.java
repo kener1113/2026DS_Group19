@@ -108,7 +108,9 @@ public class ImageSearchController {
                         result.resultsWithImages(), result.topLevelImages(), result.skippedUnsafeUrls(), result.resultPages());
             }
             model.addAttribute("result", result);
-            if (doRerank) model.addAttribute("ranking", ranker.rank(result, l, m, doMemeFirst));
+            tw.edu.nccu.memedetective.image.ImageRanking ranking = doRerank ? ranker.rank(result, l, m, doMemeFirst) : null;
+            if (ranking != null) model.addAttribute("ranking", ranking);
+            RelatedTerms.fromImages(model, query, result, ranking);
         } catch (TavilySearchService.SearchException e) {
             model.addAttribute("error", e.getMessage());
         }
