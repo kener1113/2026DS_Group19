@@ -2048,6 +2048,7 @@
     }
 
     turnBy(deltaRad) {
+      this._dockRevealUntil = performance.now() + 2600;
       if (this.transitionLock) return;
       this.velY = 0;
       const base = this.targetRotY != null ? this.targetRotY : this.rotY;
@@ -3094,6 +3095,10 @@
           const orbitCy = this.h - (isNarrow ? 88 : 98);
           const padX = isNarrow ? 64 : 88;
           const padY = 42;
+          // 卡片轉到內容區（搜尋結果、表單）上方時淡出並讓滑鼠穿透；按 ◀ ▶ 或滑到控制鈕上時暫時完整顯示
+          const revealDock = performance.now() < (this._dockRevealUntil || 0) || this.satEls.some(it => it.hovered);
+          if (!this._contentEls) this._contentEls = document.querySelectorAll('main > section');
+          const contentRects = revealDock ? [] : Array.from(this._contentEls, el => el.getBoundingClientRect());
           for (const item of this.satEls) {
             const isTarget = !!(this.transitionLock && this.transitionLock.item === item);
             const isOtherLocked = !!(this.transitionLock && this.transitionLock.item !== item);
@@ -3124,6 +3129,13 @@
               op *= (1 - lockProgress * 0.75);
               cardScale *= (1 - lockProgress * 0.10);
             }
+
+            const hw = 80 * cardScale, hh = 32 * cardScale;
+            const coversContent = !isTarget && !this.transitionLock && contentRects.some(r =>
+              cxCard + hw > r.left && cxCard - hw < r.right && cyCard + hh > r.top && cyCard - hh < r.bottom);
+            item.contentFade = (item.contentFade == null ? 1 : item.contentFade) + ((coversContent ? 0.12 : 1) - (item.contentFade == null ? 1 : item.contentFade)) * 0.18;
+            op *= item.contentFade;
+            item.el.style.pointerEvents = coversContent ? 'none' : '';
 
             item.el.style.transform =
               `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) perspective(900px) rotateY(${yaw.toFixed(1)}deg) rotateX(${pitch.toFixed(1)}deg) scale(${cardScale.toFixed(3)})`;
@@ -4336,6 +4348,12 @@
           horizonCosmos.turnBy(Number(btn.dataset.turnHorizon) * (Math.PI / 2));
         });
       });
+      const turnControls = document.querySelector('.horizon-turn-controls');
+      if (turnControls) {
+        turnControls.addEventListener('pointerenter', () => { horizonCosmos._dockRevealUntil = Infinity; });
+        turnControls.addEventListener('pointerleave', () => { horizonCosmos._dockRevealUntil = performance.now() + 1800; });
+        turnControls.addEventListener('focusin', () => { horizonCosmos._dockRevealUntil = performance.now() + 4000; });
+      }
     }
 
     const inlineCanvas = document.getElementById('orbital-globe-inline');

@@ -63,7 +63,9 @@ public final class SitePolicy {
             "larousse.fr", "dle.rae.es", "duden.de", "gramota.ru",
             "bab.la", "tatoeba.org", "wordreference.com",
             "tw.dictionary.search.yahoo.com", "hk.dictionary.search.yahoo.com",
-            "kknews.cc", "read01.com");
+            "kknews.cc", "read01.com",
+            "newton.com.tw", "jendow.com.tw", "themoviedb.org", "imdb.com",
+            "mzi8.com", "yw11.com", "qmw.cn");
 
     public static final Set<String> NOVEL_HOSTS = Set.of(
             "qidian.com", "jjwxc.net", "fanqienovel.com", "penana.com", "kadokado.com.tw",
@@ -105,7 +107,7 @@ public final class SitePolicy {
                     + "|ミーム|ネタ画像|コラ画像|クソコラ"
                     + "|밈|짤방|(?<![\\p{IsHangul}])짤(?![\\p{IsHangul}]{2,})");
     public static final Pattern DICTIONARY_TEXT = Pattern.compile(
-            "(?i)國語辭典|成語典|成語辭典|萌典|漢典|教育百科|維基詞典|維基百科|wikipedia|康熙字典|筆順|部首|釋義|近義詞|反義詞|造句|字典|辭典|詞典|雙語例句|英文翻譯|英譯|中譯|英文怎麼說|翻譯|文化百科|傳統文化"
+            "(?i)國語辭典|成語典|成語辭典|萌典|漢典|教育百科|百科全書|百科知識|維基詞典|維基百科|wikipedia|名字的(?:含[义義]|寓意)|姓名學|姓名测试|康熙字典|筆順|部首|釋義|近義詞|反義詞|造句|字典|辭典|詞典|雙語例句|英文翻譯|英譯|中譯|英文怎麼說|翻譯|文化百科|傳統文化"
                     + "|\\b(dictionary|definitions?|meaning of|synonyms|dictionnaire|d[eé]finitions?|diccionario|definici[oó]n|w[oö]rterbuch|bedeutung)\\b"
                     + "|(?<![\\p{L}\\p{N}])словарь(?![\\p{L}\\p{N}])"
                     + "|辞書|辞典|国語辞典|意味や使い方|국어사전|사전|뜻");

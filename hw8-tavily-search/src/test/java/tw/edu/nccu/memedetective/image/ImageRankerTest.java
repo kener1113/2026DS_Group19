@@ -264,6 +264,22 @@ class ImageRankerTest {
     }
 
     @Test
+    void nameMeaningEncyclopediaMovieDbAndSiteChromeArePenalized() {
+        String q = "郁方";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://www.mzi8.com/rundata/mzi8/772/fa74369b", "https://mzi8.com/ceshi/mz_1.html", "郁方的含义- 郁方名字的寓意-名字吧", "郁方", q),
+                onPage(2, "https://www.newton.com.tw/img/d/e8d/abc.jpg", "https://newton.com.tw/wiki/1", "郁方:演藝經歷,主要作品_中文百科全書", "郁方", q),
+                onPage(3, "https://image.tmdb.org/t/p/w500/7fX.jpg", "https://www.themoviedb.org/person/1637223", "郁方 — The Movie Database (TMDB)", "郁方", q),
+                onPage(4, "https://www.mirrordaily.news/images-next/default-image.png", "https://example.test/tag/1", "郁方 - 鏡報", "郁方", q),
+                onPage(5, "https://static.example.test/web/layout/img/index.jpg", "https://example.test/tag/2", "郁方相關新聞", "郁方", q),
+                top(6, "https://memeprod.ap-south-1.linodeobjects.com/user-meme/777.jpg", "郁方 梗圖", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 6, 5, 1, 0), 1, 1);
+
+        assertEquals("https://memeprod.ap-south-1.linodeobjects.com/user-meme/777.jpg", r.images().get(0).candidate().imageUrl());
+        assertEquals(5, r.images().stream().filter(RankedImage::isNoise).count());
+    }
+
+    @Test
     void cjkParticleStemVariantMatchesMemeWithoutParticle() {
         List<QueryTerm> terms = QueryExpander.expand("發瘋啦 嚴厲斥責");
         QueryTerm first = terms.get(0);

@@ -51,7 +51,7 @@ public class ImageRanker {
     static final int MIN_K_WEIGHT_DENOM = 3;
 
     private static final Pattern NOISE_URL = Pattern.compile(
-            "(?i)(logo|avatar|favicon|sprite|badge|emoji|icon|button|spinner|placeholder|noface|nsfw|spacer|blank|transparent|profile[_-]?(pic|image|photo))");
+            "(?i)(logo|avatar|favicon|sprite|badge|emoji|icon|button|spinner|placeholder|noface|nsfw|spacer|blank|transparent|profile[_-]?(pic|image|photo)|default[_-]?image|contactus|loading\\.gif|/menu\\.(?:png|gif|svg)|/footer/|/layout/img/)");
     /** Know Your Meme 把每個條目的主圖放在 /entries/icons/ 底下，這裡的 icon 不是介面圖示。 */
     private static final Pattern NOT_REALLY_ICON = Pattern.compile("(?i)/entries/icons/");
     private static final Pattern NOISE_TEXT = Pattern.compile("(?i)\\b(logo|avatar|icon|profile picture)\\b|頭像|標誌|圖示|商標");
@@ -399,7 +399,7 @@ public class ImageRanker {
         String dictHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
                 tw.edu.nccu.memedetective.ranking.SitePolicy.DICTIONARY_HOSTS, c.sourcePageUrl(), c.imageUrl());
         if (dictHost != null) {
-            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "翻譯／字典／百科網站（" + dictHost + "），非梗圖");
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "翻譯／字典／百科／人物資料庫網站（" + dictHost + "），非梗圖");
         }
         String shopHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
                 tw.edu.nccu.memedetective.ranking.SitePolicy.SHOP_CLIPART_HOSTS, c.sourcePageUrl(), c.imageUrl());
