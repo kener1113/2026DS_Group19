@@ -25,30 +25,34 @@ import tw.edu.nccu.memedetective.ranking.ImageContext;
 import tw.edu.nccu.memedetective.ranking.KeywordCounter;
 
 /**
- * Stage 3 圖片重排：FinalScore = (P + λ·K + μ·V) × noisePenalty。
+ * Stage 3 圖片重排：FinalScore = (P + λ·K + μ·V + M) × noisePenalty × diversityDecay。
  *
  * <ul>
- *   <li>P = 1 / log₂(baseRank + 1)：保留 API 原始順位當基準。</li>
- *   <li>K：網頁文字證據（來源頁標題、alt、caption、附近文字、檔名）的加權覆蓋率，見 {@link EvidenceField}。</li>
- *   <li>V：Tavily 依圖片內容產生的描述的覆蓋率（取代尚未實作的 OCR 分數 O）。</li>
+ *   <li>P = 1 / log₂(baseRank + 1)：保留 API 原始順位當主要錨點。</li>
+ *   <li>K：網頁文字證據（來源頁標題、alt、caption、附近文字、檔名）以完整權重總和 9 加權計算（見 {@link EvidenceField}），
+ *       避免缺少欄位時縮小分母導致單一標題膨脹；若來源頁抓取失敗或網頁中找不到該圖（未驗證），頁面層級 TITLE 折半計入（×0.5）。</li>
+ *   <li>V：Tavily 依圖片內容產生的獨立視覺描述覆蓋率（取代尚未實作的 OCR 分數 O）；
+ *       若與網頁既有文字（TITLE／ALT／CAPTION／NEARBY）完全重複則不重複計入 V，避免網頁圖雙重加分。</li>
  *   <li>查詢以「概念」計分（見 {@link QueryTerm}）：w(c) = baseWeight × IDF，IDF = ln(1 + N / df)，
  *       df 為證據含有該概念任一寫法的候選數。候選中都找不到的概念（df = 0）無法區分候選，不放進分母。</li>
  *   <li>coverage(F) = Σ w(c)·level(c, F) / Σ w(c)；level 為 1（主要寫法）、0.5（只有翻譯或同義寫法）或 0。
  *       欄位不存在或讀不到時記為 Missing，不加分。</li>
  *   <li>疑似 logo、頭像、圖示或小圖的候選乘上 noisePenalty（預設 0.25），保留在結果中並標示原因。</li>
  * </ul>
- * 所有係數都是本組的初始設計，需要用固定測試案例驗證，不代表最佳值。
+ * 預設係數採 Proposal 3.5 的保守比例（λ = 0.4、μ = 0.6），讓原始順位 P 與視覺描述 V 主導，
+ * 避免無來源頁的頂層目標圖因缺少網頁標題而被後排網頁附圖反超。
  */
 @Service
 public class ImageRanker {
-    public static final double DEFAULT_LAMBDA = 1.0;
-    public static final double DEFAULT_MU = 1.0;
+    public static final double DEFAULT_LAMBDA = 0.4;
+    public static final double DEFAULT_MU = 0.6;
     public static final double NOISE_PENALTY = 0.25;
     public static final double MEME_SITE_BOOST = 0.25;
     public static final double MEME_TEXT_BOOST = 0.15;
+    /** 來源頁抓取失敗或 DOM 找不到該圖時，頁面層級 TITLE 的折衷係數（避免未驗證標題拉高無關附圖）。 */
+    static final double UNVERIFIED_TITLE_FACTOR = 0.5;
     static final int MAX_SOURCE_PAGES = 10;
     static final int SMALL_IMAGE_PX = 100;
-    static final int MIN_K_WEIGHT_DENOM = 3;
 
     private static final Pattern NOISE_URL = Pattern.compile(
             "(?i)(logo|avatar|favicon|sprite|badge|emoji|icon|button|spinner|placeholder|noface|nsfw|spacer|blank|transparent|profile[_-]?(pic|image|photo))");
@@ -110,12 +114,13 @@ public class ImageRanker {
         boolean hasActiveTopic = terms.stream().anyMatch(t -> !QueryExpander.isGenreTerm(t.term()) && t.weight() > 0);
 
         // 3. 計分
+        final double fullKWeight = EvidenceField.kWeightSum();
         List<RankedImage> scored = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             ImageCandidate c = candidates.get(i);
+            ImageContext ctx = contexts.get(i);
             List<Evidence> evidence = new ArrayList<>();
             double kSum = 0;
-            int presentKWeight = 0;
             double v = 0;
             boolean hitTopic = false;
             for (EvidenceField f : EvidenceField.values()) {
@@ -137,18 +142,22 @@ public class ImageRanker {
                 }
                 double cov = weightSum == 0 ? 0 : hit / weightSum;
                 evidence.add(new Evidence(f, true, text, cov, matched, ""));
-                if (f == EvidenceField.DESCRIPTION) v = cov;
-                else {
-                    kSum += f.kWeight() * cov;
-                    presentKWeight += f.kWeight();
+                if (f == EvidenceField.DESCRIPTION) {
+                    v = cov;
+                } else {
+                    double fieldWeight = f.kWeight();
+                    if (f == EvidenceField.TITLE && ctx == null) {
+                        fieldWeight *= UNVERIFIED_TITLE_FACTOR;
+                    }
+                    kSum += fieldWeight * cov;
                 }
             }
-            // 平滑分母：缺少來源頁時不硬除以 9（避免頂層圖被過度懲罰），但至少除以 3 防止單靠檔名就拿滿分
-            double k = presentKWeight == 0 ? 0 : kSum / Math.max(presentKWeight, MIN_K_WEIGHT_DENOM);
+            // 使用完整分母 9（Proposal 3.5）：避免抓頁失敗僅剩 TITLE 時反拿滿分，也縮小無來源頁頂層圖與網頁圖的結構落差
+            double k = fullKWeight == 0 ? 0 : kSum / fullKWeight;
             double p = 1.0 / (Math.log(c.apiRank() + 1) / Math.log(2));
             // 主題門檻（Topic-Gated Meme Boost）：僅在 memeFirst 啟用且命中主題時給予 M 加分
-            MemeSignal meme = (memeFirst && (!hasActiveTopic || hitTopic)) ? memeSignal(c, texts.get(i)) : new MemeSignal(0, "");
-            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), contexts.get(i), memeFirst);
+            MemeSignal meme = (memeFirst && (!hasActiveTopic || hitTopic)) ? memeSignal(c, texts.get(i), ctx) : new MemeSignal(0, "");
+            tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noise = noisePenalty(c, texts.get(i), ctx, memeFirst, search.query());
             double penalty = noise.factor();
             double fin = (p + lambda * k + mu * v + meme.boost()) * penalty;
             scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise.reason(), 1.0, fin, evidence));
@@ -246,8 +255,6 @@ public class ImageRanker {
 
     private void collect(ImageCandidate c, Map<String, FetchedPage> pages, Map<EvidenceField, String> t,
                          Map<EvidenceField, String> m, List<ImageContext> contexts) {
-        if (!c.apiDescription().isBlank()) t.put(EvidenceField.DESCRIPTION, c.apiDescription());
-        else m.put(EvidenceField.DESCRIPTION, "Tavily 未提供描述");
         String file = filenameText(c.imageUrl());
         if (!file.isEmpty()) t.put(EvidenceField.FILENAME, file);
         else m.put(EvidenceField.FILENAME, "網址沒有可讀的檔名");
@@ -276,7 +283,28 @@ public class ImageRanker {
                 putOrMissing(t, m, EvidenceField.NEARBY, ctx.nearby(), "圖片附近沒有文字");
             }
         }
+        // Tavily 對網頁附圖常直接回傳 alt／title 原文；若與已納入 K 的網頁欄位完全相同，不再重複計入視覺描述 V
+        if (c.apiDescription().isBlank()) {
+            m.put(EvidenceField.DESCRIPTION, "Tavily 未提供描述");
+        } else {
+            EvidenceField dup = duplicateWebField(c.apiDescription(), t);
+            if (dup != null) {
+                m.put(EvidenceField.DESCRIPTION, "與網頁文字（" + dup.label() + "）重複，不重複計入 V");
+            } else {
+                t.put(EvidenceField.DESCRIPTION, c.apiDescription());
+            }
+        }
         contexts.add(ctx);
+    }
+
+    private static EvidenceField duplicateWebField(String description, Map<EvidenceField, String> t) {
+        String normDesc = KeywordCounter.normalize(description);
+        if (normDesc.isEmpty()) return null;
+        for (EvidenceField f : List.of(EvidenceField.TITLE, EvidenceField.ALT, EvidenceField.CAPTION, EvidenceField.NEARBY)) {
+            String web = t.get(f);
+            if (web != null && normDesc.equals(KeywordCounter.normalize(web))) return f;
+        }
+        return null;
     }
 
     private static void putOrMissing(Map<EvidenceField, String> t, Map<EvidenceField, String> m,
@@ -320,11 +348,21 @@ public class ImageRanker {
      */
     static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx) {
-        return noisePenalty(c, texts, ctx, true);
+        return noisePenalty(c, texts, ctx, true, "");
     }
 
     static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
             ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst) {
+        return noisePenalty(c, texts, ctx, memeFirst, "");
+    }
+
+    /**
+     * @param query 使用者查詢；網址裡的雜訊字（如 button、emoji、icon）若正是查詢要找的東西，就不當成介面圖示。
+     *              例：查「two buttons meme」時，two-buttons-meme-template.webp 不是按鈕圖示。
+     */
+    static tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty noisePenalty(
+            ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx, boolean memeFirst, String query) {
+        String queryLower = query == null ? "" : query.toLowerCase(Locale.ROOT);
         var none = tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty.NONE;
         String path;
         try {
@@ -336,6 +374,7 @@ public class ImageRanker {
         Matcher url = NOISE_URL.matcher(path);
         while (url.find()) {
             if (url.group(1).equalsIgnoreCase("icon") && NOT_REALLY_ICON.matcher(path).find()) continue;
+            if (queryLower.contains(url.group(1).toLowerCase(Locale.ROOT))) continue;
             return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                     NOISE_PENALTY, "網址含「" + url.group(1) + "」，疑似 logo／頭像／圖示／佔位圖");
         }
@@ -349,6 +388,9 @@ public class ImageRanker {
         }
         for (EvidenceField f : List.of(EvidenceField.DESCRIPTION, EvidenceField.ALT)) {
             String text = texts.get(f);
+            if (text == null && f == EvidenceField.DESCRIPTION && !c.apiDescription().isBlank()) {
+                text = c.apiDescription();
+            }
             if (text == null) continue;
             Matcher tm = NOISE_TEXT.matcher(text);
             if (tm.find()) {
@@ -417,8 +459,9 @@ public class ImageRanker {
                             tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_PENALTY, f.label() + "含「" + nm.group() + "」，疑似小說／書城而非梗圖");
                 }
             }
-            String newsHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
-                    tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_HOSTS, c.sourcePageUrl(), c.imageUrl());
+            // 只有「來源頁是新聞報導」才視為新聞配圖；無來源頁的頂層圖片只是剛好託管在新聞 CDN 上時不予降權
+            String newsHost = c.hasSource() ? tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
+                    tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_HOSTS, c.sourcePageUrl()) : null;
             if (newsHost != null) {
                 return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                         tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_PENALTY, "新聞媒體配圖（" + newsHost + "），非梗圖");
@@ -437,15 +480,25 @@ public class ImageRanker {
     record MemeSignal(double boost, String reason) {}
 
     static MemeSignal memeSignal(ImageCandidate c, Map<EvidenceField, String> texts) {
+        return memeSignal(c, texts, null);
+    }
+
+    static MemeSignal memeSignal(ImageCandidate c, Map<EvidenceField, String> texts, ImageContext ctx) {
         double boost = 0;
         List<String> reasons = new ArrayList<>();
+        // 圖片本身託管於梗圖專門站一律認列；來源頁網域則需確實於網頁 DOM 找到該圖，避免站上追蹤像素或第三方廣告誤拿加分
         String memeHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(
-                tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_HOSTS, c.sourcePageUrl(), c.imageUrl());
+                tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_HOSTS,
+                ctx != null ? new String[] {c.sourcePageUrl(), c.imageUrl()} : new String[] {c.imageUrl()});
         if (memeHost != null) {
             boost += MEME_SITE_BOOST;
             reasons.add("梗圖專門站 " + memeHost);
         }
-        for (EvidenceField f : List.of(EvidenceField.DESCRIPTION, EvidenceField.TITLE, EvidenceField.ALT, EvidenceField.FILENAME)) {
+        // 未在來源頁 DOM 驗證圖片時，不單憑頁面標題發放梗圖文字加分
+        List<EvidenceField> textFields = ctx != null
+                ? List.of(EvidenceField.DESCRIPTION, EvidenceField.TITLE, EvidenceField.ALT, EvidenceField.FILENAME)
+                : List.of(EvidenceField.DESCRIPTION, EvidenceField.ALT, EvidenceField.FILENAME);
+        for (EvidenceField f : textFields) {
             String text = texts.get(f);
             if (text == null) continue;
             Matcher m = tw.edu.nccu.memedetective.ranking.SitePolicy.MEME_FEATURE_TEXT.matcher(text);
@@ -544,8 +597,36 @@ public class ImageRanker {
         return (hasLower && hasUpper && hasDigit) || (len >= 16 && caseSwitches >= 5);
     }
 
+    private static final Pattern CAMEL_CASE_WORD = Pattern.compile("[A-Z][a-z]*|[a-z]+");
+    private static final Pattern PURE_ASCII_LETTERS = Pattern.compile("[A-Za-z]+");
+
+    /** 判斷純英文字母 token 是否為可讀的駝峰檔名（如 SuccessKid、WomanYellingAtACat），並拆成單字。 */
+    private static List<String> splitReadableCamelCase(String tok) {
+        if (tok.length() < 4 || !PURE_ASCII_LETTERS.matcher(tok).matches()) return List.of();
+        boolean hasUpper = false, hasLower = false;
+        for (int i = 0; i < tok.length(); i++) {
+            char c = tok.charAt(i);
+            if (c >= 'A' && c <= 'Z') hasUpper = true;
+            else hasLower = true;
+        }
+        if (!hasUpper || !hasLower) return List.of();
+        List<String> parts = new ArrayList<>();
+        Matcher m = CAMEL_CASE_WORD.matcher(tok);
+        int longWords = 0;
+        while (m.find()) {
+            String part = m.group();
+            parts.add(part);
+            if (part.length() >= 3) longWords++;
+        }
+        // 至少拆出 2 段且有 2 個以上 >=3 字母的實詞（如 Success+Kid、Woman+Yelling+At+A+Cat），排除隨機單字母亂碼
+        if (parts.size() >= 2 && longWords >= 2 && (double) tok.length() / parts.size() >= 2.5) {
+            return parts;
+        }
+        return List.of();
+    }
+
     /**
-     * 檔名轉成可比對文字：URL 解碼、去副檔名、把 - _ + . 換成空白；
+     * 檔名轉成可比對文字：URL 解碼、去副檔名、把 - _ + . 換成空白，並拆分可讀駝峰檔名（如 SuccessKid、WomanYellingAtACat）；
      * 支援所有 Unicode 語系（中／日／韓／歐／俄／阿／泰），同時排除純數字、UUID、長十六進位雜湊與隨機 CDN ID。
      */
     static String filenameText(String imageUrl) {
@@ -575,6 +656,12 @@ public class ImageRanker {
             }
             if (HEX_OR_ID_TOKEN.matcher(tok).matches()) {
                 hexSegments++;
+                continue;
+            }
+            List<String> camel = splitReadableCamelCase(tok);
+            if (!camel.isEmpty()) {
+                meaningfulWords += camel.size();
+                cleanTokens.addAll(camel);
                 continue;
             }
             if (isRandomCdnId(tok)) continue;

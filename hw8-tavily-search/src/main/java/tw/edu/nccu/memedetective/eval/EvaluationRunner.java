@@ -38,9 +38,9 @@ public class EvaluationRunner {
 
     public static final List<Variant> VARIANTS = List.of(
             new Variant("API 原始順位", false, 0, 0),
-            new Variant("重排 λ=1 μ=1（預設）", true, 1, 1),
-            new Variant("雙查詢 RRF + 重排 λ=1 μ=1", true, 1, 1, true),
-            new Variant("重排 λ=0.4 μ=0.6（Proposal 範例）", true, 0.4, 0.6),
+            new Variant("重排 λ=0.4 μ=0.6（預設）", true, ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU),
+            new Variant("雙查詢 RRF + 重排 λ=0.4 μ=0.6", true, ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU, true),
+            new Variant("重排 λ=1 μ=1（高權重對照）", true, 1, 1),
             new Variant("只用網頁文字 K（μ=0）", true, 1, 0),
             new Variant("只用 Tavily 描述 V（λ=0）", true, 0, 1));
 

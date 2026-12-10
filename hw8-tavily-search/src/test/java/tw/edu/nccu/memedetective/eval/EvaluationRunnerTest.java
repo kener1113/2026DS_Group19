@@ -101,8 +101,8 @@ class EvaluationRunnerTest {
         // 原始順位：目標在第 3 名；預設重排把它拉到第 1 名
         String csv = Files.readString(dir.resolve("results.csv"));
         assertTrue(csv.contains("\"API 原始順位\",3,2"), csv);
-        assertTrue(csv.contains("\"重排 λ=1 μ=1（預設）\",1,1"), csv);
-        assertTrue(md.contains("| 重排 λ=1 μ=1（預設） | 1/1 | 1.00 | 1.00 | 1.00 | 1.000 | 1.00 | 1／0／0 |"), md);
+        assertTrue(csv.contains("\"重排 λ=0.4 μ=0.6（預設）\",1,1"), csv);
+        assertTrue(md.contains("| 重排 λ=0.4 μ=0.6（預設） | 1/1 | 1.00 | 1.00 | 1.00 | 1.000 | 1.00 | 1／0／0 |"), md);
     }
 
     @Test

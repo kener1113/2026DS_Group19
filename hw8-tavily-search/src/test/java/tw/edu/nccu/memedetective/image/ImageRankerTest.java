@@ -52,11 +52,10 @@ class ImageRankerTest {
         assertEquals("https://memeprod.test/user-wtf/1704459837506.jpg", first.candidate().imageUrl());
         assertEquals(2, first.baseRank());
         assertTrue(first.v() > 0.6, "V=" + first.v());
-        // 反例：描述寫「背景雖非七彩」，關鍵字比對看不懂否定，仍命中七彩 → 從 #4 升到 #2
-        assertEquals("https://i.ytimg.test/vi/JIok3l7c-KM/maxresdefault.jpg", r.images().get(1).candidate().imageUrl());
-        // 原本第 1 名只靠擴充詞 white cat 命中
+        // 平衡預設權重（λ=0.4、μ=0.6）下，原第 1 名不會再被第 4 名的否定語反例「背景雖非七彩」反超
         RankedImage oldFirst = r.images().stream().filter(i -> i.baseRank() == 1).findFirst().orElseThrow();
-        assertEquals(3, oldFirst.newRank());
+        assertEquals(2, oldFirst.newRank());
+        assertEquals("https://i.ytimg.test/vi/JIok3l7c-KM/maxresdefault.jpg", r.images().get(2).candidate().imageUrl());
     }
 
     @Test
@@ -257,5 +256,79 @@ class ImageRankerTest {
         assertEquals("https://memeprod.ap-south-1.linodeobjects.com/user-meme/nccu.jpg", first.candidate().imageUrl());
         assertTrue(first.hasMemeBoost(), "命中主題詞的梗圖應獲得 M 加分");
         assertFalse(second.hasMemeBoost(), "完全未命中主題詞的無關梗圖不應獲得 M 加分");
+    }
+
+    @Test
+    void unverifiedPageTitleCannotInflateKOrOvertakeTopLevelTarget() {
+        String q = "doge meme";
+        List<ImageCandidate> cs = List.of(
+                top(1, "https://upload.wikimedia.org/wikipedia/en/5/5f/Original_Doge_meme.jpg", "Original doge meme", q),
+                onPage(15, "https://assets.example.test/files/123456.jpg", "https://blog.example.test/post/1",
+                        "Doge Meme Origin Collection", "doge meme collection", q),
+                onPage(20, "http://b.scorecardresearch.com/p?c1=2&c2=12345", "https://knowyourmeme.com/memes/doge",
+                        "Doge Meme", "", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(
+                new ImageSearchResult(q, cs, 3, 2, 1, 0), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
+
+        // API #1 無來源頁原圖必須守住第 1 名，不被後排未驗證網頁標題反超
+        assertEquals(1, r.images().get(0).baseRank());
+
+        // 來源頁抓不到時，頁面層級 TITLE 採完整分母 9 並折半（<= 1.5 / 9），絕不膨脹為 1.0
+        RankedImage unverified = r.images().stream().filter(i -> i.baseRank() == 15).findFirst().orElseThrow();
+        assertTrue(unverified.k() <= (3.0 * ImageRanker.UNVERIFIED_TITLE_FACTOR) / EvidenceField.kWeightSum() + 1e-9,
+                "未驗證標題 K 不應超過 1.5/9，實際=" + unverified.k());
+
+        // 未在來源頁 DOM 找到的第三方追蹤像素，不得憑來源頁網址或標題拿到 M 加分
+        RankedImage tracker = r.images().stream().filter(i -> i.baseRank() == 20).findFirst().orElseThrow();
+        assertFalse(tracker.hasMemeBoost(), "未於 DOM 驗證的追蹤像素不得繼承來源頁梗圖加分：" + tracker.memeReason());
+    }
+
+    @Test
+    void duplicateDescriptionMatchingWebpageFieldIsNotDoubleCountedInV() {
+        String q = "黑人問號 梗圖";
+        HtmlHandler h = mock(HtmlHandler.class);
+        when(h.fetch("https://news.example.test/article/1")).thenReturn(new FetchedPage(
+                "https://news.example.test/article/1", "https://news.example.test/article/1",
+                FetchStatus.OK, 200, "黑人問號 梗圖爆紅", "", "", List.of(), List.of(
+                        new ImageContext("https://news.example.test/assets/400S.jpg",
+                                "黑人問號 梗圖主角尼克楊", "", "", "黑人問號 梗圖主角尼克楊", 400, 400))));
+        List<ImageCandidate> cs = List.of(
+                top(1, "https://media.nownews.com/nn_media/thumbnail/2023/10/1697610780985.webp", "", q),
+                onPage(8, "https://news.example.test/assets/400S.jpg", "https://news.example.test/article/1",
+                        "黑人問號 梗圖爆紅", "黑人問號 梗圖主角尼克楊", q));
+        ImageRanking r = new ImageRanker(h).rank(
+                new ImageSearchResult(q, cs, 2, 1, 1, 0), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
+
+        // API #1 無來源頁且無描述原圖守住第 1 名，不被「DESCRIPTION 直接複製 ALT」的後排新聞佔位圖反超
+        assertEquals(1, r.images().get(0).baseRank());
+        RankedImage dup = r.images().stream().filter(i -> i.baseRank() == 8).findFirst().orElseThrow();
+        assertEquals(0.0, dup.v(), 1e-9, "與網頁 alt 完全相同的 DESCRIPTION 不應重複計入 V");
+        Evidence desc = dup.evidence().stream().filter(e -> e.field() == EvidenceField.DESCRIPTION).findFirst().orElseThrow();
+        assertFalse(desc.present());
+        assertTrue(desc.missingReason().contains("重複"), desc.missingReason());
+    }
+
+    @Test
+    void queryWordInUrlAndTopLevelNewsCdnAreNotFalselyPenalized() {
+        String q = "two buttons meme";
+        ImageCandidate twoButtons = top(1, "https://cdn-useast1.kapwing.com/static/templates/two-buttons-meme-template-full.webp",
+                "two buttons sweating meme", q);
+        assertEquals(1.0, ImageRanker.noisePenalty(twoButtons, java.util.Map.of(), null, true, q).factor(), 1e-9,
+                "查詢詞包含 button 時，不應把 two-buttons-meme 誤判為介面按鈕圖示");
+
+        ImageCandidate topNewsCdn = top(1, "https://media.nownews.com/nn_media/thumbnail/2023/10/1697610780985.webp",
+                "confused man with question marks", "黑人問號 梗圖");
+        assertEquals(1.0, ImageRanker.noisePenalty(topNewsCdn, java.util.Map.of(), null, true, "黑人問號 梗圖").factor(), 1e-9,
+                "無來源頁的頂層圖片不應僅因託管於新聞 CDN 就被降權");
+    }
+
+    @Test
+    void camelCaseFilenamesAreSplitWithoutAdmittingRandomCdnIds() {
+        assertEquals("Woman Yelling At A Cat meme",
+                ImageRanker.filenameText("https://upload.wikimedia.org/wikipedia/en/1/1f/WomanYellingAtACat_meme.jpg"));
+        assertEquals("Success Kid",
+                ImageRanker.filenameText("https://upload.wikimedia.org/wikipedia/en/f/ff/SuccessKid.jpg"));
+        assertEquals("drake hotline bling meme template full",
+                ImageRanker.filenameText("https://cdn-useast1.kapwing.com/static/templates/drake-hotline-bling-meme-template-XhUViWiPzALbbZs2-full.jpg"));
     }
 }
