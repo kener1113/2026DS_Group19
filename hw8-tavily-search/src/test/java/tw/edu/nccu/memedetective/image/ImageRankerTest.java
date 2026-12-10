@@ -233,6 +233,28 @@ class ImageRankerTest {
     }
 
     @Test
+    void conservativeCountsTheTavilyDescriptionEvenWhenDomainModeDropsItAsDuplicate() {
+        // Domain-Aware 模式把「和網頁 alt 一字不差的描述」視為重複、不計 V；修正版沿用固定池驗證過的定義照原文計 V，證據清單也照實顯示
+        String q = "two buttons";
+        String source = "https://site.test/post";
+        String image = "https://site.test/two-buttons.jpg";
+        String alt = "two buttons sweating guy";
+        var search = new ImageSearchResult(q, List.of(onPage(1, image, source, "Two Buttons", alt, q)), 1, 1, 0, 0);
+        HtmlHandler html = mock(HtmlHandler.class);
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200, "<img src='" + image + "' alt='" + alt + "'>"));
+        var ranker = new ImageRanker(html);
+
+        RankedImage domain = ranker.rank(search, ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU).images().get(0);
+        assertEquals(0.0, domain.v(), 1e-9);
+        RankedImage conservative = ranker.rankConservatively(search).images().get(0);
+        assertEquals(1.0, conservative.v(), 1e-9);
+        assertEquals(conservative.p() + 0.5, conservative.finalScore(), 1e-9);
+        Evidence desc = conservative.evidence().stream().filter(e -> e.field() == EvidenceField.DESCRIPTION).findFirst().orElseThrow();
+        assertTrue(desc.present());
+        assertEquals(1.0, desc.coverage(), 1e-9);
+    }
+
+    @Test
     void generatedAvatarsArePenalizedInBothModes() {
         // 實測「蛤貓」：dicebear 依亂數種子畫的機器人頭像排在第 2 名
         String q = "蛤貓";

@@ -184,8 +184,13 @@ public class ImageRanker {
             if (conservative) {
                 // 修正版沿用固定池驗證過的定義：V 是 Tavily 描述本身的覆蓋率。
                 // Domain-Aware 模式會把「與網頁文字完全相同的描述」視為重複而不計 V，這裡仍照原文計算，保持驗證結果可重現。
-                double cv = texts.get(i).containsKey(EvidenceField.DESCRIPTION) ? v
-                        : coverage(c.apiDescription(), terms, weightSum);
+                double cv = v;
+                if (!texts.get(i).containsKey(EvidenceField.DESCRIPTION) && !c.apiDescription().isBlank()) {
+                    Evidence desc = descriptionEvidence(c.apiDescription(), terms, weightSum);
+                    cv = desc.coverage();
+                    // 證據清單照實顯示修正版有計入的描述，而不是 Domain-Aware 模式的「重複不計」
+                    evidence.replaceAll(e -> e.field() == EvidenceField.DESCRIPTION ? desc : e);
+                }
                 double trusted = matchesImageUrl(ctx, c.imageUrl()) ? imageLocalCoverage : 0;
                 // 修正版不用其他雜訊規則，只保留「不可能是圖片內容」的規則（頭像產生器、追蹤像素、過期簽章），這類規則沒有誤殺梗圖的風險
                 var nonContent = nonContentPenalty(c);
@@ -390,14 +395,18 @@ public class ImageRanker {
         return inter / Math.sqrt((double) a.size() * b.size());
     }
 
-    private static double coverage(String text, List<QueryTerm> terms, double weightSum) {
-        if (text == null || text.isBlank() || weightSum == 0) return 0;
+    private static Evidence descriptionEvidence(String text, List<QueryTerm> terms, double weightSum) {
         String norm = KeywordCounter.normalize(text);
         double hit = 0;
+        List<String> matched = new ArrayList<>();
         for (QueryTerm q : terms) {
-            if (q.weight() > 0) hit += q.weight() * matchLevel(norm, q);
+            if (q.weight() <= 0) continue;
+            double level = matchLevel(norm, q);
+            if (level == 0) continue;
+            hit += q.weight() * level;
+            matched.add(level == 1 ? q.term() : q.term() + "（譯）");
         }
-        return hit / weightSum;
+        return new Evidence(EvidenceField.DESCRIPTION, true, text, weightSum == 0 ? 0 : hit / weightSum, matched, "");
     }
 
     private static boolean matchesImageUrl(ImageContext context, String url) {
