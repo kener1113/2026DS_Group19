@@ -303,6 +303,81 @@ class ImageRankerTest {
     }
 
     @Test
+    void trackingPixelsArePenalizedAsNoise() {
+        String q = "this is fine dog fire";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://sb.scorecardresearch.com/p?c1=2&c2=17519299", "https://www.inverse.com/article/1", "This is Fine dog on fire", "This is Fine dog fire", q),
+                onPage(2, "https://www.facebook.com/tr?id=1&ev=PageView", "https://www.inverse.com/article/1", "This is Fine dog on fire", "This is Fine dog fire", q),
+                top(3, "https://i.kym-cdn.com/photos/images/original/000/001/this-is-fine.jpg", "this is fine dog fire meme", q),
+                onPage(4, "https://cdn.example.test/p/this-is-fine.png", "https://example.test/post", "This is Fine dog", "This is Fine dog fire", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 4, 3, 1, 0), 1, 1);
+
+        List<RankedImage> noise = r.images().stream().filter(RankedImage::isNoise).toList();
+        assertEquals(2, noise.size());
+        assertTrue(noise.stream().allMatch(i -> i.noiseReason().contains("追蹤像素")));
+        assertTrue(r.images().stream().filter(i -> i.candidate().imageUrl().contains("/p/this-is-fine")).noneMatch(RankedImage::isNoise));
+        assertTrue(r.images().indexOf(noise.get(0)) >= 2);
+    }
+
+    @Test
+    void expiredInstagramCdnUrlsArePenalizedAsNoise() {
+        String q = "this is fine dog fire";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://scontent.cdninstagram.com/v/t51.2885-15/1_n.jpg?stp=dst-jpg&oh=00_AY&oe=68D79D21", "https://www.instagram.com/popular/this-is-fine", "This is Fine dog fire", "This is Fine dog fire", q),
+                onPage(2, "https://scontent.cdninstagram.com/v/t51.2885-15/2_n.jpg?stp=dst-jpg&oh=00_AY&oe=FFFFFFFF", "https://www.instagram.com/popular/this-is-fine", "This is Fine dog fire", "This is Fine dog fire", q),
+                top(3, "https://i.kym-cdn.com/photos/images/original/000/001/this-is-fine.jpg", "this is fine dog fire meme", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 3, 2, 1, 0), 1, 1);
+
+        RankedImage expired = r.images().stream().filter(i -> i.candidate().imageUrl().contains("oe=68D79D21")).findFirst().orElseThrow();
+        RankedImage valid = r.images().stream().filter(i -> i.candidate().imageUrl().contains("oe=FFFFFFFF")).findFirst().orElseThrow();
+        assertTrue(expired.isNoise());
+        assertTrue(expired.noiseReason().contains("過期"));
+        assertTrue(!valid.isNoise());
+    }
+
+    @Test
+    void nameMeaningEncyclopediaMovieDbAndSiteChromeArePenalized() {
+        String q = "郁方";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://www.mzi8.com/rundata/mzi8/772/fa74369b", "https://mzi8.com/ceshi/mz_1.html", "郁方的含义- 郁方名字的寓意-名字吧", "郁方", q),
+                onPage(2, "https://www.newton.com.tw/img/d/e8d/abc.jpg", "https://newton.com.tw/wiki/1", "郁方:演藝經歷,主要作品_中文百科全書", "郁方", q),
+                onPage(3, "https://image.tmdb.org/t/p/w500/7fX.jpg", "https://www.themoviedb.org/person/1637223", "郁方 — The Movie Database (TMDB)", "郁方", q),
+                onPage(4, "https://www.mirrordaily.news/images-next/default-image.png", "https://example.test/tag/1", "郁方 - 鏡報", "郁方", q),
+                onPage(5, "https://static.example.test/web/layout/img/index.jpg", "https://example.test/tag/2", "郁方相關新聞", "郁方", q),
+                top(6, "https://memeprod.ap-south-1.linodeobjects.com/user-meme/777.jpg", "郁方 梗圖", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 6, 5, 1, 0), 1, 1);
+
+        assertEquals("https://memeprod.ap-south-1.linodeobjects.com/user-meme/777.jpg", r.images().get(0).candidate().imageUrl());
+        assertEquals(5, r.images().stream().filter(RankedImage::isNoise).count());
+    }
+
+    @Test
+    void localLibraryCandidatesAreFusedByRrfAndScoredWithTheSameFormula() {
+        String q = "郁方";
+        ImageSearchResult web = new ImageSearchResult(q, List.of(
+                top(1, "https://example.test/a.jpg", "郁方 出席活動", q),
+                onPage(2, "https://www.mzi8.com/rundata/1.png", "https://mzi8.com/ceshi/mz_1.html", "郁方名字的寓意", "郁方", q),
+                top(3, "https://example.test/b.jpg", "", q)), 3, 1, 2, 0);
+        ImageCandidate local = new ImageCandidate("/local-memes/%E9%83%81%E6%96%B9.png", "", "", "郁方 上課 舉手 梗圖",
+                1, 0, q, ImageCandidate.Origin.LOCAL_LIBRARY, "本機梗圖庫");
+
+        ImageSearchResult fused = ImageRanker.fuseLocal(q, web, List.of(local));
+        assertEquals(4, fused.candidates().size());
+        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, fused.candidates().get(1).origin());
+        assertEquals(2, fused.candidates().get(1).apiRank());
+
+        // 名次不在這裡斷言：K/V 權重調整後，本機圖能否排第 1 取決於網路候選的描述分數；這裡只驗證融合與「同一套公式」
+        RankedImage r = new ImageRanker(failingPages()).rank(fused, 1, 1).images().stream()
+                .filter(x -> x.candidate().origin() == ImageCandidate.Origin.LOCAL_LIBRARY).findFirst().orElseThrow();
+        assertEquals(1.0, r.v(), 1e-9);
+        assertTrue(r.hasMemeBoost());
+        double expected = (r.p() + r.k() + r.v() + r.memeBoost() + r.anchorBoost()) * r.noisePenalty() * r.diversityDecay();
+        assertEquals(expected, r.finalScore(), 1e-9);
+        assertTrue(r.evidence().stream().filter(e -> !e.present()).allMatch(e -> e.missingReason().contains("本機圖片")));
+        assertEquals(web, ImageRanker.fuseLocal(q, web, List.of()));
+    }
+
+    @Test
     void cjkParticleStemVariantMatchesMemeWithoutParticle() {
         List<QueryTerm> terms = QueryExpander.expand("發瘋啦 嚴厲斥責");
         QueryTerm first = terms.get(0);
