@@ -22,6 +22,9 @@ public class ImageSearchController {
     private final TavilySearchService service;
     private final ImageRanker ranker;
     private final ExecutorService searchExecutor;
+    /** 本機梗圖庫（混合檢索第二來源）；單元測試直接 new Controller 時為 null，只用網路候選。 */
+    @Autowired(required = false)
+    private LocalMemeLibrary localMemes;
 
     public ImageSearchController(TavilySearchService service, ImageRanker ranker) {
         this(service, ranker, BackendExecutors.shared());
@@ -102,6 +105,12 @@ public class ImageSearchController {
             if (!query.equals(result.query())) {
                 result = new ImageSearchResult(query, result.candidates(), result.resultCount(),
                         result.resultsWithImages(), result.topLevelImages(), result.skippedUnsafeUrls(), result.resultPages());
+            }
+            java.util.List<tw.edu.nccu.memedetective.image.ImageCandidate> local =
+                    localMemes == null ? java.util.List.of() : localMemes.search(query);
+            if (!local.isEmpty()) {
+                result = ImageRanker.fuseLocal(query, result, local);
+                model.addAttribute("localCount", local.size());
             }
             model.addAttribute("result", result);
             if (doRerank) model.addAttribute("ranking", ranker.rank(result, l, m, doMemeFirst));
