@@ -4154,10 +4154,15 @@
       if (document.activeElement && typeof document.activeElement.blur === 'function') {
         document.activeElement.blur();
       }
-      if (subText) subText.textContent = '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
-      if (titleEl) cancelTitleMorph = cipherMorphTitle(titleEl, '已成功', '連上系統', 1020);
+      const isReplay = /REPLAY/.test(labelText || '');
+      if (subText) subText.textContent = isReplay
+        ? '離線重播模式：顯示事先錄製的搜尋結果，並非即時 Tavily 搜尋。'
+        : '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
+      if (titleEl) cancelTitleMorph = isReplay
+        ? cipherMorphTitle(titleEl, '離線重播', '模式啟動', 1020)
+        : cipherMorphTitle(titleEl, '已成功', '連上系統', 1020);
       if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 520); }
-      if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; cipherReveal(eyeEl, 620); }
+      if (eyeEl) { eyeEl.textContent = isReplay ? 'REPLAY ✓' : 'ONLINE ✓'; eyeEl.className = 'ok'; cipherReveal(eyeEl, 620); }
       if (bar) bar.style.width = '100%';
       stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
 
