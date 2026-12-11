@@ -173,6 +173,48 @@ public class EvaluationRunner {
         store.write(includeConservative ? "comparison-order.csv" : "review-order.csv", csv.toString());
     }
 
+    /** Offline factorial comparison of the two production ranking modes and two candidate pools. */
+    public void exportQualityOrder() throws IOException {
+        StringBuilder csv = new StringBuilder("case,pool,variant,rank,image_url,label\n");
+        StringBuilder manifest = new StringBuilder("case,query,secondary_query,rrf_status,single_entries,dual_entries\n");
+        Map<String, Map<String, Label>> labels = store.labels();
+        for (EvalCase c : store.cases()) {
+            String secondary = ImageRanker.memeQueryFor(c.query());
+            boolean eligible = !secondary.isEmpty() && secondary.length() <= 300;
+            manifest.append(csvEsc(c.id())).append(',').append(csvEsc(c.query())).append(',')
+                    .append(csvEsc(secondary)).append(',');
+            if (!store.hasTavily(c.id())) {
+                manifest.append("MISSING_PRIMARY,,\n");
+                continue;
+            }
+            ImageSearchResult primary = replay(c);
+            var ranker = new ImageRanker(new ReplayHtmlHandler(store.loadPages(c.id())));
+            Map<String, Label> lab = labels.getOrDefault(c.id(), Map.of());
+            appendQualityPool(csv, c.id(), "single", "Tavily", primary, ranker, lab);
+            if (eligible && !store.hasMemeTavily(c.id())) {
+                manifest.append("MISSING_SECONDARY,").append(primary.candidates().size()).append(",\n");
+                continue;
+            }
+            ImageSearchResult dual = eligible ? replayDualRrf(c, primary) : primary;
+            String status = eligible ? "CAPTURED" : "NOT_TRIGGERED";
+            appendQualityPool(csv, c.id(), "dual", "RRF", dual, ranker, lab);
+            manifest.append(status).append(',').append(primary.candidates().size()).append(',')
+                    .append(dual.candidates().size()).append('\n');
+        }
+        store.write("quality-order.csv", csv.toString());
+        store.write("quality-pools.csv", manifest.toString());
+    }
+
+    private static void appendQualityPool(StringBuilder csv, String id, String pool, String baseline,
+                                          ImageSearchResult input, ImageRanker ranker, Map<String, Label> labels) {
+        appendOrder(csv, id, pool, baseline, input.candidates(), labels);
+        appendOrder(csv, id, pool, "Conservative",
+                ranker.rankConservatively(input).images().stream().map(RankedImage::candidate).toList(), labels);
+        appendOrder(csv, id, pool, "Domain-Aware",
+                ranker.rank(input, ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU, true)
+                        .images().stream().map(RankedImage::candidate).toList(), labels);
+    }
+
     private static void appendOrder(StringBuilder csv, String id, String pool, String variant,
                                     List<ImageCandidate> candidates, Map<String, Label> labels) {
         int rank = 0;
