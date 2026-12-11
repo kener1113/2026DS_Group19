@@ -16,7 +16,8 @@
 - [應用程式原始碼與完整操作說明](hw8-tavily-search/README.md)
 - [離線圖片排序評估說明](eval/README.md)
 - [版本更新與改良紀錄](CHANGELOG.md)
-- [期末整合候選版說明（衝突處理、測試證據、Stage 對照）](docs/FINAL-INTEGRATION.md)
+- [期末整合候選版說明（衝突處理、測試證據、Stage 0–6 課程對照）](docs/FINAL-INTEGRATION.md)
+- [期末簡報與 Final Report 技術素材](docs/FINAL-REPORT-MATERIALS.md)
 
 ## 快速啟動
 

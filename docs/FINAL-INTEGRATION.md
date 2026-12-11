@@ -49,30 +49,56 @@
 | 離線 Demo 重播：同 24 個請求，`demo.mode=replay`，未設 API Key | `9486bf2` | 與真實 API 結果 **24/24 完全相同**（狀態碼、標題、圖片數、第 1 名、表格列數） |
 | Stage 6 請求產生器：`eval/stage6.py --prepare-only` | `3c58b70` | 產生 20 筆配對請求（10 題 × baseline／trick），未呼叫任何模型 |
 
-`9486bf2` 和 `3c58b70` 只差證據清單的顯示，固定池排序逐位元相同。
+| Maven（mock） | `665aa2a` | **150 tests，0 failures／errors／skips**（新增重播標示測試 2 個） |
+| 離線 Demo 重播：用 `9486bf2` 錄的 24 個請求，`demo.mode=replay` | `665aa2a` | 與 `9486bf2` 真實 API 結果 **24/24 完全相同** |
+| 真實 Tavily Smoke：/search、/pages（中、日）、/images 4 個查詢（英、中、日、😂）× 3 種模式、XSS | `665aa2a` | **16/16 回 200**；沒有重播標示、沒有本機圖、XSS 已跳脫 |
+| 真實 Tavily Stage 4 迭代：英、中、日各 1 題 /sites → 取第 1 個相關詞 → 再搜尋＋Site Ranking | `665aa2a` | **3/3** 第二輪都完成 Site Ranking，見 5.1 |
 
-## 5. Stage 0–6 對照與 Demo 路徑
+`9486bf2` 和 `3c58b70` 只差證據清單的顯示，固定池排序逐位元相同；`665aa2a` 只改重播模式的開機文案與提示，不影響排序。
 
-Stage 5、6 依老師本學期 Lec3 講義與 11/05 Proposal 的定義；Stage 0–4 依 repo 內頁面的標示整理，請對照講義確認編號。
+## 5. Stage 0–6 課程對照（依郁方老師 Lec3 講義）
 
-| Stage | 內容 | 主要類別（`hw8-tavily-search/src/main/java/tw/edu/nccu/memedetective/`） | 操作路徑 | Demo 案例 |
+| Stage | 講義要求 | 我們的實作 | 主要類別（`hw8-tavily-search/src/main/java/tw/edu/nccu/memedetective/`） | 操作路徑 | Demo 案例 |
+|---|---|---|---|---|---|
+| 0（HW3） | Keyword Counting：給一個網址和關鍵字，回傳出現次數 | 抓網頁可見文字，NFKC 正規化（全半形統一）、轉小寫後計數 | `ranking/KeywordCounter`、`HtmlHandler` | `/pages`（手動網址＋關鍵字，表格每格是次數） | 例：knowyourmeme This-Is-Fine × `dog, fire, meme` |
+| 1（30%+） | Page Ranking：給一組關鍵字與網址，依自訂分數排序，回傳名次、分數與各關鍵字次數 | `PageScore = Σ count(k) × weight(k)`，用 `PriorityQueue` 取出排名；抓取失敗保留原因、不排名 | `ranking/KeywordParser`、`Keyword`、`RankingEngine`、`PageRankingController` | `/pages` 填「網址」與「關鍵字:權重」（最多 10 個網址） | 例：數個梗圖網址 × `dog:2, fire:2, meme:1` |
+| 2（50%+） | Site Ranking：給一組網站與關鍵字，連同子網頁一起計分，回傳名次、分數與子網頁樹（每個節點的關鍵字次數） | `ArrayDeque` BFS 逐層探索（同 host、深度 ≤ 2、每站 ≤ 12 頁、遵守 robots.txt），建 `PageTree`；`SiteScore = RootScore + 0.5 × 平均(Top-3 相關子頁 PageScore)` | `ranking/SiteExplorer`、`PageTree`、`PageNode`、`RobotsRules`、`SiteRankingController` | `/sites` 填「起始網址」（最多 5 個） | 例：imgflip This-Is-Fine 模板頁 |
+| 3（70%+） | Refine the rank of Google：只給關鍵字，用搜尋引擎找網址，再套 Stage 2 排序 | Tavily 取得前 5 個不同網站，套 Stage 2 重排；同樣思路延伸到網頁（`/pages?q=`）與圖片（`/images`，三種排序可切換） | `TavilySearchService`、`SiteRankingController`、`PageRankingController`；圖片：`image/ImageRanker`、`QueryExpander`、`ranking/SitePolicy`、`EmojiCatalog`、`KaomojiCatalog`、`ImageSearchController` | `/sites?q=`、`/pages?q=`、`/images?q=` | 黑人問號 梗圖、distracted boyfriend meme、猫ミーム |
+| 4（80%+） | Semantics Analysis：從找到的網站推導相關關鍵字，並反覆做 Stage 3 | 比較前 2 名網站與其餘網站的詞頻（以網站為單位）取出相關詞；點相關詞就以「原查詢＋相關詞」重新搜尋並執行 Site Ranking | `ranking/RelatedTermExtractor`、`RelatedTerms` | `/sites` 的「Stage 4 · 相關關鍵字」（也出現在 `/pages`） | 見 5.1 實測 |
+| 5（90%+） | Publish Your Work Online/App：為搜尋引擎建立網站／服務 | Spring Boot + Thymeleaf 網站，首頁＋四個功能頁，支援手機；Demo 錄製／重播 | `MemeDetectiveApplication`、各 Controller、`templates/*.html`、`static/`、`DemoCache`、`DemoModeAdvice` | `/`、`/search`、`/pages`、`/sites`、`/images` | 桌機與手機（375 px）；部署見 5.2 |
+| 6（100%+） | Compare with LLM Models：把搜尋技巧包成 prompt，蒐集並比較 ChatGPT、Gemini、DeepSeek 等的輸出 | 已有配對請求產生器（一般 prompt vs 加入我們搜尋技巧的 prompt）；**尚未執行真實模型** | `eval/stage6.py`、`eval/STAGE6.md` | 命令列 | 待實驗 |
+
+`/search` 是 HW8 的 Tavily 主搜尋頁，是 Stage 3 的資料來源，不單獨算一個 Stage。離線排序評估（`eval/EvaluationRunner`、`RankingTrace`、`Metrics`、`eval/*.py`）支撐 Stage 3 圖片重排的成果數據。
+
+### 5.1 Stage 4 實測（真實 Tavily，`665aa2a`，12/11）
+
+每題先跑 `/sites?q=查詢`，取「Stage 4 · 相關關鍵字」第 1 個詞，用頁面上的連結（原查詢＋相關詞）再跑一次 `/sites`。
+
+| 查詢 | 第一輪前 5 網站 | 相關詞（前 8） | 第二輪查詢 | 第二輪前 5 網站 |
 |---|---|---|---|---|
-| 0 | 搜尋 API 串接（HW8） | `SearchController`、`TavilySearchService`（TTL-LRU 快取、同查詢合併） | `/search?q=` | 黑人問號 梗圖 |
-| 1 | 關鍵字計數與網頁排序 | `ranking/KeywordCounter`、`KeywordParser`、`Keyword`、`RankingEngine`（`PriorityQueue`）、`PageRankingController` | `/pages` | 黑人問號 梗圖：`PageScore = Σ count × weight` |
-| 2 | 網站排序（樹） | `ranking/SiteExplorer`（`ArrayDeque` BFS）、`PageTree`、`PageNode`、`RobotsRules`、`SiteRankingController` | `/sites`（手動輸入起始網址） | imgflip This-Is-Fine：BFS 探索樹與 SiteScore |
-| 3 | 搜尋引擎結果重排 | 網站：`SiteRankingController`（取搜尋前 5 個不同網站重排）；圖片：`image/ImageRanker`、`QueryExpander`、`EvidenceField`、`ranking/SitePolicy`、`EmojiCatalog`、`KaomojiCatalog`、`ImageSearchController` | `/sites?q=`、`/images`（三種排序切換） | two buttons meme sweating、蛤貓（觸發 RRF）、😂、(╯°□°）╯︵ ┻━┻、猫ミーム |
-| 4 | 相關關鍵字 | `ranking/RelatedTermExtractor`、`RelatedTerms` | `/pages`、`/sites` 的「Stage 4 · 相關關鍵字」與各頁相關搜尋列 | 同上 |
-| 5 | Publish Your Work Online/App | Spring Boot（`MemeDetectiveApplication`）、各 Controller、Thymeleaf 範本（`templates/*.html`）、`static/`（首頁 3D 導覽、手機版版面）、`DemoCache`（錄製／重播） | `/`（四個子頁入口）、`/search`、`/pages`、`/sites`、`/images` | 桌機與手機（375 px）操作；見第 5.1 節部署現況 |
-| 6 | Compare with LLM Models | `eval/stage6.py`、`eval/STAGE6.md` | 命令列 | 一般提示 vs 包含我們搜尋技巧的提示，比較 ChatGPT／Gemini 等輸出；**尚未執行真實模型** |
-| 評估 | 離線重排評估 | `eval/EvaluationRunner`、`RankingTrace`、`Metrics`、`eval/*.py` | `java -jar … --eval.mode=review\|trace\|compare` | 固定池 10 題，c06／c09 失敗分析 |
+| distracted boyfriend meme | dailydot.com、asmr.education、memesguy.com、screenrant.com、en.wikipedia.org | millions、sweater、stay、damn、specialized、chart、track、feelings | distracted boyfriend meme millions | grokipedia.com、www.meme0.com、www.recordstrivia.com、memesguy.com、en.wikipedia.org |
+| 黑人問號 梗圖 | www.juksy.com、news.gamme.com.tw、kidsmedia.com.tw、ent.ltn.com.tw、evchk.fandom.com | 動漫、宅宅、潮流、正妹、華德、徵才、潮鞋、男生穿 | 黑人問號 梗圖 動漫 | vocus.cc、onepage.nownews.com、memes.tw、www.soogif.com、www.bilibili.com |
+| 猫ミーム | retro-spot.com、cm-net.tokyo、pet-info.event.rakuten.net、heihouworld.com、dic.pixiv.net | 人々、トレンド、活用、ユーモア、ユーモラス、今後、これらの、サービス | 猫ミーム 人々 | memelabo.com、zh.moegirl.org.cn、mzh.moegirl.org.cn、baike.baidu.com、dic.pixiv.net |
 
-### 5.1 Stage 5 部署現況（12/10）
+迭代流程三種語言都能完成（每輪 11–18 秒）。限制：相關詞會混入網站版面或廣告用語（例如 徵才、潮鞋、millions、これらの），第 1 個相關詞不一定是好的延伸詞；依主控決策本輪不新增規則，報告照實列為限制。
 
-- 網站服務已完成：Spring Boot + Thymeleaf，四個功能頁＋首頁，手機 375 px 寬度下 `/images`、`/sites` 頁面沒有水平溢出（寬表格在自己的捲軸內捲動）。
-- **尚未公開上線**：`application.properties` 綁定 `127.0.0.1`，repo 沒有 Docker 或雲端部署設定。目前只能在本機或同一台電腦展示；若 Stage 5 需要可公開存取的網址，需另外部署（並以環境變數提供 Tavily 金鑰，不可寫進 repo）。
-- 重播模式頁面會明確顯示「離線重播模式 · API REPLAY」。
+### 5.2 Stage 5 部署現況與零新增預算方案（尚未公開部署）
 
-### 5.2 Demo 方式
+現況：網站在本機可完整操作，手機 375 px 寬度下 `/images`、`/sites` 沒有水平溢出；`application.properties` 綁定 `127.0.0.1`，repo 沒有 Docker 或雲端設定。
+
+| 方案 | 費用 | 優點 | 限制與風險 |
+|---|---|---|---|
+| A. 本機執行＋Cloudflare Quick Tunnel（`cloudflared tunnel --url http://localhost:8080`） | 免費、不需帳號 | 不改程式；網址只在 Demo 期間存在；金鑰留在本機 | 隨機 trycloudflare.com 網址、電腦要開著；官方定位為測試用途，無 SLA，200 個同時請求上限 |
+| B. Render Free Web Service（Docker） | 免費 | 固定網址、GitHub 自動部署 | 閒置 15 分鐘後休眠，喚醒約 1 分鐘；每月 750 小時；需新增 Dockerfile，並以環境變數 `SERVER_ADDRESS=0.0.0.0` 開放對外；Spring Boot 在小規格記憶體可能吃緊（未實測） |
+| C. Koyeb、Fly.io、Railway、Cloud Run、Oracle Free 等 | 多數需要信用卡驗證或試用額度 | — | 不符合「零新增預算、不綁卡」，不建議 |
+
+共通風險：公開網址會讓任何人消耗 Tavily 額度。程式目前只有 `/sites` 有同時請求上限（2），沒有全站流量限制；公開部署前需要決定是否加存取限制或只在 Demo 時段開放。金鑰一律用平台的環境變數，不進 repo。
+
+建議：12/17 Demo 用方案 A（Demo 期間短暫公開，結束即關），同時在報告中說明可用方案 B 長期部署。兩者都待主控核准後才執行。
+
+資料來源：Render 官方免費方案說明 <https://render.com/docs/free>；Cloudflare Quick Tunnel 說明 <https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/>（12/11 查詢）。
+
+### 5.3 Demo 方式
 
 Demo 採真實搜尋，網路有問題時改用明確標示的離線重播（`--demo.mode=replay`），不把重播當作即時搜尋。
 
@@ -80,7 +106,7 @@ Demo 採真實搜尋，網路有問題時改用明確標示的離線重播（`--
 
 正式 Demo 與網路搜尋評估都不使用本機梗圖庫：repo 不含 `local-memes/`（`.gitignore` 排除），啟動時另加 `--local-memes.dir=/nonexistent` 確保即使資料夾存在也不會融合。
 
-### 5.3 重播資料保存位置（主控電腦，非 repo）
+### 5.4 重播資料保存位置（主控電腦，非 repo）
 
 `~/Data Structure/memedetective-evidence/`，內含 `SHA256SUMS-replay.txt`：
 
@@ -93,6 +119,7 @@ Demo 採真實搜尋，網路有問題時改用明確標示的離線重播（`--
 
 - [ ] 6 分鐘簡報：Project Interests、Key Ideas、Achievements
 - [ ] 6 分鐘現場 Demo：依 Stage 0–6 展示（見上表）
+- [ ] Stage 5 部署方式（待主控核准，見 5.2）
 - [ ] 上傳 final report
 - [ ] 上傳 source code
 - [ ] Stage 6 真實模型實驗結果
@@ -119,7 +146,9 @@ Demo 採真實搜尋，網路有問題時改用明確標示的離線重播（`--
 2. **固定池的 Tavily 結果和今天不同**：「黑人問號 梗圖」今天的 Tavily 第 1 名是一張在固定池被標為 NO 的圖。真實 Demo 的排序無法由固定池保證；現場網路有問題時改用明確標示的重播。
 3. **alt＝標題的誤判**（自由娛樂 logo、JUKSY 標籤頁）仍在，Codex 的 A／B／C 實驗尚未合入。
 4. **本機梗圖庫**目前只要 `local-memes/` 資料夾存在就會融合，沒有網站上的開關；Demo 若要展示純網路結果，執行時不要放這個資料夾，或加 `--local-memes.dir=/nonexistent` 指到不存在的路徑（不要留空，空字串會變成目前資料夾）。
-5. Stage 5 尚未公開上線；Stage 6 尚未執行真實模型。
+5. Stage 5 尚未公開上線（方案見 5.2）；Stage 6 尚未執行真實模型。
 6. 困難題庫尚未鎖定，本版本沒有用它調任何參數。
-7. 斷網重播不會顯示圖片（見 5.2）。
+7. 斷網重播不會顯示圖片（見 5.3）。
 8. 依主控決策暫停新增排序規則；Two Buttons 單一案例不追加規則。
+9. Stage 4 相關詞會混入網站版面與廣告用語（見 5.1）。
+10. 評估工具目前沒有「雙查詢 RRF＋Java 修正版」（困難題庫 D 組）這個變體，capture 前需要補上（只改評估工具，不改排序）。
