@@ -39,6 +39,9 @@ public class EvaluationCommand implements ApplicationRunner {
             case "sheets" -> runner.sheets().forEach(System.out::println);
             case "review" -> runner.exportReviewOrder();
             case "compare" -> runner.exportReviewOrder(true);
+            case "stage6-capture" -> new Stage6Experiment(new EvalStore(dir)).capture(tavily, html);
+            case "stage6-export" -> new Stage6Experiment(new EvalStore(dir))
+                    .export(new tw.edu.nccu.memedetective.LocalMemeLibrary(dir.resolve("empty-local-library").toString()));
             case "quality" -> runner.exportQualityOrder();
             case "trace" -> RankingTrace.write(new EvalStore(dir));
 
