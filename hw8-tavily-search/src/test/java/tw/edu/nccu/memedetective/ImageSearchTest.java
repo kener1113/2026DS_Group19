@@ -140,6 +140,25 @@ class ImageSearchTest {
     }
 
     @Test
+    void orderLabelSaysRrfOnlyWhenFusionActuallyRan() throws Exception {
+        when(mocked.searchImages("huh cat", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("huh cat",
+                List.of(new ImageCandidate("https://cdn.test/orig.jpg", "", "", "a cat", 1, 0, "huh cat", ImageCandidate.Origin.TOP_LEVEL)),
+                1, 0, 1, 0));
+        when(mocked.searchImages("huh cat meme", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("huh cat meme",
+                List.of(new ImageCandidate("https://cdn.test/meme.jpg", "", "", "huh cat meme", 1, 0, "huh cat meme", ImageCandidate.Origin.TOP_LEVEL)),
+                1, 0, 1, 0));
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        // 觸發 RRF：標成融合順位，不能叫原始順位
+        mvc.perform(get("/images").param("q", "huh cat").param("rerank", "api"))
+                .andExpect(content().string(containsString("<h2>RRF 融合順位</h2>")))
+                .andExpect(content().string(not(containsString("<h2>Tavily 原始順位</h2>"))));
+        // 關閉梗圖優先：只有原查詢，才是 Tavily 原始順位
+        mvc.perform(get("/images").param("q", "huh cat").param("rerank", "api").param("memeFirst", "false"))
+                .andExpect(content().string(containsString("<h2>Tavily 原始順位</h2>")))
+                .andExpect(content().string(not(containsString("<h2>RRF 融合順位</h2>"))));
+    }
+
+    @Test
     void pageShowsImagesSourcesAndHonestCounts() throws Exception {
         when(mocked.searchImages("this is fine", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("this is fine",
                 List.of(new ImageCandidate("https://i.kym.test/fine.jpg", "https://kym.test/this-is-fine", "This Is Fine | KYM",
@@ -149,7 +168,7 @@ class ImageSearchTest {
         MockMvcBuilders.webAppContextSetup(context).build()
                 .perform(get("/images").param("q", "this is fine").param("rerank", "false"))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("API 原始順位")))
+                .andExpect(content().string(containsString("<h2>Tavily 原始順位</h2>")))
                 .andExpect(content().string(containsString("src=\"https://i.kym.test/fine.jpg\"")))
                 .andExpect(content().string(containsString("href=\"https://kym.test/this-is-fine\"")))
                 .andExpect(content().string(containsString("1/3 筆結果網頁有附圖")))
@@ -170,7 +189,7 @@ class ImageSearchTest {
                 new ImageCandidate("https://cdn.test/site_logo.png", "https://p.test/", "白貓 蛤 梗圖", "", 3, 1, "白貓 蛤", ImageCandidate.Origin.RESULT_PAGE)),
                 1, 1, 2, 0));
         MockMvcBuilders.webAppContextSetup(context).build()
-                .perform(get("/images").param("q", "白貓 蛤"))
+                .perform(get("/images").param("q", "白貓 蛤").param("rerank", "legacy"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("重排結果")))
                 .andExpect(content().string(containsString("原 #2 ↑1")))
@@ -179,13 +198,41 @@ class ImageSearchTest {
                 .andExpect(content().string(containsString("Missing（來源頁抓取失敗：網站回傳錯誤狀態碼）")))
                 .andExpect(content().string(containsString("疑似 logo")));
         MockMvcBuilders.webAppContextSetup(context).build()
-                .perform(get("/images").param("q", "白貓 蛤").param("lambda", "0.4").param("mu", "0.6"))
+                .perform(get("/images").param("q", "白貓 蛤").param("lambda", "0.4").param("mu", "0.6").param("rerank", "legacy"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("0.4×K")))
                 .andExpect(content().string(containsString("0.6×V")));
         MockMvcBuilders.webAppContextSetup(context).build()
                 .perform(get("/images").param("q", "白貓 蛤").param("lambda", "-1"))
                 .andExpect(content().string(containsString("λ、μ 必須介於 0 到 10")));
+    }
+
+    @Test
+    void defaultModeIsConservativeAndModesCanBeSwitched() throws Exception {
+        when(html.fetch(org.mockito.ArgumentMatchers.anyString())).thenAnswer(i -> tw.edu.nccu.memedetective.ranking.FetchedPage
+                .failure(i.getArgument(0), tw.edu.nccu.memedetective.ranking.FetchStatus.HTTP_ERROR, 403, "HTTP 403"));
+        when(mocked.searchImages("白貓 蛤", ImageSearchController.MAX_RESULTS)).thenReturn(new ImageSearchResult("白貓 蛤", List.of(
+                new ImageCandidate("https://cdn.test/a.jpg", "", "", "A white cat", 1, 0, "白貓 蛤", ImageCandidate.Origin.TOP_LEVEL),
+                new ImageCandidate("https://cdn.test/b.jpg", "", "", "白貓頭上有「蛤」字", 2, 0, "白貓 蛤", ImageCandidate.Origin.TOP_LEVEL)),
+                1, 0, 2, 0));
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        // 預設：修正版公式，沒有來源頁可驗證的候選維持原始順位（不因單一描述就翻轉）
+        mvc.perform(get("/images").param("q", "白貓 蛤"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Java 修正版：Final = P + 0.5 × min(T, V)")))
+                .andExpect(content().string(containsString("+ 0.5 × min(T")))
+                .andExpect(content().string(containsString("value=\"conservative\" selected")))
+                .andExpect(content().string(not(containsString("原 #2 ↑1"))));
+        // 舊網址 rerank=true 也導向預設修正版
+        mvc.perform(get("/images").param("q", "白貓 蛤").param("rerank", "true"))
+                .andExpect(content().string(containsString("Java 修正版：Final")));
+        // 舊網址 rerank=legacy 導向組員版 Domain-Aware 重排
+        mvc.perform(get("/images").param("q", "白貓 蛤").param("rerank", "legacy"))
+                .andExpect(content().string(containsString("Domain-Aware 重排：λ")))
+                .andExpect(content().string(containsString("value=\"domain\" selected")));
+        mvc.perform(get("/images").param("q", "白貓 蛤").param("rerank", "api"))
+                .andExpect(content().string(containsString("<h2>Tavily 原始順位</h2>")))
+                .andExpect(content().string(not(containsString("重排結果"))));
     }
 
     @Test

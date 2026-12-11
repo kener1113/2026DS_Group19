@@ -36,7 +36,7 @@
       code: 'STAGE 3 · RRF',
       urlLabel: '/images',
       title: '圖片重排',
-      sub: 'P+λK+μV+M 多模態梗圖檢索',
+      sub: 'P+0.5·min(T,V) 證據重排梗圖',
       href: '/images',
       color: '#c084fc',
       rgb: [0.75, 0.52, 0.99],
@@ -2059,6 +2059,7 @@
     }
 
     turnBy(deltaRad) {
+      this._dockRevealUntil = performance.now() + 2600;
       if (this.transitionLock) return;
       this.velY = 0;
       const base = this.targetRotY != null ? this.targetRotY : this.rotY;
@@ -3105,6 +3106,10 @@
           const orbitCy = this.h - (isNarrow ? 88 : 98);
           const padX = isNarrow ? 64 : 88;
           const padY = 42;
+          // 卡片轉到內容區（搜尋結果、表單）上方時淡出並讓滑鼠穿透；按 ◀ ▶ 或滑到控制鈕上時暫時完整顯示
+          const revealDock = performance.now() < (this._dockRevealUntil || 0) || this.satEls.some(it => it.hovered);
+          if (!this._contentEls) this._contentEls = document.querySelectorAll('main > section');
+          const contentRects = revealDock ? [] : Array.from(this._contentEls, el => el.getBoundingClientRect());
           for (const item of this.satEls) {
             const isTarget = !!(this.transitionLock && this.transitionLock.item === item);
             const isOtherLocked = !!(this.transitionLock && this.transitionLock.item !== item);
@@ -3135,6 +3140,13 @@
               op *= (1 - lockProgress * 0.75);
               cardScale *= (1 - lockProgress * 0.10);
             }
+
+            const hw = 80 * cardScale, hh = 32 * cardScale;
+            const coversContent = !isTarget && !this.transitionLock && contentRects.some(r =>
+              cxCard + hw > r.left && cxCard - hw < r.right && cyCard + hh > r.top && cyCard - hh < r.bottom);
+            item.contentFade = (item.contentFade == null ? 1 : item.contentFade) + ((coversContent ? 0.12 : 1) - (item.contentFade == null ? 1 : item.contentFade)) * 0.18;
+            op *= item.contentFade;
+            item.el.style.pointerEvents = coversContent ? 'none' : '';
 
             item.el.style.transform =
               `translate3d(${cxCard.toFixed(1)}px, ${cyCard.toFixed(1)}px, 0) translate(-50%, -50%) perspective(900px) rotateY(${yaw.toFixed(1)}deg) rotateX(${pitch.toFixed(1)}deg) scale(${cardScale.toFixed(3)})`;
@@ -4142,10 +4154,17 @@
       if (document.activeElement && typeof document.activeElement.blur === 'function') {
         document.activeElement.blur();
       }
-      if (subText) subText.textContent = '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
-      if (titleEl) cancelTitleMorph = cipherMorphTitle(titleEl, '已成功', '連上系統', 1020);
-      if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 520); }
-      if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; cipherReveal(eyeEl, 620); }
+      // 只有真的連上 Tavily（ONLINE）才顯示「已連線」；離線重播與動畫預覽都不可冒充即時搜尋
+      const live = String(labelText || 'ONLINE ✓').startsWith('ONLINE');
+      const replay = !live && document.body.dataset.apiState === 'REPLAY';
+      if (subText) subText.textContent = live
+        ? '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…'
+        : (replay ? '離線重播模式：顯示事先錄製的搜尋結果，並非即時 Tavily 搜尋。' : '動畫預覽：尚未連線 Tavily，不會執行即時搜尋。');
+      if (titleEl) cancelTitleMorph = live
+        ? cipherMorphTitle(titleEl, '已成功', '連上系統', 1020)
+        : (replay ? cipherMorphTitle(titleEl, '離線重播', '模式啟動', 1020) : cipherMorphTitle(titleEl, '動畫', '預覽', 1020));
+      if (apiEl) { apiEl.textContent = live ? (labelText || 'ONLINE ✓') : (replay ? 'NOT USED（REPLAY）' : 'PREVIEW'); apiEl.className = live ? 'ok' : 'warn'; cipherReveal(apiEl, 520); }
+      if (eyeEl) { eyeEl.textContent = live ? 'ONLINE ✓' : (replay ? 'OFFLINE · REPLAY' : 'OFFLINE · PREVIEW'); eyeEl.className = live ? 'ok' : 'warn'; cipherReveal(eyeEl, 620); }
       if (bar) bar.style.width = '100%';
       stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
 
@@ -4236,9 +4255,7 @@
       const apiState = document.body.dataset.apiState || 'STANDBY';
 
       if (apiReady) {
-        const badge = options.forceSimulate
-          ? (apiState === 'ONLINE' ? 'ONLINE ✓' : 'REPLAY / PREVIEW ✓')
-          : (apiState === 'REPLAY' ? 'DEMO REPLAY ✓' : 'ONLINE ✓');
+        const badge = apiState === 'ONLINE' ? 'ONLINE ✓' : (apiState === 'REPLAY' ? 'REPLAY' : 'PREVIEW');
         runAwakenSequence(badge);
       } else {
         cipherReveal(document.getElementById('boot-title-text'), 520);
@@ -4265,7 +4282,7 @@
               if (data && data.ready) {
                 document.body.dataset.apiReady = 'true';
                 document.body.dataset.apiState = data.state || 'ONLINE';
-                runAwakenSequence((data.state || 'ONLINE') + ' ✓');
+                runAwakenSequence(data.state === 'ONLINE' || !data.state ? 'ONLINE ✓' : data.state);
               }
             })
             .catch(() => {});
@@ -4347,6 +4364,12 @@
           horizonCosmos.turnBy(Number(btn.dataset.turnHorizon) * (Math.PI / 2));
         });
       });
+      const turnControls = document.querySelector('.horizon-turn-controls');
+      if (turnControls) {
+        turnControls.addEventListener('pointerenter', () => { horizonCosmos._dockRevealUntil = Infinity; });
+        turnControls.addEventListener('pointerleave', () => { horizonCosmos._dockRevealUntil = performance.now() + 1800; });
+        turnControls.addEventListener('focusin', () => { horizonCosmos._dockRevealUntil = performance.now() + 4000; });
+      }
     }
 
     const inlineCanvas = document.getElementById('orbital-globe-inline');

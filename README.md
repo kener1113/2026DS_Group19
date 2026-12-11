@@ -9,12 +9,15 @@
 | `/` | HW8 | Tavily 網頁搜尋、結果去重與友善錯誤提示 |
 | `/pages` | Stage 0, 1, 3, 4 | 抓取真實網頁計算 `PageScore = Σ count(k,p) × weight(k)`（`PriorityQueue` 排序）並推導相關關鍵字 |
 | `/sites` | Stage 2, 3, 4 | 同 host 有限深度 BFS（`ArrayDeque` + `PageTree` + `robots.txt` + 單站時間上限），依 `SiteScore` 重排網站 |
-| `/images` | Stage 3（專題核心） | 整合 Tavily 頂層圖片與來源頁文字證據，以 `FinalScore = (P + λ·K + μ·V) × noisePenalty` 重排並顯式標示 `Missing` |
+| `/images` | Stage 3（專題核心） | 整合 Tavily 頂層圖片與來源頁文字證據，三種排序可切換：Java 修正版 `P + 0.5 × min(T, V)`（預設）、Domain-Aware `(P + λK + μV + M + S) × 雜訊懲罰 × 多樣性衰減`、不重排；缺少的證據顯式標示 `Missing` |
+| `eval/stage6.py` | Stage 6 | 一般提示 vs 搜尋技巧提示的 LLM 查詢產生比較（配對請求、記錄模型 ID 與日期） |
 | `eval/` | 離線評估 | 固定 10 題梗圖案例重播、人工標記工具與 Recall@5/10、Hit@1、MRR@10 指標比較 |
 
 - [應用程式原始碼與完整操作說明](hw8-tavily-search/README.md)
 - [離線圖片排序評估說明](eval/README.md)
 - [版本更新與改良紀錄](CHANGELOG.md)
+- [期末整合候選版說明（衝突處理、測試證據、Stage 0–6 課程對照）](docs/FINAL-INTEGRATION.md)
+- [期末簡報與 Final Report 技術素材](docs/FINAL-REPORT-MATERIALS.md)
 
 ## 快速啟動
 

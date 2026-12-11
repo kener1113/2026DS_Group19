@@ -46,6 +46,28 @@ class ImageRankerTest {
     }
 
     @Test
+    void conservativeRankingRequiresDescriptionAndMatchingImageContext() {
+        String query = "penguin";
+        String source = "https://example.test/article";
+        String image = "https://cdn.test/penguin-photo.jpg";
+        String first = "https://cdn.test/first.jpg";
+        var candidates = List.of(top(1, first, query, query), onPage(2, image, source, query, query, query));
+        var search = new ImageSearchResult(query, candidates, 2, 1, 1, 0);
+
+        HtmlHandler html = mock(HtmlHandler.class);
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200,
+                "<img src='https://other.test/penguin-photo.jpg' alt='penguin'>"));
+        var ranker = new ImageRanker(html);
+        assertEquals(first, ranker.rankConservatively(search).images().get(0).candidate().imageUrl());
+
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200,
+                "<img src='" + image + "' alt='penguin'>"));
+        var ranked = ranker.rankConservatively(search).images().get(0);
+        assertEquals(image, ranked.candidate().imageUrl());
+        assertEquals(ranked.p() + 0.5, ranked.finalScore(), 1e-9);
+    }
+
+    @Test
     void huhCatTargetMovesFromSecondToFirst() {
         ImageRanking r = new ImageRanker(failingPages()).rank(huhCatLive(), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
         RankedImage first = r.images().get(0);
@@ -211,6 +233,79 @@ class ImageRankerTest {
     }
 
     @Test
+    void conservativeCountsTheTavilyDescriptionEvenWhenDomainModeDropsItAsDuplicate() {
+        // Domain-Aware 模式把「和網頁 alt 一字不差的描述」視為重複、不計 V；修正版沿用固定池驗證過的定義照原文計 V，證據清單也照實顯示
+        String q = "two buttons";
+        String source = "https://site.test/post";
+        String image = "https://site.test/two-buttons.jpg";
+        String alt = "two buttons sweating guy";
+        var search = new ImageSearchResult(q, List.of(onPage(1, image, source, "Two Buttons", alt, q)), 1, 1, 0, 0);
+        HtmlHandler html = mock(HtmlHandler.class);
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200, "<img src='" + image + "' alt='" + alt + "'>"));
+        var ranker = new ImageRanker(html);
+
+        RankedImage domain = ranker.rank(search, ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU).images().get(0);
+        assertEquals(0.0, domain.v(), 1e-9);
+        RankedImage conservative = ranker.rankConservatively(search).images().get(0);
+        assertEquals(1.0, conservative.v(), 1e-9);
+        assertEquals(conservative.p() + 0.5, conservative.finalScore(), 1e-9);
+        Evidence desc = conservative.evidence().stream().filter(e -> e.field() == EvidenceField.DESCRIPTION).findFirst().orElseThrow();
+        assertTrue(desc.present());
+        assertEquals(1.0, desc.coverage(), 1e-9);
+    }
+
+    @Test
+    void generatedAvatarsArePenalizedInBothModes() {
+        // 實測「蛤貓」：dicebear 依亂數種子畫的機器人頭像排在第 2 名
+        String q = "蛤貓";
+        List<ImageCandidate> cs = List.of(
+                top(1, "https://memeprod.ap-south-1.linodeobjects.com/user-template/1.png", "蛤貓", q),
+                top(2, "https://api.dicebear.com/9.x/bottts/png?seed=110899", "", q),
+                top(3, "https://cdn.test/cat.jpg", "", q));
+        var search = new ImageSearchResult(q, cs, 3, 0, 3, 0);
+        for (ImageRanking r : List.of(new ImageRanker(failingPages()).rankConservatively(search),
+                new ImageRanker(failingPages()).rank(search, 1, 1))) {
+            RankedImage avatar = r.images().stream().filter(i -> i.candidate().imageUrl().contains("dicebear")).findFirst().orElseThrow();
+            assertEquals(ImageRanker.NOISE_PENALTY, avatar.noisePenalty(), 1e-9);
+            assertTrue(avatar.noiseReason().contains("dicebear.com"));
+            assertEquals(3, avatar.newRank());
+        }
+    }
+
+    @Test
+    void queryWordInImageUrlIsNotTreatedAsInterfaceIcon() {
+        // eval c09：查 two buttons 時，網址含 button 的正確模板原本被當按鈕圖示 ×0.25，從第 1 名掉到第 19 名
+        String q = "two buttons meme sweating";
+        List<ImageCandidate> cs = List.of(
+                top(1, "https://cdn-useast1.kapwing.com/static/templates/two-buttons-meme-template-full-a8336bc4.webp",
+                        "two buttons meme sweating", q),
+                top(2, "https://cdn.test/artwork/sweating-guy.jpg", "two buttons sweating", q),
+                top(3, "https://cdn.test/ui/button-submit.png", "a button", "cat meme"));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 3, 0, 3, 0), 1, 1);
+        RankedImage template = r.images().stream().filter(i -> i.candidate().imageUrl().contains("kapwing")).findFirst().orElseThrow();
+        assertEquals(1.0, template.noisePenalty(), 1e-9);
+        assertEquals(1, template.newRank());
+        // 查詢沒提到 button 時，同樣的規則仍會擋下真正的按鈕圖示
+        var other = ImageRanker.noisePenalty(cs.get(2), java.util.Map.of(), null, true, "cat meme");
+        assertEquals(ImageRanker.NOISE_PENALTY, other.factor(), 1e-9);
+    }
+
+    @Test
+    void imageOnNewsCdnWithoutNewsSourcePageIsNotPenalized() {
+        // eval c06：Tavily 頂層圖片放在 nownews 的 CDN、沒有來源頁，原本只憑圖片網域 ×0.45 從第 1 名掉到第 46 名
+        String q = "黑人問號 梗圖";
+        String desc = "A black man with a fade haircut and goatee ... surrounded by question marks.";
+        var exact = new ImageCandidate("https://media.nownews.com/nn_media/thumbnail/2023/10/1697610780985-490c32a5a81b48eeb4f71a042a84a14f-576x576.webp",
+                "", "", desc, 1, 0, q, ImageCandidate.Origin.TOP_LEVEL);
+        assertEquals(1.0, ImageRanker.noisePenalty(exact, java.util.Map.of(EvidenceField.DESCRIPTION, desc), null, true, q).factor(), 1e-9);
+        // 來源頁是新聞報導、且沒有梗圖特徵的配圖照舊降權
+        var story = new ImageCandidate("https://udn.com/photo/1.jpg", "https://udn.com/news/story/1", "網嘆都是同齡人 新聞報導",
+                "", 2, 1, q, ImageCandidate.Origin.RESULT_PAGE);
+        assertEquals(tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_PENALTY,
+                ImageRanker.noisePenalty(story, java.util.Map.of(EvidenceField.TITLE, "網嘆都是同齡人 新聞報導"), null, true, q).factor(), 1e-9);
+    }
+
+    @Test
     void novelAndVideoThumbnailsArePenalizedBelowMemes() {
         String q = "都是同齡人";
         List<ImageCandidate> cs = List.of(
@@ -227,6 +322,81 @@ class ImageRankerTest {
         assertEquals(tw.edu.nccu.memedetective.ranking.SitePolicy.NOVEL_PENALTY, novel.noisePenalty(), 1e-6);
         assertEquals(tw.edu.nccu.memedetective.ranking.SitePolicy.VIDEO_PENALTY, video.noisePenalty(), 1e-6);
         assertEquals(tw.edu.nccu.memedetective.ranking.SitePolicy.NEWS_PENALTY, news.noisePenalty(), 1e-6);
+    }
+
+    @Test
+    void trackingPixelsArePenalizedAsNoise() {
+        String q = "this is fine dog fire";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://sb.scorecardresearch.com/p?c1=2&c2=17519299", "https://www.inverse.com/article/1", "This is Fine dog on fire", "This is Fine dog fire", q),
+                onPage(2, "https://www.facebook.com/tr?id=1&ev=PageView", "https://www.inverse.com/article/1", "This is Fine dog on fire", "This is Fine dog fire", q),
+                top(3, "https://i.kym-cdn.com/photos/images/original/000/001/this-is-fine.jpg", "this is fine dog fire meme", q),
+                onPage(4, "https://cdn.example.test/p/this-is-fine.png", "https://example.test/post", "This is Fine dog", "This is Fine dog fire", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 4, 3, 1, 0), 1, 1);
+
+        List<RankedImage> noise = r.images().stream().filter(RankedImage::isNoise).toList();
+        assertEquals(2, noise.size());
+        assertTrue(noise.stream().allMatch(i -> i.noiseReason().contains("追蹤像素")));
+        assertTrue(r.images().stream().filter(i -> i.candidate().imageUrl().contains("/p/this-is-fine")).noneMatch(RankedImage::isNoise));
+        assertTrue(r.images().indexOf(noise.get(0)) >= 2);
+    }
+
+    @Test
+    void expiredInstagramCdnUrlsArePenalizedAsNoise() {
+        String q = "this is fine dog fire";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://scontent.cdninstagram.com/v/t51.2885-15/1_n.jpg?stp=dst-jpg&oh=00_AY&oe=68D79D21", "https://www.instagram.com/popular/this-is-fine", "This is Fine dog fire", "This is Fine dog fire", q),
+                onPage(2, "https://scontent.cdninstagram.com/v/t51.2885-15/2_n.jpg?stp=dst-jpg&oh=00_AY&oe=FFFFFFFF", "https://www.instagram.com/popular/this-is-fine", "This is Fine dog fire", "This is Fine dog fire", q),
+                top(3, "https://i.kym-cdn.com/photos/images/original/000/001/this-is-fine.jpg", "this is fine dog fire meme", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 3, 2, 1, 0), 1, 1);
+
+        RankedImage expired = r.images().stream().filter(i -> i.candidate().imageUrl().contains("oe=68D79D21")).findFirst().orElseThrow();
+        RankedImage valid = r.images().stream().filter(i -> i.candidate().imageUrl().contains("oe=FFFFFFFF")).findFirst().orElseThrow();
+        assertTrue(expired.isNoise());
+        assertTrue(expired.noiseReason().contains("過期"));
+        assertTrue(!valid.isNoise());
+    }
+
+    @Test
+    void nameMeaningEncyclopediaMovieDbAndSiteChromeArePenalized() {
+        String q = "郁方";
+        List<ImageCandidate> cs = List.of(
+                onPage(1, "https://www.mzi8.com/rundata/mzi8/772/fa74369b", "https://mzi8.com/ceshi/mz_1.html", "郁方的含义- 郁方名字的寓意-名字吧", "郁方", q),
+                onPage(2, "https://www.newton.com.tw/img/d/e8d/abc.jpg", "https://newton.com.tw/wiki/1", "郁方:演藝經歷,主要作品_中文百科全書", "郁方", q),
+                onPage(3, "https://image.tmdb.org/t/p/w500/7fX.jpg", "https://www.themoviedb.org/person/1637223", "郁方 — The Movie Database (TMDB)", "郁方", q),
+                onPage(4, "https://www.mirrordaily.news/images-next/default-image.png", "https://example.test/tag/1", "郁方 - 鏡報", "郁方", q),
+                onPage(5, "https://static.example.test/web/layout/img/index.jpg", "https://example.test/tag/2", "郁方相關新聞", "郁方", q),
+                top(6, "https://memeprod.ap-south-1.linodeobjects.com/user-meme/777.jpg", "郁方 梗圖", q));
+        ImageRanking r = new ImageRanker(failingPages()).rank(new ImageSearchResult(q, cs, 6, 5, 1, 0), 1, 1);
+
+        assertEquals("https://memeprod.ap-south-1.linodeobjects.com/user-meme/777.jpg", r.images().get(0).candidate().imageUrl());
+        assertEquals(5, r.images().stream().filter(RankedImage::isNoise).count());
+    }
+
+    @Test
+    void localLibraryCandidatesAreFusedByRrfAndScoredWithTheSameFormula() {
+        String q = "郁方";
+        ImageSearchResult web = new ImageSearchResult(q, List.of(
+                top(1, "https://example.test/a.jpg", "郁方 出席活動", q),
+                onPage(2, "https://www.mzi8.com/rundata/1.png", "https://mzi8.com/ceshi/mz_1.html", "郁方名字的寓意", "郁方", q),
+                top(3, "https://example.test/b.jpg", "", q)), 3, 1, 2, 0);
+        ImageCandidate local = new ImageCandidate("/local-memes/%E9%83%81%E6%96%B9.png", "", "", "郁方 上課 舉手 梗圖",
+                1, 0, q, ImageCandidate.Origin.LOCAL_LIBRARY, "本機梗圖庫");
+
+        ImageSearchResult fused = ImageRanker.fuseLocal(q, web, List.of(local));
+        assertEquals(4, fused.candidates().size());
+        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, fused.candidates().get(1).origin());
+        assertEquals(2, fused.candidates().get(1).apiRank());
+
+        // 整合 main 後的 Domain-Aware 公式（K 用完整分母 9、多了首名錨點 S）不保證本機圖排第 1，這裡只驗證它用同一套公式計分
+        RankedImage r = new ImageRanker(failingPages()).rank(fused, 1, 1).images().stream()
+                .filter(i -> i.candidate().origin() == ImageCandidate.Origin.LOCAL_LIBRARY).findFirst().orElseThrow();
+        assertEquals(1.0, r.v(), 1e-9);
+        assertTrue(r.hasMemeBoost());
+        double expected = (r.p() + r.k() + r.v() + r.memeBoost() + r.anchorBoost()) * r.noisePenalty() * r.diversityDecay();
+        assertEquals(expected, r.finalScore(), 1e-9);
+        assertTrue(r.evidence().stream().filter(e -> !e.present()).allMatch(e -> e.missingReason().contains("本機圖片")));
+        assertEquals(web, ImageRanker.fuseLocal(q, web, List.of()));
     }
 
     @Test
