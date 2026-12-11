@@ -4154,10 +4154,17 @@
       if (document.activeElement && typeof document.activeElement.blur === 'function') {
         document.activeElement.blur();
       }
-      if (subText) subText.textContent = '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…';
-      if (titleEl) cancelTitleMorph = cipherMorphTitle(titleEl, '已成功', '連上系統', 1020);
-      if (apiEl) { apiEl.textContent = labelText || 'ONLINE ✓'; apiEl.className = 'ok'; cipherReveal(apiEl, 520); }
-      if (eyeEl) { eyeEl.textContent = 'ONLINE ✓'; eyeEl.className = 'ok'; cipherReveal(eyeEl, 620); }
+      // 只有真的連上 Tavily（ONLINE）才顯示「已連線」；離線重播與動畫預覽都不可冒充即時搜尋
+      const live = String(labelText || 'ONLINE ✓').startsWith('ONLINE');
+      const replay = !live && document.body.dataset.apiState === 'REPLAY';
+      if (subText) subText.textContent = live
+        ? '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…'
+        : (replay ? '離線重播模式：不連線 Tavily，搜尋結果來自彩排時錄下的存檔。' : '動畫預覽：尚未連線 Tavily，不會執行即時搜尋。');
+      if (titleEl) cancelTitleMorph = live
+        ? cipherMorphTitle(titleEl, '已成功', '連上系統', 1020)
+        : cipherMorphTitle(titleEl, '已載入', replay ? '重播存檔' : '動畫預覽', 1020);
+      if (apiEl) { apiEl.textContent = live ? (labelText || 'ONLINE ✓') : (replay ? 'NOT USED（REPLAY）' : 'PREVIEW'); apiEl.className = live ? 'ok' : 'warn'; cipherReveal(apiEl, 520); }
+      if (eyeEl) { eyeEl.textContent = live ? 'ONLINE ✓' : (replay ? 'OFFLINE · REPLAY' : 'OFFLINE · PREVIEW'); eyeEl.className = live ? 'ok' : 'warn'; cipherReveal(eyeEl, 620); }
       if (bar) bar.style.width = '100%';
       stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
 
@@ -4248,9 +4255,7 @@
       const apiState = document.body.dataset.apiState || 'STANDBY';
 
       if (apiReady) {
-        const badge = options.forceSimulate
-          ? (apiState === 'ONLINE' ? 'ONLINE ✓' : 'REPLAY / PREVIEW ✓')
-          : (apiState === 'REPLAY' ? 'DEMO REPLAY ✓' : 'ONLINE ✓');
+        const badge = apiState === 'ONLINE' ? 'ONLINE ✓' : (apiState === 'REPLAY' ? 'REPLAY' : 'PREVIEW');
         runAwakenSequence(badge);
       } else {
         cipherReveal(document.getElementById('boot-title-text'), 520);
@@ -4277,7 +4282,7 @@
               if (data && data.ready) {
                 document.body.dataset.apiReady = 'true';
                 document.body.dataset.apiState = data.state || 'ONLINE';
-                runAwakenSequence((data.state || 'ONLINE') + ' ✓');
+                runAwakenSequence(data.state === 'ONLINE' || !data.state ? 'ONLINE ✓' : data.state);
               }
             })
             .catch(() => {});
