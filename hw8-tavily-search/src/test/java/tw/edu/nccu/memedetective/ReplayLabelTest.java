@@ -29,7 +29,7 @@ class ReplayLabelTest {
         for (String path : new String[] {"/", "/images", "/pages", "/sites"}) {
             mvc.perform(get(path)).andExpect(status().isOk())
                     .andExpect(content().string(containsString("離線重播模式")))
-                    .andExpect(content().string(containsString("離線重播：不連線 Tavily")))
+                    .andExpect(content().string(containsString("離線重播模式：顯示預先錄製結果，未連線 Tavily")))
                     .andExpect(content().string(containsString("data-api-state=\"REPLAY\"")))
                     .andExpect(content().string(not(containsString("Tavily API 已連線就緒"))));
         }

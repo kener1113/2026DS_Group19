@@ -51,7 +51,7 @@
   <div class="modes-tools">
     <span class="demo-flag" th:if="${demoMode == 'REPLAY'}" title="不連網，使用彩排時錄下的存檔">● 離線重播模式</span>
     <span class="demo-flag rec" th:if="${demoMode == 'RECORD'}" title="即時連網，並把結果存檔供離線重播">● 錄製中</span>
-    <span class="api-pill" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiState == 'REPLAY'} ? '離線重播：不連線 Tavily，使用彩排時錄下的存檔' : (${apiReady} ? 'Tavily API 已連線就緒' : '尚未設定 TAVILY_API_KEY，等待設定後重啟')">
+    <span class="api-pill" th:classappend="${apiState == 'ONLINE'} ? 'online' : (${apiState == 'REPLAY'} ? 'replay' : '')" th:title="${apiState == 'REPLAY'} ? '離線重播模式：顯示預先錄製結果，未連線 Tavily' : (${apiReady} ? 'Tavily API 已連線就緒' : '尚未設定 TAVILY_API_KEY，等待設定後重啟')">
       <i class="dot"></i><span th:text="|API ${apiState}|">API STANDBY</span>
     </span>
   </div>

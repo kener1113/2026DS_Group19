@@ -4159,10 +4159,10 @@
       const replay = !live && document.body.dataset.apiState === 'REPLAY';
       if (subText) subText.textContent = live
         ? '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…'
-        : (replay ? '離線重播模式：不連線 Tavily，搜尋結果來自彩排時錄下的存檔。' : '動畫預覽：尚未連線 Tavily，不會執行即時搜尋。');
+        : (replay ? '離線重播模式：顯示事先錄製的搜尋結果，並非即時 Tavily 搜尋。' : '動畫預覽：尚未連線 Tavily，不會執行即時搜尋。');
       if (titleEl) cancelTitleMorph = live
         ? cipherMorphTitle(titleEl, '已成功', '連上系統', 1020)
-        : cipherMorphTitle(titleEl, '已載入', replay ? '重播存檔' : '動畫預覽', 1020);
+        : (replay ? cipherMorphTitle(titleEl, '離線重播', '模式啟動', 1020) : cipherMorphTitle(titleEl, '動畫', '預覽', 1020));
       if (apiEl) { apiEl.textContent = live ? (labelText || 'ONLINE ✓') : (replay ? 'NOT USED（REPLAY）' : 'PREVIEW'); apiEl.className = live ? 'ok' : 'warn'; cipherReveal(apiEl, 520); }
       if (eyeEl) { eyeEl.textContent = live ? 'ONLINE ✓' : (replay ? 'OFFLINE · REPLAY' : 'OFFLINE · PREVIEW'); eyeEl.className = live ? 'ok' : 'warn'; cipherReveal(eyeEl, 620); }
       if (bar) bar.style.width = '100%';
