@@ -66,7 +66,7 @@
 | 3 Refine the rank of Google | 完成：網站、網頁、圖片三種重排 |
 | 4 Semantics Analysis | 完成，迭代流程 12/11 以真實 API 驗證；相關詞品質有限制 |
 | 5 Publish Online/App | 網站完成、支援手機；**尚未公開部署**（零預算方案待核准） |
-| 6 Compare with LLM Models | 工具完成；**真實模型實驗待補** |
+| 6 Compare with LLM Models | 工具完成；10 題的模型查詢實驗已跑（見 6.4，分支 `eval/stage6-formal-20261211` 待併入）；**其他模型與直接問答比較待補** |
 
 ## 6. 已有實驗結果（只列已完成的）
 
@@ -108,9 +108,21 @@
 | F RRF＋Domain-Aware | 待補 | 待補 | 待補 |
 | G Google Images（外部對照） | 待補 | 待補 | 待補 |
 
-### 6.4 Stage 6 LLM 比較
+### 6.4 Stage 6 LLM 比較（既有 10 題、n=10，資料來源：`eval/stage6-formal-20261211` 的 `eval/STAGE6-RESULTS-20261211.md`，commit `5378519`，尚未併入 PR #12）
 
-**待補**：尚未呼叫任何模型。
+- 做法：把搜尋技巧寫成提示詞，請模型（ChatGPT 登入的 Codex CLI，`gpt-6.2-sol`，reasoning low，無法控制 temperature）為 10 題各產生 baseline 與 domain 兩種查詢，共 20 筆已存檔模型輸出（不重新產生），再丟給 Tavily。
+- S0 原查詢＋Tavily；S1 baseline 模型查詢＋Tavily；S2 domain 模型查詢＋Tavily；S3 原查詢＋預設 Java 修正版。30 個不重複 Tavily 查詢全部成功，2026-12-11 18:31–18:33（台北）擷取；本機梗圖庫為空。
+- 10 題原查詢都已含「meme／梗圖」，沒有觸發 RRF，S0 與 S3 同一份候選池，差異只來自排序。
+- 盲評：303 張檢視或嘗試，118 EXACT、76 TEMPLATE、68 NO、41 UNKNOWN；2,020 個不重複題目／網址候選中 1,758 個仍為 UNKNOWN 或未檢視，沒有把 UNKNOWN 當 NO。
+
+| 組 | Hit@1 | MRR@10 | 前 5 名 EXACT 平均數 | 前 5 名 NO 平均數 | 相對 S0 好／同／差／不確定 |
+|---|---|---|---|---|---|
+| S0 | 70–80% | .787–.867 | 1.9–2.5 | .4–1.0 | — |
+| S1 | 80–90% | .875–.950 | 2.7–3.8 | .2–1.3 | 1/6/0/3 |
+| S2 | 70–80% | .783–.850 | 2.4–3.1 | .6–1.3 | 1/6/1/2 |
+| S3 | 60–70% | .723–.817 | 2.4–2.9 | .4–.9 | 0/7/1/2 |
+
+解讀限制：這 10 題是團隊早已熟悉的題；S1 的 MRR 下界高於 S0 上界，但 domain 提示詞沒有顯示優於 baseline；S3 在這次擷取把 c09 的第一個 EXACT 從第 1 名移到第 2 名，預設 Java 修正版在此次未優於 Tavily 原始順位。尚未做「直接問 ChatGPT／Gemini／DeepSeek 要圖」的比較（待補）。
 
 ## 7. 限制（Final Report 必寫）
 
