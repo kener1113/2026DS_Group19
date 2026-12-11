@@ -31,9 +31,9 @@
 | h15 | 尷尬 猴子 布偶 眼睛飄走 | https://knowyourmeme.com/memes/awkward-look-monkey-puppet | 猴子布偶先看側邊再轉開眼睛 | | | |
 | h16 | chad 梗 | https://knowyourmeme.com/memes/yes-chad | 金髮大鬍子男子側臉黑白線稿 | | | |
 | h17 | 敲鼓的貓 | https://knowyourmeme.com/memes/bongo-cat | 白色卡通貓拍桌／拍邦哥鼓簡筆畫 | | | |
-| h18 | 彩虹貓 | （草稿 JSON 中的參考頁，請組員核對） | Nyan Cat 指定構圖（面向、彩虹方向、背景） | | | |
-| h19 | 臭臉貓 | （同上） | 只有未加工原照算 EXACT | | | |
-| h20 | 蜘蛛人 互相指 | （同上） | 只有雙人動畫原版算 EXACT | | | |
+| h18 | 彩虹貓 | https://knowyourmeme.com/memes/nyan-cat | Nyan Cat 指定構圖（面向、彩虹方向、背景） | | | |
+| h19 | 臭臉貓 | https://knowyourmeme.com/memes/grumpy-cat | 只有未加工原照算 EXACT | | | |
+| h20 | 蜘蛛人 互相指 | https://knowyourmeme.com/memes/spider-man-pointing-at-spider-man | 只有雙人動畫原版算 EXACT | | | |
 
 ## 查詢已含「梗」字的題（不會觸發 RRF，C=A、D=B）
 
