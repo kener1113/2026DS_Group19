@@ -53,6 +53,9 @@
 | 離線 Demo 重播：用 `9486bf2` 錄的 24 個請求，`demo.mode=replay` | `665aa2a` | 與 `9486bf2` 真實 API 結果 **24/24 完全相同** |
 | 真實 Tavily Smoke：/search、/pages（中、日）、/images 4 個查詢（英、中、日、😂）× 3 種模式、XSS | `665aa2a` | **16/16 回 200**；沒有重播標示、沒有本機圖、XSS 已跳脫 |
 | 真實 Tavily Stage 4 迭代：英、中、日各 1 題 /sites → 取第 1 個相關詞 → 再搜尋＋Site Ranking | `665aa2a` | **3/3** 第二輪都完成 Site Ranking，見 5.1 |
+| Maven（mock），合併 `fix/replay-boot-label`（`ec75928`）後 | `8dd206c` | **150 tests**，0 failures |
+| 離線重播（`9486bf2` 的錄製）vs 真實結果 | `8dd206c` | 24/24 完全相同 |
+| 真實 Tavily Stage 4 連續 3 輪（英、中、日） | `8dd206c` | **9/9** 輪完成 Site Ranking，見 5.1.1 |
 
 `9486bf2` 和 `3c58b70` 只差證據清單的顯示，固定池排序逐位元相同；`665aa2a` 只改重播模式的開機文案與提示，不影響排序。
 
@@ -81,6 +84,24 @@
 | 猫ミーム | retro-spot.com、cm-net.tokyo、pet-info.event.rakuten.net、heihouworld.com、dic.pixiv.net | 人々、トレンド、活用、ユーモア、ユーモラス、今後、これらの、サービス | 猫ミーム 人々 | memelabo.com、zh.moegirl.org.cn、mzh.moegirl.org.cn、baike.baidu.com、dic.pixiv.net |
 
 迭代流程三種語言都能完成（每輪 11–18 秒）。限制：相關詞會混入網站版面或廣告用語（例如 徵才、潮鞋、millions、これらの），第 1 個相關詞不一定是好的延伸詞；依主控決策本輪不新增規則，報告照實列為限制。
+
+### 5.1.1 Stage 4 連續迭代（真實 Tavily，`8dd206c`，12/11）
+
+每一輪都用頁面上第 1 個相關詞的連結進入下一輪，共 3 輪。
+
+| 鏈 | 輪 | 查詢 | 秒 | 前 5 網站 | 相關詞（前 5） |
+|---|---|---|---|---|---|
+| distracted boyfriend meme | 1 | distracted boyfriend meme | 9.3 | dailydot.com、asmr.education、memesguy.com、screenrant.com、en.wikipedia.org | millions、sweater、stay、damn、specialized |
+| distracted boyfriend meme | 2 | distracted boyfriend meme millions | 16.1 | en.wikipedia.org、www.boredpanda.com、fstoppers.com、www.inman.com、hannahgilles.medium.com | english、pages、woman、daily、richard dawkins |
+| distracted boyfriend meme | 3 | distracted boyfriend meme millions english | 18.0 | grokipedia.com、dailydot.com、www.recordstrivia.com、english.elpais.com、en.wikipedia.org | formerly、reaction、directed、unexpected、done |
+| 黑人問號 梗圖 | 1 | 黑人問號 梗圖 | 16.6 | www.juksy.com、news.gamme.com.tw、kidsmedia.com.tw、ent.ltn.com.tw、evchk.fandom.com | 動漫、宅宅、潮流、正妹、華德 |
+| 黑人問號 梗圖 | 2 | 黑人問號 梗圖 動漫 | 5.2 | vocus.cc、onepage.nownews.com、www.bilibili.com、baike.baidu.com、memes.tw | 生活、爆紅、媒體、歧視、尼克楊 |
+| 黑人問號 梗圖 | 3 | 黑人問號 梗圖 動漫 生活 | 6.9 | chill.juksy.com、vocus.cc、onepage.nownews.com、cacaomag.co、www.mpweekly.com | 查看更多、打擊、換新、輪流、協議 |
+| 猫ミーム | 1 | 猫ミーム | 10.1 | retro-spot.com、cm-net.tokyo、pet-info.event.rakuten.net、heihouworld.com、dic.pixiv.net | 人々、トレンド、活用、ユーモア、ユーモラス |
+| 猫ミーム | 2 | 猫ミーム 人々 | 8.3 | trendnonews.hatenablog.com、cm-net.tokyo、oggi.jp、www.blackview.hk、baike.baidu.com | ネットミーム、コミ、モテ、誤解、スピリチュアル |
+| 猫ミーム | 3 | 猫ミーム 人々 ネットミーム | 8.8 | www.r-jc.jp、oggi.jp、www.yamanashibank.co.jp、baike.baidu.com、dic.pixiv.net | バズ、写真、ネタ、募集、漫画 |
+
+9/9 輪都完成 Site Ranking。限制：迭代會逐輪偏離主題（例如第 3 輪出現 english、查看更多、バズ 這類版面或泛用詞），相關詞品質需要在報告中照實說明；本輪不新增規則。
 
 ### 5.2 Stage 5 部署現況與零新增預算方案（尚未公開部署）
 
