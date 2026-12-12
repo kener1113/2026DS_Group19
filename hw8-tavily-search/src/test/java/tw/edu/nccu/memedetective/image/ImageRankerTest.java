@@ -91,10 +91,12 @@ class ImageRankerTest {
         ImageCandidate noface = new ImageCandidate("https://avatar2.bahamut.com.tw/noface_s.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
         ImageCandidate nsfw = new ImageCandidate("https://a.kym-cdn.com/assets/image-covers/nsfw-small-abc.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
         ImageCandidate uiIcon = new ImageCandidate("https://x.test/static/icons/menu-icon.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
+        ImageCandidate dicebear = new ImageCandidate("https://api.dicebear.com/9.x/bottts/png?seed=419133", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL);
         assertEquals("", ImageRanker.noiseReason(kymMain, java.util.Map.of(), null));
         assertTrue(ImageRanker.noiseReason(noface, java.util.Map.of(), null).contains("noface"));
         assertTrue(ImageRanker.noiseReason(nsfw, java.util.Map.of(), null).contains("nsfw"));
         assertTrue(ImageRanker.noiseReason(uiIcon, java.util.Map.of(), null).contains("icon"));
+        assertTrue(ImageRanker.noiseReason(dicebear, java.util.Map.of(), null).contains("dicebear.com"));
     }
 
     @Test
@@ -362,10 +364,10 @@ class ImageRankerTest {
         ImageRanking r = new ImageRanker(failingPages()).rank(
                 new ImageSearchResult(q, cs, 4, 0, 4, 0), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
 
-        // #1 固定維持首位，自己不加 S
+        // #1 固定維持首位，自己不加減 S
         RankedImage first = r.images().get(0);
         assertEquals("https://cdn.test/anchor.jpg", first.candidate().imageUrl());
-        assertFalse(first.hasAnchorBoost());
+        assertFalse(first.hasAnchorAdjustment());
 
         // 同風格古畫圖拿到首名相似度加分，從 #4 升到 #2 超車無關漫威圖，且嚴格低於 #1
         RankedImage second = r.images().get(1);
@@ -374,16 +376,74 @@ class ImageRankerTest {
         assertTrue(second.anchorSimilarity() > 0.5, "sim=" + second.anchorSimilarity());
         assertTrue(second.finalScore() < first.finalScore(), "相似度加分絕不可反超第 1 名");
 
-        // 雜訊 logo 絕不給 S 加分
+        // 與 #1 顯著不符的漫威圖應獲得負向 S 扣分，且扣分後保持大於 0（不歸零）
+        RankedImage marvel = r.images().stream().filter(i -> i.candidate().imageUrl().contains("marvel")).findFirst().orElseThrow();
+        assertTrue(marvel.hasAnchorPenalty(), "與 #1 明顯不符的候選應受到 S 扣分，實際 S=" + marvel.anchorBoost());
+        assertTrue(marvel.anchorBoost() < -0.18, "不符首名應有顯著扣分，實際 S=" + marvel.anchorBoost());
+        assertTrue(marvel.finalScore() > 0.0, "溫和比例扣分不應把正常候選直接扣成 0");
+
+        // 雜訊 logo 絕不給 S 加減分
         RankedImage logo = r.images().stream().filter(i -> i.candidate().imageUrl().contains("site_logo")).findFirst().orElseThrow();
         assertTrue(logo.isNoise());
-        assertFalse(logo.hasAnchorBoost());
+        assertFalse(logo.hasAnchorAdjustment());
 
-        // 公式左右完全相等
+        // 公式左右完全相等（含正加分與負扣分）
         for (RankedImage img : r.images()) {
             double expected = (img.p() + r.lambda() * img.k() + r.mu() * img.v() + img.memeBoost() + img.anchorBoost())
                     * img.noisePenalty() * img.diversityDecay();
             assertEquals(expected, img.finalScore(), 1e-9);
         }
+    }
+
+    @Test
+    void top1AnchorPenaltyDoesNotPenalizeMissingTextAndDiscountsUnverifiedTitle() {
+        String q = "cat meme";
+        List<ImageCandidate> cs = List.of(
+                top(1, "https://cdn.test/cat-anchor.jpg", "A white cat looking shocked with wide eyes meme", q),
+                top(2, "https://cdn.test/1704459837506.jpg", "", q),
+                onPage(3, "https://cdn.test/999888777.png", "https://forum.test/cat-meme", "White cat looking shocked meme", "", q),
+                top(4, "https://cdn.test/unrelated-car.jpg", "A red sports car driving on a highway at sunset", q));
+
+        ImageRanking r = new ImageRanker(failingPages()).rank(
+                new ImageSearchResult(q, cs, 4, 1, 3, 0), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
+
+        // 完全無文字證據（Missing）的候選不應被盲目扣分
+        RankedImage missingText = r.images().stream().filter(i -> i.candidate().imageUrl().contains("1704459837506")).findFirst().orElseThrow();
+        assertFalse(missingText.hasAnchorAdjustment(), "Missing 文字證據不應加減 S");
+
+        // 完全不相關的跑車圖應被溫和扣分且不會歸零，掉到無文字圖之後
+        RankedImage car = r.images().stream().filter(i -> i.candidate().imageUrl().contains("unrelated-car")).findFirst().orElseThrow();
+        assertTrue(car.hasAnchorPenalty(), "完全不符首名的跑車圖應扣分");
+        assertTrue(car.anchorBoost() <= -0.12, "跑車圖應有明確扣分，實際=" + car.anchorBoost());
+        assertTrue(car.finalScore() > 0.0, "扣分後不應歸零");
+        assertTrue(car.newRank() > missingText.newRank(), "不符首名的跑車圖應被壓低");
+
+        // 僅靠未驗證網頁標題的附圖，相似度應打折（不會拿到高加分）
+        RankedImage titleOnly = r.images().stream().filter(i -> i.candidate().imageUrl().contains("999888777")).findFirst().orElseThrow();
+        assertTrue(titleOnly.anchorSimilarity() <= 0.5, "未驗證標題相似度應折半，實際=" + titleOnly.anchorSimilarity());
+    }
+
+    @Test
+    void crossScriptChineseMemesAreNotPenalizedByEnglishTop1AndShortFilenameIsNotInflated() {
+        String q = "蜘蛛人";
+        List<ImageCandidate> cs = List.of(
+                // #1 英文 Tavily 描述（QueryExpander 無「蜘蛛人」翻譯，anchorConcepts 為空）
+                top(1, "https://cdn.test/spiderman-garage.jpg",
+                        "Six Spider-Man figures stand in a circle in a garage pointing at each other in a humorous meme", q),
+                // #2 只有 2 字英文檔名的維基百科普通照片（不應因短檔名膨脹成 40%+ 相似度而拿高加分）
+                onPage(5, "https://upload.wikimedia.org/Spider-Man.jpg", "https://wiki.test/spider", "蜘蛛人", "", q),
+                // #3 真正中文蜘蛛人梗圖（跨語系不可與英文 #1 直接字面比對，絕不可被誤扣分）
+                onPage(3, "https://memeprod.ap-south-1.linodeobjects.com/user-template/abc123456.png",
+                        "https://memes.tw/wtf?template=9397", "20張超好笑【三蜘蛛人】梗圖！", "", q));
+
+        ImageRanking r = new ImageRanker(failingPages()).rank(
+                new ImageSearchResult(q, cs, 3, 2, 1, 0), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
+
+        RankedImage zhMeme = r.images().stream().filter(i -> i.candidate().imageUrl().contains("memeprod")).findFirst().orElseThrow();
+        assertFalse(zhMeme.hasAnchorPenalty(), "中文梗圖面對英文 #1 絕不可被跨語系誤扣，實際 S=" + zhMeme.anchorBoost());
+
+        RankedImage wikiShortName = r.images().stream().filter(i -> i.candidate().imageUrl().contains("Spider-Man.jpg")).findFirst().orElseThrow();
+        assertFalse(wikiShortName.hasAnchorBoost(), "僅 2 字短檔名不應因餘弦膨脹獲得 +S 加分，sim=" + wikiShortName.anchorSimilarity());
+        assertTrue(zhMeme.newRank() < wikiShortName.newRank(), "真正中文蜘蛛人梗圖應排在維基普通照片前面");
     }
 }

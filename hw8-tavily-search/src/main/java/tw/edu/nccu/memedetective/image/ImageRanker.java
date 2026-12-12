@@ -51,15 +51,25 @@ public class ImageRanker {
     public static final double MEME_TEXT_BOOST = 0.15;
     /** 來源頁抓取失敗或 DOM 找不到該圖時，頁面層級 TITLE 的折衷係數（避免未驗證標題拉高無關附圖）。 */
     static final double UNVERIFIED_TITLE_FACTOR = 0.5;
-    /** 首名錨點相似度權重（偽相關回饋）：與重排第 1 名越相似的非雜訊圖給予額外加分，但絕不反超第 1 名。 */
-    public static final double ANCHOR_SIM_WEIGHT = 0.30;
-    /** 最低相似度門檻：低於 0.15 的零星偶然重疊不加分。 */
-    static final double ANCHOR_SIM_MIN = 0.15;
+    /** 首名錨點相似度加分權重（偽相關回饋）：與重排第 1 名高度相似的非雜訊圖給予顯著加分，但絕不反超第 1 名。 */
+    public static final double ANCHOR_SIM_WEIGHT = 0.60;
+    /** 首名錨點偏離扣分上限：同語系且有文字證據卻與重排第 1 名顯著不符的非雜訊圖給予溫和扣分（上限 -0.25 且最多扣原底分 35%）。 */
+    public static final double ANCHOR_PENALTY_WEIGHT = 0.25;
+    /** 單張候選因偏離首名被扣除的最大底分比例，避免中後排正常結果被歸零為 0.000。 */
+    static final double ANCHOR_PENALTY_MAX_RATIO = 0.35;
+    /** 最低加分相似度門檻：達 0.25 以上才給予正向 S 加分。 */
+    static final double ANCHOR_SIM_MIN = 0.25;
+    /** 偏離扣分相似度上限：低於 0.20 視為與首名目標不符並扣分（0.20～0.25 為中性緩衝帶）。 */
+    static final double ANCHOR_PENALTY_MAX = 0.20;
+    /** 詞彙餘弦相似度的最小平滑詞數基數：避免 2～3 字的短英文檔名（如 Spider-Man.jpg）因分母過小膨脹相似度。 */
+    static final int SIM_TOKEN_SMOOTH_MIN = 6;
     static final int MAX_SOURCE_PAGES = 10;
     static final int SMALL_IMAGE_PX = 100;
 
     private static final Pattern NOISE_URL = Pattern.compile(
             "(?i)(logo|avatar|favicon|sprite|badge|emoji|icon|button|spinner|placeholder|noface|nsfw|spacer|blank|transparent|profile[_-]?(pic|image|photo))");
+    /** 專為使用者大頭貼／隨機頭像設計的第三方產生器網域（如 memes.tw 留言區隨機機器人頭像）。 */
+    private static final Set<String> AVATAR_HOSTS = Set.of("dicebear.com", "gravatar.com");
     /** Know Your Meme 把每個條目的主圖放在 /entries/icons/ 底下，這裡的 icon 不是介面圖示。 */
     private static final Pattern NOT_REALLY_ICON = Pattern.compile("(?i)/entries/icons/");
     private static final Pattern NOISE_TEXT = Pattern.compile("(?i)\\b(logo|avatar|icon|profile picture)\\b|頭像|標誌|圖示|商標");
@@ -167,12 +177,16 @@ public class ImageRanker {
             scored.add(new RankedImage(c, c.apiRank(), 0, p, k, v, meme.boost(), meme.reason(), penalty, noise.reason(), 1.0, fin, evidence));
         }
 
-        // 4. 依初始分數排序後套用「同來源頁多樣性衰減」（避免單一網頁洗版 Top-5），記錄衰減係數供公式透明呈現
+        // 4. 依初始分數排序並先套用「首名錨點相似度雙向調整 S」（Top-1 Pseudo-Relevance Feedback）：
+        //    以重排第 1 名為心理目標錨點，相似的非雜訊候選加分（+S，絕不反超第 1 名），同語系顯著偏離者溫和扣分（-S）
         scored.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
                 .thenComparingInt(RankedImage::baseRank));
+        List<RankedImage> anchored = applyTop1AnchorBoost(scored);
+
+        // 5. 再套用「同來源頁多樣性衰減」（避免單一網頁洗版 Top-5，且確保同一來源頁分數最高者恆享 decay = 1.00 不倒掛）
         Map<String, Integer> pageSeen = new HashMap<>();
-        List<RankedImage> diversified = new ArrayList<>(scored.size());
-        for (RankedImage r : scored) {
+        List<RankedImage> diversified = new ArrayList<>(anchored.size());
+        for (RankedImage r : anchored) {
             double decay = 1.0;
             if (r.candidate().hasSource()) {
                 String srcKey = tw.edu.nccu.memedetective.ranking.SiteExplorer.normalize(r.candidate().sourcePageUrl());
@@ -183,21 +197,25 @@ public class ImageRanker {
             }
             if (decay < 1.0) {
                 diversified.add(new RankedImage(r.candidate(), r.baseRank(), 0, r.p(), r.k(), r.v(),
-                        r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), decay, r.finalScore() * decay, r.evidence()));
+                        r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), decay,
+                        r.finalScore() * decay, r.evidence(), r.anchorBoost(), r.anchorSimilarity()));
             } else {
                 diversified.add(r);
             }
         }
-        diversified.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
-                .thenComparingInt(RankedImage::baseRank));
+        if (diversified.size() > 1) {
+            RankedImage first = diversified.get(0);
+            List<RankedImage> tail = new ArrayList<>(diversified.subList(1, diversified.size()));
+            tail.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
+                    .thenComparingInt(RankedImage::baseRank));
+            diversified = new ArrayList<>(diversified.size());
+            diversified.add(first);
+            diversified.addAll(tail);
+        }
 
-        // 5. 首名錨點相似度加權（Top-1 Pseudo-Relevance Feedback）：
-        //    以重排第 1 名為心理目標錨點，與其文字／概念越相似的非雜訊候選給予額外加分 S，且嚴格限制不得反超第 1 名
-        List<RankedImage> anchored = applyTop1AnchorBoost(diversified, terms.size());
-
-        List<RankedImage> ranked = new ArrayList<>(anchored.size());
-        for (int i = 0; i < anchored.size(); i++) {
-            RankedImage r = anchored.get(i);
+        List<RankedImage> ranked = new ArrayList<>(diversified.size());
+        for (int i = 0; i < diversified.size(); i++) {
+            RankedImage r = diversified.get(i);
             ranked.add(new RankedImage(r.candidate(), r.baseRank(), i + 1, r.p(), r.k(), r.v(),
                     r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.diversityDecay(),
                     r.finalScore(), r.evidence(), r.anchorBoost(), r.anchorSimilarity()));
@@ -217,23 +235,42 @@ public class ImageRanker {
             "known", "shows", "showing", "image", "images", "photo", "picture", "jpg", "jpeg", "png", "webp", "gif",
             "in", "on", "at", "to", "of", "by", "an", "as", "it", "be", "or", "if", "is", "no", "so", "up");
 
+    private record SimilarityProfile(Set<String> tokens, boolean titleOnly, int latinCount, int nonLatinCount) {
+        boolean isEmpty() {
+            return tokens.isEmpty();
+        }
+
+        boolean isPrimarilyLatin() {
+            return latinCount >= 2 && latinCount > nonLatinCount * 2;
+        }
+
+        boolean isPrimarilyNonLatin() {
+            return nonLatinCount >= 2 && nonLatinCount > latinCount * 2;
+        }
+    }
+
     /**
-     * 以重排第 1 名為目標錨點，計算後續非雜訊候選與第 1 名的內容＋概念相似度並加上 S：
+     * 以重排第 1 名為目標錨點，對後續有文字證據的非雜訊候選進行雙向相似度調整 S：
      * {@code FinalScore = (P + λ·K + μ·V + M + S) × noisePenalty × diversityDecay}。
-     * 第 1 名固定守住首位（任何候選加分後皆嚴格低於第 1 名分數）。
+     * <ul>
+     *   <li>相似度 &ge; {@link #ANCHOR_SIM_MIN}（0.25）：給予正向加分（最高 {@code +0.60 × sim}），並嚴格守住第 1 名不被反超。</li>
+     *   <li>同語系且相似度 &lt; {@link #ANCHOR_PENALTY_MAX}（0.20）：視為與首名目標不符，依偏離程度給予溫和扣分
+     *       （上限 {@code -0.25} 且最多不超過原底分 35%，避免中後排被扣成 0.000）。</li>
+     *   <li>跨語系無法直接比對（如英文首名對中文候選）、位於 0.20～0.25 中性區、雜訊圖、或完全無文字證據（Missing）者不扣分。</li>
+     * </ul>
      */
-    private static List<RankedImage> applyTop1AnchorBoost(List<RankedImage> sorted, int termCount) {
+    private static List<RankedImage> applyTop1AnchorBoost(List<RankedImage> sorted) {
         if (sorted.size() < 2) return sorted;
         RankedImage anchor = sorted.get(0);
         if (anchor.isNoise()) return sorted;
-        Set<String> anchorTokens = extractSimilarityTokens(anchor);
+        SimilarityProfile anchorProfile = extractSimilarityProfile(anchor);
         Set<String> anchorConcepts = extractMatchedConcepts(anchor);
-        if (anchorTokens.isEmpty() && anchorConcepts.isEmpty()) return sorted;
+        if (anchorProfile.isEmpty() && anchorConcepts.isEmpty()) return sorted;
 
         double anchorScore = anchor.finalScore();
         List<RankedImage> out = new ArrayList<>(sorted.size());
         out.add(anchor);
-        boolean anyBoosted = false;
+        boolean anyAdjusted = false;
 
         for (int i = 1; i < sorted.size(); i++) {
             RankedImage r = sorted.get(i);
@@ -241,32 +278,51 @@ public class ImageRanker {
                 out.add(r);
                 continue;
             }
-            double sim = computeAnchorSimilarity(anchorTokens, anchorConcepts, r, termCount);
-            if (sim < ANCHOR_SIM_MIN) {
-                out.add(r);
-                continue;
-            }
-            double rawBoost = ANCHOR_SIM_WEIGHT * sim;
             double mult = r.noisePenalty() * r.diversityDecay();
             if (mult <= 0) {
                 out.add(r);
                 continue;
             }
-            // 嚴格守住第 1 名不被反超，並留出微小安全緩衝
-            double maxFinal = Math.max(r.finalScore(), anchorScore - 0.001);
-            double maxBoost = (maxFinal - r.finalScore()) / mult;
-            double boost = Math.min(rawBoost, maxBoost);
-            if (boost <= 1e-6) {
+            SimilarityProfile candProfile = extractSimilarityProfile(r);
+            Set<String> candConcepts = extractMatchedConcepts(r);
+            // 完全缺乏可讀文字證據（Missing）時不盲目扣分也不加分
+            if (candProfile.isEmpty() && candConcepts.isEmpty()) {
                 out.add(r);
                 continue;
             }
-            anyBoosted = true;
-            double newFinal = r.finalScore() + boost * mult;
+            boolean crossScript = isCrossScript(anchorProfile, candProfile);
+            double sim = computeAnchorSimilarity(anchorProfile, anchorConcepts, candProfile, candConcepts, crossScript);
+            if (Double.isNaN(sim)) {
+                out.add(r);
+                continue;
+            }
+            double adjustment = 0.0;
+            if (sim >= ANCHOR_SIM_MIN) {
+                double rawBoost = ANCHOR_SIM_WEIGHT * sim;
+                // 嚴格守住第 1 名不被反超，並留出微小安全緩衝
+                double maxFinal = Math.max(r.finalScore(), anchorScore - 0.001);
+                double maxBoost = (maxFinal - r.finalScore()) / mult;
+                adjustment = Math.min(rawBoost, maxBoost);
+                if (adjustment <= 1e-6) adjustment = 0.0;
+            } else if (!crossScript && sim < ANCHOR_PENALTY_MAX) {
+                // 僅在同語系可比對時才扣分，並限制扣分幅度不超過原底分 35%，避免整批結果歸零
+                double baseSum = r.finalScore() / mult;
+                double maxPenalty = Math.min(ANCHOR_PENALTY_WEIGHT, baseSum * ANCHOR_PENALTY_MAX_RATIO);
+                double rawPenalty = -maxPenalty * (1.0 - sim / ANCHOR_PENALTY_MAX);
+                adjustment = Math.max(-baseSum, rawPenalty);
+                if (adjustment >= -1e-6) adjustment = 0.0;
+            }
+            if (adjustment == 0.0) {
+                out.add(r);
+                continue;
+            }
+            anyAdjusted = true;
+            double newFinal = r.finalScore() + adjustment * mult;
             out.add(new RankedImage(r.candidate(), r.baseRank(), 0, r.p(), r.k(), r.v(),
                     r.memeBoost(), r.memeReason(), r.noisePenalty(), r.noiseReason(), r.diversityDecay(),
-                    newFinal, r.evidence(), boost, sim));
+                    newFinal, r.evidence(), adjustment, sim));
         }
-        if (!anyBoosted) return sorted;
+        if (!anyAdjusted) return sorted;
         // 保持第 1 名固定不動，僅重排 #2..N
         List<RankedImage> tail = new ArrayList<>(out.subList(1, out.size()));
         tail.sort(Comparator.comparingDouble(RankedImage::finalScore).reversed()
@@ -277,19 +333,38 @@ public class ImageRanker {
         return merged;
     }
 
-    static double computeAnchorSimilarity(Set<String> anchorTokens, Set<String> anchorConcepts,
-                                          RankedImage candidate, int termCount) {
-        Set<String> candTokens = extractSimilarityTokens(candidate);
-        double tokenSim = cosineOverlap(anchorTokens, candTokens);
-        if (termCount < 2 || anchorConcepts.isEmpty()) {
-            return tokenSim;
-        }
-        Set<String> candConcepts = extractMatchedConcepts(candidate);
-        double conceptSim = cosineOverlap(anchorConcepts, candConcepts);
-        return 0.75 * tokenSim + 0.25 * conceptSim;
+    private static boolean isCrossScript(SimilarityProfile a, SimilarityProfile b) {
+        return (a.isPrimarilyNonLatin() && b.isPrimarilyLatin())
+                || (a.isPrimarilyLatin() && b.isPrimarilyNonLatin());
     }
 
-    private static Set<String> extractSimilarityTokens(RankedImage r) {
+    static double computeAnchorSimilarity(SimilarityProfile anchorProfile, Set<String> anchorConcepts,
+                                          SimilarityProfile candProfile, Set<String> candConcepts,
+                                          boolean crossScript) {
+        double sim;
+        if (crossScript) {
+            // 跨語系配對（如英文首名 vs 中文網頁圖）：字詞無法直接重疊；僅在雙方有共同查詢概念時才給予概念相似度，否則視為不可比（NaN）
+            if (anchorConcepts.isEmpty() || candConcepts.isEmpty()) {
+                return Double.NaN;
+            }
+            sim = 0.50 * cosineOverlap(anchorConcepts, candConcepts);
+        } else {
+            double tokenSim = tokenCosineOverlap(anchorProfile.tokens(), candProfile.tokens());
+            if (anchorConcepts.isEmpty()) {
+                sim = tokenSim;
+            } else {
+                double conceptSim = cosineOverlap(anchorConcepts, candConcepts);
+                sim = 0.80 * tokenSim + 0.20 * conceptSim;
+            }
+        }
+        // 僅靠未驗證的網頁層級 TITLE（無圖片本身 alt/caption/nearby/filename/description）時相似度折半，避免側邊欄頭像搭便車
+        if (candProfile.titleOnly()) {
+            sim *= UNVERIFIED_TITLE_FACTOR;
+        }
+        return sim;
+    }
+
+    private static SimilarityProfile extractSimilarityProfile(RankedImage r) {
         StringBuilder sb = new StringBuilder();
         boolean hasImageLocal = false;
         String titleText = null;
@@ -302,21 +377,32 @@ public class ImageRanker {
                 hasImageLocal = true;
             }
         }
+        boolean titleOnly = false;
+        if (!hasImageLocal && !r.candidate().apiDescription().isBlank()) {
+            sb.append(r.candidate().apiDescription());
+            hasImageLocal = true;
+        }
         if (!hasImageLocal && titleText != null) {
             sb.append(titleText);
+            titleOnly = true;
         }
-        if (sb.isEmpty() && !r.candidate().apiDescription().isBlank()) {
-            sb.append(r.candidate().apiDescription());
-        }
-        if (sb.isEmpty()) return Set.of();
+        if (sb.isEmpty()) return new SimilarityProfile(Set.of(), false, 0, 0);
         String norm = KeywordCounter.foldTradToSimp(
                 KeywordCounter.kanaToHiragana(KeywordCounter.foldDiacritics(sb.toString())));
         Set<String> tokens = new LinkedHashSet<>();
+        int latinCount = 0;
+        int nonLatinCount = 0;
         Matcher wm = SIM_WORD.matcher(norm);
         while (wm.find()) {
             String w = wm.group();
             if (!SIM_STOPWORDS.contains(w) && !w.matches("\\d+")) {
-                tokens.add(w);
+                if (tokens.add(w)) {
+                    if (Character.UnicodeScript.of(w.codePointAt(0)) == Character.UnicodeScript.LATIN) {
+                        latinCount++;
+                    } else {
+                        nonLatinCount++;
+                    }
+                }
             }
         }
         Matcher hm = SIM_HAN.matcher(norm);
@@ -325,22 +411,43 @@ public class ImageRanker {
             for (int i = 0; i + 2 <= run.length(); i++) {
                 char c0 = run.charAt(i), c1 = run.charAt(i + 1);
                 if (SIM_HAN_EDGE.indexOf(c0) >= 0 || SIM_HAN_EDGE.indexOf(c1) >= 0) continue;
-                tokens.add(run.substring(i, i + 2));
+                if (tokens.add(run.substring(i, i + 2))) {
+                    nonLatinCount++;
+                }
             }
         }
-        return tokens;
+        return new SimilarityProfile(tokens, titleOnly, latinCount, nonLatinCount);
     }
 
     private static Set<String> extractMatchedConcepts(RankedImage r) {
-        Set<String> out = new LinkedHashSet<>();
+        Set<String> topic = new LinkedHashSet<>();
+        Set<String> all = new LinkedHashSet<>();
         for (Evidence e : r.evidence()) {
             if (!e.present()) continue;
             for (String m : e.matchedTerms()) {
                 String clean = m.endsWith("（譯）") ? m.substring(0, m.length() - 3) : m;
-                if (!clean.isEmpty()) out.add(clean);
+                if (clean.isEmpty()) continue;
+                all.add(clean);
+                if (!QueryExpander.isGenreTerm(clean)) {
+                    topic.add(clean);
+                }
             }
         }
-        return out;
+        return topic.isEmpty() ? all : topic;
+    }
+
+    private static double tokenCosineOverlap(Set<String> a, Set<String> b) {
+        if (a.isEmpty() || b.isEmpty()) return 0.0;
+        Set<String> smaller = a.size() <= b.size() ? a : b;
+        Set<String> larger = a.size() <= b.size() ? b : a;
+        int inter = 0;
+        for (String s : smaller) {
+            if (larger.contains(s)) inter++;
+        }
+        if (inter == 0) return 0.0;
+        double denom = Math.sqrt((double) Math.max(a.size(), SIM_TOKEN_SMOOTH_MIN)
+                * Math.max(b.size(), SIM_TOKEN_SMOOTH_MIN));
+        return inter / denom;
     }
 
     private static double cosineOverlap(Set<String> a, Set<String> b) {
@@ -548,6 +655,10 @@ public class ImageRanker {
         }
         if (path.toLowerCase(Locale.ROOT).endsWith(".svg")) {
             return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "SVG 向量圖，多為介面圖示");
+        }
+        String avatarHost = tw.edu.nccu.memedetective.ranking.SitePolicy.matchingHost(AVATAR_HOSTS, c.imageUrl());
+        if (avatarHost != null) {
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(NOISE_PENALTY, "隨機頭像服務（" + avatarHost + "），非梗圖");
         }
         Matcher fill = RESIZE_FILL.matcher(c.imageUrl());
         if (fill.find() && Math.max(Integer.parseInt(fill.group(1)), Integer.parseInt(fill.group(2))) <= SMALL_IMAGE_PX) {

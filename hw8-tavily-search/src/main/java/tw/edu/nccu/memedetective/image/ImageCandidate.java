@@ -31,6 +31,30 @@ public record ImageCandidate(String imageUrl, String sourcePageUrl, String sourc
         return sourcePageUrl != null && !sourcePageUrl.isEmpty();
     }
 
+    /** 若此候選來自 Instagram／Threads，回傳官方公開內嵌預覽資訊（不影響排序分數）。 */
+    public SocialEmbed socialEmbed() {
+        return SocialEmbed.resolve(imageUrl, sourcePageUrl);
+    }
+
+    public boolean hasSocialEmbed() {
+        return socialEmbed() != null;
+    }
+
+    public String embedUrl() {
+        SocialEmbed e = socialEmbed();
+        return e == null ? "" : e.embedUrl();
+    }
+
+    public String embedPostUrl() {
+        SocialEmbed e = socialEmbed();
+        return e == null ? "" : e.postUrl();
+    }
+
+    public String embedPlatform() {
+        SocialEmbed e = socialEmbed();
+        return e == null ? "" : e.platform();
+    }
+
     /** 候選配對鍵：正規化後的 (imageUrl, sourcePageUrl)。同一張圖出現在不同來源頁會保留成不同候選。 */
     public static String pairKey(String imageUrl, String sourcePageUrl) {
         return normalize(imageUrl) + "\n" + (sourcePageUrl == null || sourcePageUrl.isEmpty() ? "" : normalize(sourcePageUrl));
