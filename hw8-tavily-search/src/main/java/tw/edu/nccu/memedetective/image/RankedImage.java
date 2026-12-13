@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * 重排後的一張圖片與完整分數拆解（Proposal 的 RankedResult）。
  * FinalScore = (P + λ·K + μ·V + M + S) × noisePenalty × diversityDecay。
- * 其中 S（anchorBoost）為與重排第 1 名錨點圖的相似度額外加權。
+ * 其中 S（anchorBoost）為與重排第 1 名錨點圖的相似度雙向調整（相似加分、偏離扣分）。
  */
 public record RankedImage(ImageCandidate candidate, int baseRank, int newRank, double p, double k, double v,
                           double memeBoost, String memeReason, double noisePenalty, String noiseReason,
@@ -50,5 +50,13 @@ public record RankedImage(ImageCandidate candidate, int baseRank, int newRank, d
 
     public boolean hasAnchorBoost() {
         return anchorBoost > 0;
+    }
+
+    public boolean hasAnchorPenalty() {
+        return anchorBoost < 0;
+    }
+
+    public boolean hasAnchorAdjustment() {
+        return anchorBoost != 0.0;
     }
 }
