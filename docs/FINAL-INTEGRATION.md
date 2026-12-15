@@ -107,7 +107,7 @@
 
 9/9 輪都完成 Site Ranking。限制：迭代會逐輪偏離主題（例如第 3 輪出現 english、查看更多、バズ 這類版面或泛用詞），相關詞品質需要在報告中照實說明；本輪不新增規則。
 
-### 5.2 Stage 5 部署現況與零新增預算方案（尚未公開部署）
+### 5.2 Stage 5 部署現況與零新增預算方案（Demo 用 Cloudflare Quick Tunnel，12/15 實測可用）
 
 現況：網站在本機可完整操作，手機 375 px 寬度下 `/images`、`/sites` 沒有水平溢出；`application.properties` 綁定 `127.0.0.1`，repo 沒有 Docker 或雲端設定。
 
@@ -119,7 +119,11 @@
 
 共通風險：公開網址會讓任何人消耗 Tavily 額度。程式目前只有 `/sites` 有同時請求上限（2），沒有全站流量限制；公開部署前需要決定是否加存取限制或只在 Demo 時段開放。金鑰一律用平台的環境變數，不進 repo。
 
-建議：12/17 Demo 用方案 A（Demo 期間短暫公開，結束即關），同時在報告中說明可用方案 B 長期部署。兩者都待主控核准後才執行。
+決定：12/17 Demo 用方案 A（Demo 期間短暫公開，結束即關）；報告中說明可用方案 B 長期部署。
+
+12/15 實測（真實 Tavily，程式 `7c1b13c`，Mac 本機 port 18090，cloudflared 2026.12.0）：透過 `https://….trycloudflare.com` 公開網址，首頁、`/api/status`、`/images`（蛤貓 約 5.7 秒／98 張；黑人問號 Domain-Aware 約 5 秒）、`/pages`（約 3.9 秒）、`/sites`（猫ミーム 約 12.8 秒）全部 HTTP 200；手機寬度 375 px 版面正常、無水平溢出。測完立即關閉，網址失效。注意：tunnel 啟動後前 5–15 秒會回 Cloudflare Error 1033，要等 `Registered tunnel connection` 才給出網址。
+
+另一個 Demo 風險（12/15 用 Chrome 159 實測）：簡報從 `kener1113.github.io` 開啟時，內嵌 Demo 視窗連 `http://127.0.0.1:8080` 會被 Chrome 的本機網路存取限制擋下（有頭瀏覽器會跳出存取區域網路的詢問，須按允許）；同一份簡報從本機開啟則正常。最穩的做法是先開 tunnel，在簡報 Demo 頁按 📱 貼上 https 公開網址，內嵌視窗改走公開網址。
 
 資料來源：Render 官方免費方案說明 <https://render.com/docs/free>；Cloudflare Quick Tunnel 說明 <https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/trycloudflare/>（12/11 查詢）。
 
@@ -140,14 +144,18 @@ Demo 採真實搜尋，網路有問題時改用明確標示的離線重播（`--
 | `replay-9486bf2-mac-branch` | `9486bf2`（本分支；之後只改顯示與文件，排序相同） | 24 個請求：6 個 /images 查詢 × 3 模式、/search、/pages、/sites、惡意輸入 | 33 MB，133 檔 |
 | `replay-8ad1803-other-branch` | `8ad1803`（草稿 PR #11 的分支） | 32 個請求：英、中、日各 2 個查詢＋😂 | 63 MB，264 檔 |
 
+### 5.5 Demo 備援截圖（12/15，真實 Tavily，`7c1b13c`）
+
+網路或現場網站出問題時使用。檔案在 Mac 的 `~/Data Structure/memedetective-evidence/demo-backup-screenshots/`（不進 repo），清單與拍攝條件見該資料夾的 README.md。涵蓋：首頁、Stage 0・1 `/pages`、Stage 2 子網頁樹、Stage 3 `/sites?q=`、Stage 4 相關詞第 2 輪、`/images` 三種排序（預設、API、Domain-Aware two buttons）、手機版。截圖只代表 12/15 當下的搜尋結果。
+
 ## 6. 期末交付清單（12/17 前）
 
 - [ ] 6 分鐘簡報：Project Interests、Key Ideas、Achievements
 - [ ] 6 分鐘現場 Demo：依 Stage 0–6 展示（見上表）
-- [ ] Stage 5 部署方式（待主控核准，見 5.2）
+- [x] Stage 5 部署方式：Demo 用 Cloudflare Quick Tunnel（12/15 實測可用，見 5.2）
 - [ ] 上傳 final report
 - [ ] 上傳 source code
-- [ ] Stage 6 真實模型實驗結果
+- [ ] Stage 6 真實模型實驗結果：一個模型已完成（PR #13）；第二個模型（例如 Gemini）待補
 - [ ] 困難題庫鎖定後的排序比較，決定最終預設排序
 
 ## 7. 固定池重播結果（commit `3c58b70`，離線，非新題庫）
@@ -174,7 +182,7 @@ Demo 採真實搜尋，網路有問題時改用明確標示的離線重播（`--
 2. **固定池的 Tavily 結果和今天不同**：「黑人問號 梗圖」今天的 Tavily 第 1 名是一張在固定池被標為 NO 的圖。真實 Demo 的排序無法由固定池保證；現場網路有問題時改用明確標示的重播。
 3. **alt＝標題的誤判**（自由娛樂 logo、JUKSY 標籤頁）仍在，Codex 的 A／B／C 實驗尚未合入。
 4. **本機梗圖庫**目前只要 `local-memes/` 資料夾存在就會融合，沒有網站上的開關；Demo 若要展示純網路結果，執行時不要放這個資料夾，或加 `--local-memes.dir=/nonexistent` 指到不存在的路徑（不要留空，空字串會變成目前資料夾）。
-5. Stage 5 尚未公開上線（方案見 5.2）；Stage 6 尚未執行真實模型。
+5. Stage 5 只在 Demo 期間用 tunnel 公開（見 5.2），沒有長期部署；Stage 6 只比了一個模型（PR #13）。
 6. 困難題庫尚未鎖定，本版本沒有用它調任何參數。
 7. 斷網重播不會顯示圖片（見 5.3）。
 8. 依主控決策暫停新增排序規則；Two Buttons 單一案例不追加規則。

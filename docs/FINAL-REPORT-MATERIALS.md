@@ -65,7 +65,7 @@
 | 2 Site Ranking | 完成（`/sites`） |
 | 3 Refine the rank of Google | 完成：網站、網頁、圖片三種重排 |
 | 4 Semantics Analysis | 完成，迭代流程 12/11 以真實 API 驗證；相關詞品質有限制 |
-| 5 Publish Online/App | 網站完成、支援手機；**尚未公開部署**（零預算方案待核准） |
+| 5 Publish Online/App | 網站完成、支援手機；Demo 期間用 Cloudflare Quick Tunnel 產生公開網址（12/15 實測可用），沒有長期部署 |
 | 6 Compare with LLM Models | 工具完成；**真實模型實驗待補** |
 
 ## 6. 已有實驗結果（只列已完成的）
@@ -123,7 +123,7 @@
 3. Java 修正版在部分真實查詢會把「只有一格」的模板圖排到完整模板前面（two buttons meme sweating）；依決策不針對單題加規則。
 4. Stage 4 相關詞會混入網站版面與廣告用語，連續迭代會逐輪偏離主題。
 5. 離線重播不保存圖片本身，完全斷網時圖片不會顯示。
-6. 尚未公開部署；公開後需處理 Tavily 額度被他人消耗的問題。
+6. 只在 Demo 期間用 tunnel 公開，沒有長期部署；公開期間任何人都能消耗 Tavily 額度，所以用完即關。
 7. 評估樣本小（固定池 10 題、困難題庫 20 題），數字只能看方向。
 
 ## 8. 6 分鐘 PPT 建議結構
