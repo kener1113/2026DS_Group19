@@ -1248,6 +1248,9 @@ tr.failed { color: var(--text-dim); opacity: 0.78; }
   border: 0;
   background: #fff;
 }
+.card .embed-frame.embed-fb {
+  height: 360px;
+}
 .card .embed-open-btn {
   position: absolute;
   right: 8px;

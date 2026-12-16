@@ -29,8 +29,9 @@
 <div class="grid">
 <th:block th:each="r, stat : ${ranking.images()}" th:with="c=${r.candidate()}">
 <figure class="card" th:classappend="|${r.isNoise() ? 'noise' : ''}${c.hasSocialEmbed() ? ' has-embed' : ''}|">
-<div class="embed-frame" th:if="${c.hasSocialEmbed()}" th:classappend="${c.embedPlatform() == 'Threads'} ? ' embed-threads' : ' embed-ig'">
-  <iframe th:src="${c.embedUrl()}" loading="lazy" allowtransparency="true"
+<div class="embed-frame" th:if="${c.hasSocialEmbed()}" th:classappend="${c.embedPlatform() == 'Threads' ? ' embed-threads' : (c.embedPlatform() == 'Facebook' ? ' embed-fb' : ' embed-ig')}">
+  <iframe th:src="${c.embedUrl()}" loading="lazy" allowtransparency="true" allowfullscreen="true"
+          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
           referrerpolicy="strict-origin-when-cross-origin"
           th:title="|${c.embedPlatform()} 官方內嵌預覽|"></iframe>
   <a class="embed-open-btn" th:href="${c.embedPostUrl()}" target="_blank" rel="noopener noreferrer"
@@ -78,8 +79,9 @@
 <div class="grid" th:if="${ranking == null}">
 <th:block th:each="c, stat : ${result.candidates()}">
 <figure class="card" th:classappend="${c.hasSocialEmbed()} ? 'has-embed' : ''">
-<div class="embed-frame" th:if="${c.hasSocialEmbed()}" th:classappend="${c.embedPlatform() == 'Threads'} ? ' embed-threads' : ' embed-ig'">
-  <iframe th:src="${c.embedUrl()}" loading="lazy" allowtransparency="true"
+<div class="embed-frame" th:if="${c.hasSocialEmbed()}" th:classappend="${c.embedPlatform() == 'Threads' ? ' embed-threads' : (c.embedPlatform() == 'Facebook' ? ' embed-fb' : ' embed-ig')}">
+  <iframe th:src="${c.embedUrl()}" loading="lazy" allowtransparency="true" allowfullscreen="true"
+          allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
           referrerpolicy="strict-origin-when-cross-origin"
           th:title="|${c.embedPlatform()} 官方內嵌預覽|"></iframe>
   <a class="embed-open-btn" th:href="${c.embedPostUrl()}" target="_blank" rel="noopener noreferrer"
@@ -116,4 +118,35 @@
 </div></section>
 </main><footer><span>MemeDetective / Images</span><span><a href="/pages">Page Ranking</a> · <a href="/sites">Site Ranking</a> · <a href="/">搜尋</a></span></footer>
 <script src="/cosmic.js"></script>
-<script>const imf=document.getElementById('image-form');if(imf){imf.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='重排中…';});window.addEventListener('pageshow',()=>{const b=imf.querySelector('button');b.disabled=false;b.textContent='找圖片 ↗';});}</script></body></html>
+<script>
+const imf=document.getElementById('image-form');
+if(imf){imf.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='重排中…';});window.addEventListener('pageshow',()=>{const b=imf.querySelector('button');b.disabled=false;b.textContent='找圖片 ↗';});}
+(function(){
+  const FB_W=350;
+  function fitFb(){
+    document.querySelectorAll('.embed-frame.embed-fb').forEach(function(box){
+      const frame=box.querySelector('iframe');
+      if(!frame)return;
+      const w=box.clientWidth,h=box.clientHeight;
+      if(w>0&&w<FB_W){
+        const s=w/FB_W;
+        frame.style.width=FB_W+'px';
+        frame.style.height=Math.ceil(h/s)+'px';
+        frame.style.transform='scale('+s+')';
+        frame.style.transformOrigin='top left';
+      }else{
+        frame.style.width='100%';
+        frame.style.height='100%';
+        frame.style.transform='';
+        frame.style.transformOrigin='';
+      }
+    });
+  }
+  fitFb();
+  window.addEventListener('resize',fitFb);
+  if(window.ResizeObserver){
+    const ro=new ResizeObserver(fitFb);
+    document.querySelectorAll('.embed-frame.embed-fb').forEach(function(el){ro.observe(el);});
+  }
+})();
+</script></body></html>
