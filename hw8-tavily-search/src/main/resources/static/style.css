@@ -2312,6 +2312,43 @@ body.portal-intro-active .hub-only-main {
   transition-delay: 0.52s;
 }
 
+/* 啟動語音自動播放解鎖提示膠囊（僅在瀏覽器首次載入阻擋自動發聲時低調浮現，點擊即無縫同步解鎖並消失） */
+.boot-sound-hint {
+  position: fixed;
+  left: 50%;
+  bottom: max(22px, calc(env(safe-area-inset-bottom, 0px) + 18px));
+  transform: translate(-50%, 10px);
+  z-index: 1212;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(92, 225, 230, 0.36);
+  background: rgba(5, 11, 28, 0.72);
+  color: rgba(226, 246, 255, 0.92);
+  font-family: var(--font-ui), "Noto Sans TC", sans-serif;
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 28px rgba(0, 4, 18, 0.6), 0 0 18px rgba(92, 225, 230, 0.18);
+  opacity: 0;
+  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease;
+}
+.boot-sound-hint.is-visible {
+  opacity: 0.92;
+  transform: translate(-50%, 0);
+}
+.boot-sound-hint:hover {
+  opacity: 1;
+  border-color: rgba(92, 225, 230, 0.78);
+  background: rgba(8, 18, 44, 0.88);
+}
+.boot-sound-hint.is-ready {
+  border-color: rgba(110, 231, 183, 0.55);
+  color: #a7f3d0;
+  pointer-events: none;
+}
+
 /* 響應式自動適配螢幕視窗大小（桌機／筆電矮螢幕／平板分割視窗／手機與 Safari 安全區域） */
 @media (max-height: 680px) {
   header, footer { padding: 12px 24px; }
