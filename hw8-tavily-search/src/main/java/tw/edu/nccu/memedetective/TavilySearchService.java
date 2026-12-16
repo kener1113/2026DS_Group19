@@ -18,7 +18,7 @@ public class TavilySearchService {
  private final ObjectMapper mapper = new ObjectMapper();
  @org.springframework.beans.factory.annotation.Autowired
  public TavilySearchService(@Value("${tavily.apiKey:}") String key, @Value("${tavily.enabled:true}") boolean enabled) {
-  this(key, enabled, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
+  this(key, enabled, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
  }
  TavilySearchService(String key, boolean enabled, HttpClient client) {
   this.key = key; this.enabled = enabled; this.client = client;
@@ -221,7 +221,7 @@ public class TavilySearchService {
   try {
    var body = mapper.writeValueAsString(payload);
    var request = HttpRequest.newBuilder(URI.create("https://api.tavily.com/search"))
-       .timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + key)
+       .timeout(Duration.ofSeconds(15)).header("Authorization", "Bearer " + key)
        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
    var response = client.send(request, HttpResponse.BodyHandlers.ofString());
    int status = response.statusCode();

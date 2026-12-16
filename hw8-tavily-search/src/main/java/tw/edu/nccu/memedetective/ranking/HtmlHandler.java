@@ -36,14 +36,14 @@ import org.springframework.stereotype.Component;
  * 抓取真實網頁並取出可見文字（Proposal 的 HtmlHandler）。
  *
  * <p>安全與禮貌限制：只接受 http/https、拒絕本機與內網位址（每次重新導向都重新檢查）、
- * 最多 3 次重新導向、單頁最多 2 MB、逾時 15 秒。所有失敗都回傳 {@link FetchStatus}，不丟例外，
+ * 最多 3 次重新導向、單頁最多 2 MB、單頁讀取逾時 4.5 秒。所有失敗都回傳 {@link FetchStatus}，不丟例外，
  * 也不會捏造內容。
  */
 @Component
 public class HtmlHandler {
     public static final int MAX_BYTES = 2 * 1024 * 1024;
     public static final int MAX_REDIRECTS = 3;
-    public static final long BODY_READ_TIMEOUT_MS = 6_000L;
+    public static final long BODY_READ_TIMEOUT_MS = 4_500L;
     static final long NEGATIVE_CACHE_TTL_MS = 60 * 1000L;
     static final String USER_AGENT = "Mozilla/5.0 (compatible; MemeDetective-NCCU-DS-CourseProject/0.1)";
 
@@ -64,11 +64,11 @@ public class HtmlHandler {
     @org.springframework.beans.factory.annotation.Autowired
     public HtmlHandler(BackendExecutors executors) {
         this(HttpClient.newBuilder()
-                        .connectTimeout(Duration.ofSeconds(5))
+                        .connectTimeout(Duration.ofMillis(3500))
                         .followRedirects(HttpClient.Redirect.NEVER)
                         .build(),
                 HtmlHandler::isPublicHost,
-                new RecentPageCache(100, 5 * 60 * 1000L, System::currentTimeMillis),
+                new RecentPageCache(300, 10 * 60 * 1000L, System::currentTimeMillis),
                 BODY_READ_TIMEOUT_MS,
                 executors.timeoutScheduler());
     }
@@ -213,9 +213,10 @@ public class HtmlHandler {
             HttpResponse<InputStream> response;
             try {
                 HttpRequest request = HttpRequest.newBuilder(uri)
-                        .timeout(Duration.ofSeconds(6))
+                        .timeout(Duration.ofMillis(4500))
                         .header("User-Agent", USER_AGENT)
                         .header("Accept", "text/html,application/xhtml+xml")
+                        .header("Accept-Encoding", "gzip, deflate")
                         .GET().build();
                 response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
             } catch (HttpTimeoutException e) {
@@ -227,6 +228,26 @@ public class HtmlHandler {
                 return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, e.getClass().getSimpleName()), null);
             }
             int status = response.statusCode();
+            if (status == 403 && !response.headers().firstValue("Content-Encoding").orElse("").isEmpty()) {
+                // 部分 CDN／WAF（如 Shopify／Cloudflare）對帶 Accept-Encoding: gzip 的精簡請求會誤擋 403，改用無壓縮標頭重試一次
+                closeQuietly(response.body());
+                try {
+                    HttpRequest plainReq = HttpRequest.newBuilder(uri)
+                            .timeout(Duration.ofMillis(4500))
+                            .header("User-Agent", USER_AGENT)
+                            .header("Accept", "text/html,application/xhtml+xml")
+                            .GET().build();
+                    response = client.send(plainReq, HttpResponse.BodyHandlers.ofInputStream());
+                    status = response.statusCode();
+                } catch (HttpTimeoutException e) {
+                    return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TIMEOUT, 0, "連線逾時"), null);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, "抓取被中斷"), null);
+                } catch (IOException | IllegalArgumentException e) {
+                    return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, 0, e.getClass().getSimpleName()), null);
+                }
+            }
             if (status >= 300 && status < 400) {
                 closeQuietly(response.body());
                 String location = response.headers().firstValue("Location").orElse(null);
@@ -247,7 +268,8 @@ public class HtmlHandler {
                 closeQuietly(response.body());
                 return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NOT_HTML, status, contentType), null);
             }
-            ReadResult read = readWithTimeout(response.body(), bodyReadTimeoutMs);
+            String contentEncoding = response.headers().firstValue("Content-Encoding").orElse("").toLowerCase(Locale.ROOT);
+            ReadResult read = readWithTimeout(response.body(), contentEncoding, bodyReadTimeoutMs);
             if (read.timedOut()) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TIMEOUT, status, "讀取內容逾時"), null);
             if (read.ioError()) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.NETWORK_ERROR, status, "讀取內容失敗"), null);
             if (read.tooLarge()) return new PageWithHtml(FetchedPage.failure(url, FetchStatus.TOO_LARGE, status, "超過 " + MAX_BYTES / 1024 / 1024 + " MB"), null);
@@ -395,8 +417,9 @@ public class HtmlHandler {
             HttpResponse<InputStream> response;
             try {
                 HttpRequest request = HttpRequest.newBuilder(robots)
-                        .timeout(Duration.ofSeconds(4))
+                        .timeout(Duration.ofSeconds(3))
                         .header("User-Agent", USER_AGENT)
+                        .header("Accept-Encoding", "gzip, deflate")
                         .GET().build();
                 response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
             } catch (InterruptedException e) {
@@ -421,7 +444,8 @@ public class HtmlHandler {
                 closeQuietly(response.body());
                 return null;
             }
-            ReadResult read = readWithTimeout(response.body(), Math.min(bodyReadTimeoutMs, 4_000L));
+            String robotsEnc = response.headers().firstValue("Content-Encoding").orElse("").toLowerCase(Locale.ROOT);
+            ReadResult read = readWithTimeout(response.body(), robotsEnc, Math.min(bodyReadTimeoutMs, 3_000L));
             if (read.timedOut() || read.ioError() || read.tooLarge()) return null;
             return new String(read.bytes(), StandardCharsets.UTF_8);
         }
@@ -440,13 +464,13 @@ public class HtmlHandler {
         return visibleText(Jsoup.parse(html));
     }
 
-    static boolean isHttpUrl(URI uri) {
+    public static boolean isHttpUrl(URI uri) {
         String scheme = uri.getScheme();
         return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
                 && uri.getHost() != null && uri.getUserInfo() == null;
     }
 
-    static boolean isPublicHost(URI uri) {
+    public static boolean isPublicHost(URI uri) {
         try {
             for (InetAddress a : InetAddress.getAllByName(uri.getHost())) {
                 if (a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress()
@@ -467,7 +491,7 @@ public class HtmlHandler {
      * 帶總逾時與大小上限的串流讀取：HttpClient 的 request timeout 在 ofInputStream() 模式下
      * 僅涵蓋收到 Response Headers，因此由獨立計時器在超時時強制關閉 InputStream，防止慢速伺服器卡死執行緒。
      */
-    private ReadResult readWithTimeout(InputStream rawIn, long timeoutMs) {
+    private ReadResult readWithTimeout(InputStream rawIn, String contentEncoding, long timeoutMs) {
         if (rawIn == null) return new ReadResult(new byte[0], false, false, false);
         AtomicBoolean timedOut = new AtomicBoolean(false);
         long deadlineNanos = System.nanoTime() + Math.max(1L, timeoutMs) * 1_000_000L;
@@ -475,12 +499,12 @@ public class HtmlHandler {
             timedOut.set(true);
             closeQuietly(rawIn);
         }, Math.max(1L, timeoutMs), TimeUnit.MILLISECONDS);
-        try (InputStream in = rawIn) {
+        try (InputStream decoded = wrapDecodedStream(rawIn, contentEncoding)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[8192];
             int total = 0;
             int n;
-            while ((n = in.read(buf)) != -1) {
+            while ((n = decoded.read(buf)) != -1) {
                 if (timedOut.get() || System.nanoTime() > deadlineNanos) {
                     return new ReadResult(null, true, false, false);
                 }
@@ -496,6 +520,14 @@ public class HtmlHandler {
         } finally {
             guard.cancel(false);
         }
+    }
+
+    private static InputStream wrapDecodedStream(InputStream rawIn, String contentEncoding) throws IOException {
+        if (contentEncoding != null) {
+            if (contentEncoding.contains("gzip")) return new java.util.zip.GZIPInputStream(rawIn);
+            if (contentEncoding.contains("deflate")) return new java.util.zip.InflaterInputStream(rawIn);
+        }
+        return rawIn;
     }
 
     private static String headerCharsetName(String contentType) {

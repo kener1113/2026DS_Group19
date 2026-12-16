@@ -92,9 +92,13 @@ public class ImageSearchController {
                 }
                 ImageSearchResult memeResult = null;
                 try {
-                    memeResult = memeFuture.get();
+                    // 主查詢完成後最多再等補強查詢 3.5 秒，避免次要查詢拖慢整個搜尋回應
+                    memeResult = memeFuture.get(3_500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (java.util.concurrent.TimeoutException e) {
+                    memeFuture.cancel(true);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                    memeFuture.cancel(true);
                 } catch (java.util.concurrent.ExecutionException ignored) {
                     // 主查詢已成功時，補強查詢失敗就退回主查詢結果，不中斷搜尋
                 }

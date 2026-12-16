@@ -184,4 +184,40 @@ class SiteExplorerTest {
         assertFalse(trees.get(1).hasSiteScore());
         assertEquals(FetchStatus.NETWORK_ERROR, trees.get(1).getRoot().getFetchStatus());
     }
+
+    @Test
+    void parallelLevelBatchedBfsPreservesExactTreeAndSpeedsUpCrawl() {
+        page("/", "cat meme", "/a", "/b", "/c", "/d");
+        page("/a", "cat cat", "/e");
+        page("/b", "meme", "/e", "/f");
+        page("/c", "cat", "/g");
+        page("/d", "nothing");
+        page("/e", "cat cat cat");
+        page("/f", "meme");
+        page("/g", "cat");
+
+        HtmlHandler slow = mock(HtmlHandler.class);
+        when(slow.fetchRobotsTxt(any(URI.class))).thenAnswer(inv -> {
+            Thread.sleep(100);
+            return null;
+        });
+        when(slow.fetch(anyString())).thenAnswer(inv -> {
+            String u = inv.getArgument(0);
+            Thread.sleep(100);
+            return pages.getOrDefault(u, FetchedPage.failure(u, FetchStatus.HTTP_ERROR, 404, "404"));
+        });
+
+        PageTree seq = new SiteExplorer(handler(null), BackendExecutors.shared(), 1).explore(S + "/", KS, SiteExplorer.Limits.DEFAULT);
+        long t0 = System.nanoTime();
+        PageTree par = new SiteExplorer(slow, BackendExecutors.shared(), 4).explore(S + "/", KS, SiteExplorer.Limits.DEFAULT);
+        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+
+        assertEquals(seq.getSiteScore(), par.getSiteScore());
+        assertEquals(seq.getBfsOrder().stream().map(PageNode::getUrl).toList(),
+                par.getBfsOrder().stream().map(PageNode::getUrl).toList());
+        assertEquals(seq.preorder().stream().map(PageNode::getUrl).toList(),
+                par.preorder().stream().map(PageNode::getUrl).toList());
+        // 8 頁＋robots.txt 循序需 ~900ms，平行批次（root+robots 100ms + 層1 100ms + 層2 100ms）應遠小於 700ms
+        assertTrue(elapsedMs < 700, "平行 BFS 應顯著加速，實際耗時 " + elapsedMs + " ms");
+    }
 }
