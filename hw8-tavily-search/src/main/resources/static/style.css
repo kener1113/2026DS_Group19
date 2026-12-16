@@ -95,6 +95,21 @@ body[data-page="images"] {
     #040510;
 }
 
+/* 網站樹模式（/sites 手動貼網址）：背景換成翡翠綠色調，和搜尋模式的網站排名區分 */
+body[data-page="sites"][data-view="tree"] {
+  --accent: #6ee7b7;
+  --accent-rgb: 110, 231, 183;
+  --accent-grad: linear-gradient(110deg, #ffffff 0%, #a7f3d0 35%, #fde68a 72%, #ecfdf5 100%);
+  --scrim-border: rgba(110, 231, 183, 0.24);
+  background:
+    radial-gradient(ellipse 78% 58% at 74% 18%, rgba(16, 96, 70, 0.16), transparent 62%),
+    #02080a;
+}
+body[data-page="sites"][data-view="tree"] #starfield-canvas,
+body[data-page="sites"][data-view="tree"] .planet-horizon-layer canvas {
+  filter: hue-rotate(-75deg) saturate(1.15);
+}
+
 /* 常駐動態星空背景 */
 #starfield-canvas {
   position: fixed;
