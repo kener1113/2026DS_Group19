@@ -14,7 +14,13 @@ import tw.edu.nccu.memedetective.ranking.QueryTerms;
 
 /**
  * 圖片搜尋頁：Tavily 即時取得候選（Candidate Retrieval），再用 Java 重排（Exact-Version Ranking）。
- * λ、μ 可由網址調整，方便 Demo 與實驗比較；rerank=false 時只顯示 API 原始順位。
+ * 排序模式（rerank）：
+ * <ul>
+ *   <li>{@code conservative}（預設）：P + 0.5 × min(經圖片網址驗證的 alt/caption 覆蓋率 T, Tavily 描述覆蓋率 V)，
+ *       見 {@link ImageRanker#rankConservatively}；離線評估與 Tavily 原始順位持平，且沒有舊版的錯誤懲罰。</li>
+ *   <li>{@code legacy}：舊版 (P + λ·K + μ·V + M) × 雜訊懲罰 × 多樣性衰減，保留作對照與調 λ、μ。</li>
+ *   <li>{@code api}（或 false）：只顯示 API 原始順位。</li>
+ * </ul>
  */
 @Controller
 public class ImageSearchController {
@@ -22,6 +28,9 @@ public class ImageSearchController {
     private final TavilySearchService service;
     private final ImageRanker ranker;
     private final ExecutorService searchExecutor;
+    /** 本機梗圖庫（混合檢索第二來源）；單元測試直接 new Controller 時為 null，只用網路候選。 */
+    @Autowired(required = false)
+    private LocalMemeLibrary localMemes;
 
     public ImageSearchController(TavilySearchService service, ImageRanker ranker) {
         this(service, ranker, BackendExecutors.shared());
@@ -36,18 +45,20 @@ public class ImageSearchController {
 
     @GetMapping("/images")
     public String images(@RequestParam(defaultValue = "") String q,
-                         @RequestParam(defaultValue = "true") String rerank,
+                         @RequestParam(defaultValue = MODE_CONSERVATIVE) String rerank,
                          @RequestParam(defaultValue = "true") String memeFirst,
                          @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_LAMBDA) String lambda,
                          @RequestParam(defaultValue = "" + ImageRanker.DEFAULT_MU) String mu,
                          Model model) {
         // 參數用字串接收再自己解析：網址被亂改（lambda=abc）時顯示友善訊息，而不是 400 錯誤頁
         String query = QueryText.clean(q);
-        boolean doRerank = !"false".equalsIgnoreCase(rerank.strip());
+        String mode = rankMode(rerank);
+        boolean doRerank = !MODE_API.equals(mode);
         boolean doMemeFirst = !"false".equalsIgnoreCase(memeFirst.strip());
         double l = parseOr(lambda, Double.NaN), m = parseOr(mu, Double.NaN);
         model.addAttribute("q", query);
         model.addAttribute("rerank", doRerank);
+        model.addAttribute("mode", mode);
         model.addAttribute("memeFirst", doMemeFirst);
         model.addAttribute("lambda", Double.isFinite(l) ? l : ImageRanker.DEFAULT_LAMBDA);
         model.addAttribute("mu", Double.isFinite(m) ? m : ImageRanker.DEFAULT_MU);
@@ -107,8 +118,16 @@ public class ImageSearchController {
                 result = new ImageSearchResult(query, result.candidates(), result.resultCount(),
                         result.resultsWithImages(), result.topLevelImages(), result.skippedUnsafeUrls(), result.resultPages());
             }
+            java.util.List<tw.edu.nccu.memedetective.image.ImageCandidate> local =
+                    localMemes == null ? java.util.List.of() : localMemes.search(query);
+            if (!local.isEmpty()) {
+                result = ImageRanker.fuseLocal(query, result, local);
+                model.addAttribute("localCount", local.size());
+            }
             model.addAttribute("result", result);
-            tw.edu.nccu.memedetective.image.ImageRanking ranking = doRerank ? ranker.rank(result, l, m, doMemeFirst) : null;
+            tw.edu.nccu.memedetective.image.ImageRanking ranking = null;
+            if (MODE_CONSERVATIVE.equals(mode)) ranking = ranker.rankConservatively(result);
+            else if (MODE_DOMAIN.equals(mode)) ranking = ranker.rank(result, l, m, doMemeFirst);
             if (ranking != null) model.addAttribute("ranking", ranking);
             RelatedTerms.fromImages(model, query, result, ranking);
         } catch (TavilySearchService.SearchException e) {
@@ -128,6 +147,19 @@ public class ImageSearchController {
             if (e.getCause() instanceof RuntimeException re) throw re;
             throw new TavilySearchService.SearchException("搜尋連線逾時或回應異常，請檢查網路後重試。");
         }
+    }
+
+    static final String MODE_CONSERVATIVE = "conservative";
+    /** 組員版 Domain-Aware 重排：(P + λK + μV + M + S) × 雜訊懲罰 × 多樣性衰減。舊網址的 legacy 也導向這裡。 */
+    static final String MODE_DOMAIN = "domain";
+    static final String MODE_API = "api";
+
+    /** 解析排序模式；"false"/"api" 不重排，"domain"（舊網址 "legacy"）為 Domain-Aware 重排，其餘（含舊網址的 "true"）皆用預設修正版。 */
+    static String rankMode(String rerank) {
+        String r = rerank == null ? "" : rerank.strip().toLowerCase(java.util.Locale.ROOT);
+        if (r.equals("false") || r.equals(MODE_API)) return MODE_API;
+        if (r.equals(MODE_DOMAIN) || r.equals("legacy")) return MODE_DOMAIN;
+        return MODE_CONSERVATIVE;
     }
 
     static double parseOr(String s, double fallback) {

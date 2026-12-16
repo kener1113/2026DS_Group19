@@ -24,8 +24,8 @@ public record ImageCandidate(String imageUrl, String sourcePageUrl, String sourc
         this(imageUrl, sourcePageUrl, sourceTitle, apiDescription, apiRank, resultRank, queryId, origin, "");
     }
 
-    /** 候選從哪裡來：Tavily 頂層圖片搜尋，或某一筆搜尋結果網頁裡擷取的圖片。 */
-    public enum Origin { TOP_LEVEL, RESULT_PAGE }
+    /** 候選從哪裡來：Tavily 頂層圖片搜尋、某一筆搜尋結果網頁裡擷取的圖片，或本機梗圖庫（描述放在 apiDescription）。 */
+    public enum Origin { TOP_LEVEL, RESULT_PAGE, LOCAL_LIBRARY }
 
     public boolean hasSource() {
         return sourcePageUrl != null && !sourcePageUrl.isEmpty();

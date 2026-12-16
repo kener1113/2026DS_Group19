@@ -1,0 +1,102 @@
+package tw.edu.nccu.memedetective;
+
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Stream;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import tw.edu.nccu.memedetective.image.ImageCandidate;
+
+/**
+ * 本機梗圖庫（混合檢索的第二個召回來源）：網路上找不到的梗圖，放進本機 local-memes/ 資料夾，
+ * 旁邊放同名 .txt 寫圖片描述（例如「郁方.png」＋「郁方.txt」）。
+ * 查詢的每個詞都出現在檔名或描述中時成為候選，再與 Tavily 候選以 RRF 融合，用同一套 FinalScore 重排；
+ * 描述記為 V（圖片描述），檔名照常算進 K，沒有來源網頁的欄位記為 Missing。
+ * local-memes/ 已列入 .gitignore，圖片只存在本機，不會上傳到 GitHub。
+ */
+@Controller
+public class LocalMemeLibrary {
+    static final int MAX_CANDIDATES = 10;
+    private static final Map<String, MediaType> TYPES = Map.of(
+            "png", MediaType.IMAGE_PNG, "jpg", MediaType.IMAGE_JPEG, "jpeg", MediaType.IMAGE_JPEG,
+            "gif", MediaType.IMAGE_GIF, "webp", MediaType.parseMediaType("image/webp"));
+    private final Path dir;
+
+    public LocalMemeLibrary(@Value("${local-memes.dir:local-memes}") String dir) {
+        this.dir = Path.of(dir).toAbsolutePath().normalize();
+    }
+
+    /** 回傳符合查詢的本機候選（依檔名排序，最多 10 張）；資料夾不存在時回傳空清單。 */
+    public List<ImageCandidate> search(String query) {
+        List<String> tokens = Arrays.stream(normalize(query).split(" ")).filter(t -> !t.isEmpty()).toList();
+        if (tokens.isEmpty() || !Files.isDirectory(dir)) return List.of();
+        List<ImageCandidate> out = new ArrayList<>();
+        try (Stream<Path> files = Files.list(dir)) {
+            for (Path p : files.sorted().toList()) {
+                String name = p.getFileName().toString();
+                if (!TYPES.containsKey(extension(name))) continue;
+                String description = description(p);
+                String haystack = normalize(stem(name) + " " + description);
+                if (!tokens.stream().allMatch(haystack::contains)) continue;
+                out.add(new ImageCandidate(urlFor(name), "", "", description, out.size() + 1, 0, query,
+                        ImageCandidate.Origin.LOCAL_LIBRARY, "本機梗圖庫"));
+                if (out.size() == MAX_CANDIDATES) break;
+            }
+        } catch (IOException e) {
+            return List.of();
+        }
+        return out;
+    }
+
+    /** 只回傳 local-memes/ 資料夾裡實際存在的圖片，檔名含路徑字元（../）一律 404。 */
+    @GetMapping("/local-memes/{name}")
+    public ResponseEntity<Resource> serve(@PathVariable String name) {
+        MediaType type = TYPES.get(extension(name));
+        Path file = dir.resolve(name).normalize();
+        if (type == null || !file.getParent().equals(dir) || !Files.isRegularFile(file)) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok().contentType(type).body(new FileSystemResource(file));
+    }
+
+    static String urlFor(String fileName) {
+        return "/local-memes/" + URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private static String description(Path image) {
+        Path txt = image.resolveSibling(stem(image.getFileName().toString()) + ".txt");
+        try {
+            return Files.isRegularFile(txt) ? Files.readString(txt, StandardCharsets.UTF_8).strip() : "";
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private static String normalize(String s) {
+        return s == null ? "" : s.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+    }
+
+    private static String stem(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? name : name.substring(0, dot);
+    }
+
+    private static String extension(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+}

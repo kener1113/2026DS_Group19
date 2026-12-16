@@ -90,10 +90,10 @@ class EvaluationRunnerTest {
         store.savePages("c01", Map.of(PAGE_URL,
                 new HtmlHandler.PageWithHtml(HtmlHandler.fromHtml(PAGE_URL, PAGE_URL, 200, HTML), HTML)));
         Files.writeString(dir.resolve("labels.json"), """
-                {"c01": {"%s": "EXACT", "https://memes.test/img/white-cat.jpg": "TEMPLATE"}}""".formatted(TARGET));
+                {"c01": {"%s": "EXACT", "https://memes.test/img/white-cat.jpg": "TEMPLATE", "https://memes.test/img/logo.png": "NO"}}""".formatted(TARGET));
 
         EvaluationRunner runner = new EvaluationRunner(store);
-        assertTrue(runner.sheets().get(0).contains("已標記 2 張"));
+        assertTrue(runner.sheets().get(0).contains("標記檔條目 3 張"));
         assertTrue(Files.readString(dir.resolve("replay/c01/labeling.html")).contains("EXACT"));
 
         String md = runner.evaluate();
