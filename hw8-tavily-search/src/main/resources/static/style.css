@@ -105,9 +105,16 @@ body[data-page="sites"][data-view="tree"] {
     radial-gradient(ellipse 78% 58% at 74% 18%, rgba(16, 96, 70, 0.16), transparent 62%),
     #02080a;
 }
-body[data-page="sites"][data-view="tree"] #starfield-canvas,
-body[data-page="sites"][data-view="tree"] .planet-horizon-layer canvas {
-  filter: hue-rotate(-75deg) saturate(1.15);
+/* 用一層混色濾鏡把星空背景染成綠色（不依賴 canvas filter，Safari 也有效） */
+body[data-page="sites"][data-view="tree"]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 90% 70% at 60% 30%, #10b981, #047857);
+  mix-blend-mode: color;
+  opacity: 0.9;
 }
 
 /* 常駐動態星空背景 */
