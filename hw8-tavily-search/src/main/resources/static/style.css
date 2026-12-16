@@ -2312,41 +2312,85 @@ body.portal-intro-active .hub-only-main {
   transition-delay: 0.52s;
 }
 
-/* 啟動語音自動播放解鎖提示膠囊（僅在瀏覽器首次載入阻擋自動發聲時低調浮現，點擊即無縫同步解鎖並消失） */
-.boot-sound-hint {
-  position: fixed;
-  left: 50%;
-  bottom: max(22px, calc(env(safe-area-inset-bottom, 0px) + 18px));
-  transform: translate(-50%, 10px);
-  z-index: 1212;
-  padding: 8px 16px;
-  border-radius: 999px;
-  border: 1px solid rgba(92, 225, 230, 0.36);
-  background: rgba(5, 11, 28, 0.72);
-  color: rgba(226, 246, 255, 0.92);
+/* 連線就緒門檻：點擊按鈕／畫面任意處／Enter 或 Space 即同步解鎖瀏覽器語音並立即切入星際啟動動畫 */
+#awakening-stage.is-awaiting-enter {
+  cursor: pointer;
+}
+.boot-gate {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.48s cubic-bezier(0.16, 1, 0.3, 1), transform 0.48s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.boot-gate[hidden] {
+  display: none;
+}
+.boot-gate.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+.boot-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 22px;
+  border-radius: 12px;
+  border: 1px solid rgba(92, 225, 230, 0.62);
+  background: linear-gradient(120deg, rgba(14, 48, 86, 0.78), rgba(52, 28, 102, 0.72));
+  color: #ecfeff;
   font-family: var(--font-ui), "Noto Sans TC", sans-serif;
-  font-size: 12.5px;
-  letter-spacing: 0.06em;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
   cursor: pointer;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 28px rgba(0, 4, 18, 0.6), 0 0 18px rgba(92, 225, 230, 0.18);
-  opacity: 0;
-  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease;
+  box-shadow:
+    0 10px 30px rgba(0, 4, 20, 0.55),
+    0 0 24px rgba(92, 225, 230, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease, border-color 0.22s ease;
+  animation: bootLaunchPulse 2.4s ease-in-out infinite;
 }
-.boot-sound-hint.is-visible {
-  opacity: 0.92;
-  transform: translate(-50%, 0);
+.boot-launch-btn:hover {
+  transform: translateY(-2px) scale(1.02);
+  border-color: rgba(165, 243, 252, 0.95);
+  box-shadow:
+    0 14px 36px rgba(0, 4, 20, 0.65),
+    0 0 34px rgba(92, 225, 230, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
 }
-.boot-sound-hint:hover {
-  opacity: 1;
-  border-color: rgba(92, 225, 230, 0.78);
-  background: rgba(8, 18, 44, 0.88);
+.boot-launch-btn:active {
+  transform: translateY(0) scale(0.99);
 }
-.boot-sound-hint.is-ready {
-  border-color: rgba(110, 231, 183, 0.55);
-  color: #a7f3d0;
-  pointer-events: none;
+.boot-launch-icon {
+  color: var(--cyan);
+  font-size: 13px;
+  text-shadow: 0 0 12px rgba(92, 225, 230, 0.85);
+}
+.boot-launch-tag {
+  font-family: var(--font-tech);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(92, 225, 230, 0.42);
+  background: rgba(92, 225, 230, 0.12);
+  color: #a5f3fc;
+}
+.boot-launch-hint {
+  font-family: var(--mono), "Noto Sans TC", sans-serif;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: rgba(186, 220, 255, 0.68);
+}
+@keyframes bootLaunchPulse {
+  0%, 100% { box-shadow: 0 10px 30px rgba(0, 4, 20, 0.55), 0 0 22px rgba(92, 225, 230, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.22); }
+  50% { box-shadow: 0 10px 32px rgba(0, 4, 20, 0.60), 0 0 34px rgba(92, 225, 230, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.28); }
 }
 
 /* 響應式自動適配螢幕視窗大小（桌機／筆電矮螢幕／平板分割視窗／手機與 Safari 安全區域） */
