@@ -128,6 +128,13 @@ public class ImageSearchController {
                 result = ImageRanker.fuseLocal(query, result, local);
                 model.addAttribute("localCount", local.size());
             }
+            if (localMemes != null) {
+                java.util.List<tw.edu.nccu.memedetective.image.ImageCandidate> kept = localMemes.withoutBlocked(result.candidates());
+                if (kept != result.candidates()) {
+                    result = new ImageSearchResult(result.query(), kept, result.resultCount(), result.resultsWithImages(),
+                            result.topLevelImages(), result.skippedUnsafeUrls(), result.resultPages());
+                }
+            }
             model.addAttribute("result", result);
             tw.edu.nccu.memedetective.image.ImageRanking ranking = null;
             if (MODE_CONSERVATIVE.equals(mode)) ranking = ranker.rankConservatively(result);
