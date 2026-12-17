@@ -954,8 +954,9 @@ public class ImageRanker {
     }
 
     /**
-     * 混合檢索：網路候選（已依 API／雙查詢 RRF 排好）與本機梗圖庫候選各自視為一份排名，
-     * 用權重相同的 RRF（k = 10）融合成一份順位，P 依融合後的順位計算；同分時網路候選在前。
+     * 混合檢索：本機梗圖庫是我們自己確認過、寫了說明的梗圖，融合時排在網路候選前面（本機優先），
+     * 網路候選接在後面並維持原本（API／雙查詢 RRF）的順序；P 依融合後的順位計算。
+     * 預設 Conservative 模式下，本機圖有 P（前段順位）＋ 0.5 × min(T, V) 的證據加分，因此會固定在最前面。
      */
     public static ImageSearchResult fuseLocal(String query, ImageSearchResult web, List<ImageCandidate> local) {
         if (local == null || local.isEmpty()) return web;
@@ -965,7 +966,11 @@ public class ImageRanker {
         Map<ImageCandidate, Double> rrf = new java.util.IdentityHashMap<>();
         for (ImageCandidate c : web.candidates()) rrf.put(c, 1.0 / (k + c.apiRank()));
         for (int i = 0; i < local.size(); i++) rrf.put(local.get(i), 1.0 / (k + i + 1));
-        all.sort((a, b) -> Double.compare(rrf.get(b), rrf.get(a)));
+        all.sort((a, b) -> {
+            boolean la = a.origin() == ImageCandidate.Origin.LOCAL_LIBRARY, lb = b.origin() == ImageCandidate.Origin.LOCAL_LIBRARY;
+            if (la != lb) return la ? -1 : 1;
+            return Double.compare(rrf.get(b), rrf.get(a));
+        });
         List<ImageCandidate> merged = new ArrayList<>(all.size());
         for (int i = 0; i < all.size(); i++) {
             ImageCandidate c = all.get(i);

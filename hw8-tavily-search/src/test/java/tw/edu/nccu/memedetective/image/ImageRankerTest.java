@@ -417,7 +417,9 @@ class ImageRankerTest {
 
         ImageSearchResult fused = ImageRanker.fuseLocal(q, web, List.of(local));
         assertEquals(4, fused.candidates().size());
-        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, fused.candidates().get(1).origin());
+        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, fused.candidates().get(0).origin());
+        assertEquals(1, fused.candidates().get(0).apiRank());
+        assertEquals("https://example.test/a.jpg", fused.candidates().get(1).imageUrl());
         assertEquals(2, fused.candidates().get(1).apiRank());
 
         // 整合 main 後的 Domain-Aware 公式（K 用完整分母 9、多了首名錨點 S）不保證本機圖排第 1，這裡只驗證它用同一套公式計分
