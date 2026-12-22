@@ -48,4 +48,30 @@ class LocalMemeLibraryTest {
         assertEquals(404, library.serve("missing.png").getStatusCode().value());
         assertEquals(404, library.serve("a.txt").getStatusCode().value());
     }
+
+    @Test
+    void relatedFileAddsAliasesAndCuratedRelatedSearches() throws Exception {
+        Files.write(dir.resolve("郁方_永澤.jpg"), new byte[] {1});
+        Files.writeString(dir.resolve("郁方_永澤.txt"), "郁方 永澤 髮型 對比 梗圖");
+        Files.write(dir.resolve("cat.jpg"), new byte[] {1});
+        Files.writeString(dir.resolve("related.txt"), "# 註解\n郁方, 郁小方、豪門媳婦郁方\n只有一個詞\n");
+        LocalMemeLibrary library = new LocalMemeLibrary(dir.toString());
+
+        assertEquals(List.of(List.of("郁方", "郁小方", "豪門媳婦郁方")), library.groups());
+        // 別名：查暱稱也找得到同一組圖，描述後面附上別名讓 V 也能命中
+        for (String q : List.of("郁小方", "豪門媳婦郁方", "郁方")) {
+            List<ImageCandidate> hits = library.search(q);
+            assertEquals(1, hits.size(), q);
+            assertEquals("郁方 永澤 髮型 對比 梗圖 別名 郁小方 豪門媳婦郁方", hits.get(0).apiDescription());
+        }
+        assertEquals(List.of(), library.search("郁小方 白貓"));
+        // 相關搜尋：同組的其他詞，不重複查詢本身
+        assertEquals(List.of("郁小方", "豪門媳婦郁方"), library.relatedFor("郁方"));
+        assertEquals(List.of("郁方", "豪門媳婦郁方"), library.relatedFor("郁小方"));
+        assertEquals(List.of("郁方", "郁小方", "豪門媳婦郁方"), library.relatedFor("郁方 梗圖"));
+        assertEquals(List.of(), library.relatedFor("this is fine"));
+        assertEquals(List.of("郁小方", "豪門媳婦郁方"),
+                RelatedTerms.curatedFor("郁方").stream().map(RelatedTerms.RelatedSearch::query).toList());
+        assertEquals(List.of(), new LocalMemeLibrary(dir.resolve("missing").toString()).relatedFor("郁方"));
+    }
 }

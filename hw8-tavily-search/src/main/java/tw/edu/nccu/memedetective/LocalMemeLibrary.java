@@ -26,7 +26,9 @@ import tw.edu.nccu.memedetective.image.ImageCandidate;
  * 旁邊放同名 .txt 寫圖片描述（例如「郁方.png」＋「郁方.txt」）。
  * 查詢的每個詞都出現在檔名或描述中時成為候選，再與 Tavily 候選以 RRF 融合，用同一套 FinalScore 重排；
  * 描述記為 V（圖片描述），檔名照常算進 K，沒有來源網頁的欄位記為 Missing。
- * local-memes/ 已列入 .gitignore，圖片只存在本機，不會上傳到 GitHub。
+ * 另可放 local-memes/related.txt：每行一組相關詞（以逗號或頓號分隔，例如「郁方, 郁小方, 豪門媳婦郁方」），
+ * 同一行的詞彼此互為別名（查任一個都找得到這組圖片）與相關搜尋（顯示在結果下方的相關搜尋列最前面）。
+ * local-memes/ 已列入 .gitignore，圖片、描述與相關詞都只存在本機，不會上傳到 GitHub。
  */
 @Controller
 public class LocalMemeLibrary {
@@ -38,12 +40,53 @@ public class LocalMemeLibrary {
 
     public LocalMemeLibrary(@Value("${local-memes.dir:local-memes}") String dir) {
         this.dir = Path.of(dir).toAbsolutePath().normalize();
+        RelatedTerms.curated = this::relatedFor;
+    }
+
+    /** 讀取 related.txt 的相關詞組；檔案不存在或讀取失敗時回傳空清單。每次查詢重新讀檔，改完不用重開網站。 */
+    List<List<String>> groups() {
+        Path file = dir.resolve("related.txt");
+        if (!Files.isRegularFile(file)) return List.of();
+        try {
+            List<List<String>> out = new ArrayList<>();
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                String l = line.strip();
+                if (l.isEmpty() || l.startsWith("#")) continue;
+                List<String> words = Arrays.stream(l.split("[,，、]")).map(String::strip).filter(w -> !w.isEmpty()).distinct().toList();
+                if (words.size() >= 2) out.add(words);
+            }
+            return out;
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
+    /** 查詢含有某組的任一個詞時，回傳同組的其他詞（依檔案順序），當成相關搜尋。 */
+    public List<String> relatedFor(String query) {
+        String q = normalize(query);
+        if (q.isEmpty()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (List<String> g : groups()) {
+            if (g.stream().noneMatch(w -> q.contains(normalize(w)))) continue;
+            for (String w : g) if (!q.equals(normalize(w)) && !out.contains(w)) out.add(w);
+        }
+        return out;
+    }
+
+    /** 同組別名：查詢詞屬於某組時，該組任一個詞出現在檔名或描述中都算命中。 */
+    private List<String> aliasesOf(String token, List<List<String>> groups) {
+        List<String> out = new ArrayList<>(List.of(token));
+        for (List<String> g : groups) {
+            if (g.stream().anyMatch(w -> normalize(w).equals(token))) g.forEach(w -> out.add(normalize(w)));
+        }
+        return out;
     }
 
     /** 回傳符合查詢的本機候選（依檔名排序，最多 10 張）；資料夾不存在時回傳空清單。 */
     public List<ImageCandidate> search(String query) {
         List<String> tokens = Arrays.stream(normalize(query).split(" ")).filter(t -> !t.isEmpty()).toList();
         if (tokens.isEmpty() || !Files.isDirectory(dir)) return List.of();
+        List<List<String>> groups = groups();
         List<ImageCandidate> out = new ArrayList<>();
         try (Stream<Path> files = Files.list(dir)) {
             for (Path p : files.sorted().toList()) {
@@ -51,8 +94,16 @@ public class LocalMemeLibrary {
                 if (!TYPES.containsKey(extension(name))) continue;
                 String description = description(p);
                 String haystack = normalize(stem(name) + " " + description);
-                if (!tokens.stream().allMatch(haystack::contains)) continue;
-                out.add(new ImageCandidate(urlFor(name), "", "", description, out.size() + 1, 0, query,
+                if (!tokens.stream().allMatch(t -> aliasesOf(t, groups).stream().anyMatch(haystack::contains))) continue;
+                // 描述含某組相關詞時，把同組別名附在描述後面，讓查「郁小方」時 V（圖片描述）也能命中
+                List<String> aliases = new ArrayList<>();
+                for (List<String> g : groups) {
+                    if (g.stream().anyMatch(w -> haystack.contains(normalize(w)))) {
+                        for (String w : g) if (!haystack.contains(normalize(w)) && !aliases.contains(w)) aliases.add(w);
+                    }
+                }
+                String shown = aliases.isEmpty() ? description : (description + " 別名 " + String.join(" ", aliases)).strip();
+                out.add(new ImageCandidate(urlFor(name), "", "", shown, out.size() + 1, 0, query,
                         ImageCandidate.Origin.LOCAL_LIBRARY, "本機梗圖庫"));
                 if (out.size() == MAX_CANDIDATES) break;
             }
