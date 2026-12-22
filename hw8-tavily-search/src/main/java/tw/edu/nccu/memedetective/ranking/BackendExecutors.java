@@ -17,17 +17,20 @@ import org.springframework.stereotype.Component;
 @Component
 public class BackendExecutors {
     private static final int CRAWL_THREADS = 12;
+    private static final int SITE_PAGE_THREADS = 16;
     private static final int SEARCH_THREADS = 6;
     private static final int TIMEOUT_THREADS = 2;
 
     private static final BackendExecutors FALLBACK = new BackendExecutors();
 
     private final ExecutorService crawlExecutor;
+    private final ExecutorService sitePageExecutor;
     private final ExecutorService searchExecutor;
     private final ScheduledExecutorService timeoutScheduler;
 
     public BackendExecutors() {
         this.crawlExecutor = Executors.newFixedThreadPool(CRAWL_THREADS, daemonFactory("md-crawl-"));
+        this.sitePageExecutor = Executors.newFixedThreadPool(SITE_PAGE_THREADS, daemonFactory("md-site-page-"));
         this.searchExecutor = Executors.newFixedThreadPool(SEARCH_THREADS, daemonFactory("md-search-"));
         this.timeoutScheduler = Executors.newScheduledThreadPool(TIMEOUT_THREADS, daemonFactory("md-timeout-"));
     }
@@ -41,6 +44,11 @@ public class BackendExecutors {
         return crawlExecutor;
     }
 
+    /** 專供單站 BFS 同層子頁平行抓取使用的獨立執行緒池，避免與 {@link #crawlExecutor()} 互相等待造成死鎖。 */
+    public ExecutorService sitePageExecutor() {
+        return sitePageExecutor;
+    }
+
     public ExecutorService searchExecutor() {
         return searchExecutor;
     }
@@ -52,6 +60,7 @@ public class BackendExecutors {
     @PreDestroy
     public void shutdown() {
         crawlExecutor.shutdownNow();
+        sitePageExecutor.shutdownNow();
         searchExecutor.shutdownNow();
         timeoutScheduler.shutdownNow();
     }

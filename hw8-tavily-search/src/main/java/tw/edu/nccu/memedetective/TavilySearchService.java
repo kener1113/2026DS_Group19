@@ -18,7 +18,7 @@ public class TavilySearchService {
  private final ObjectMapper mapper = new ObjectMapper();
  @org.springframework.beans.factory.annotation.Autowired
  public TavilySearchService(@Value("${tavily.apiKey:}") String key, @Value("${tavily.enabled:true}") boolean enabled) {
-  this(key, enabled, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build());
+  this(key, enabled, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
  }
  TavilySearchService(String key, boolean enabled, HttpClient client) {
   this.key = key; this.enabled = enabled; this.client = client;
@@ -135,8 +135,8 @@ public class TavilySearchService {
  private static final java.util.regex.Pattern ID_TOKEN = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{8,}");
 
  /**
-  * 社群網站的縮圖網址常帶有貼文 ID（TikTok 的 itemId、Threads 的貼文代碼），
-  * 若同一個 ID 出現在某個結果網頁的網址路徑中，就以那頁為來源。ID 必須含數字，避免 maxresdefault 這類一般字誤配。
+  * 社群網站的縮圖網址常帶有貼文 ID（TikTok 的 itemId、Threads 的貼文代碼、Facebook 的 media_id / fbid），
+  * 若同一個 ID 出現在某個結果網頁的網址路徑或查詢參數值中，就以那頁為來源。ID 必須含數字，避免 maxresdefault 這類一般字誤配。
   */
  static ImageSearchResult.ResultPage matchById(String imageUrl, List<ImageSearchResult.ResultPage> pages) {
   var m = ID_TOKEN.matcher(imageUrl);
@@ -144,12 +144,25 @@ public class TavilySearchService {
    String token = m.group();
    if (!token.matches(".*\\d.*")) continue;
    for (var page : pages) {
-    String path;
-    try { path = URI.create(page.url()).getRawPath(); } catch (IllegalArgumentException e) { continue; }
+    URI uri;
+    try { uri = URI.create(page.url()); } catch (IllegalArgumentException e) { continue; }
+    String path = uri.getRawPath();
     if (path != null && java.util.Arrays.asList(path.split("/")).contains(token)) return page;
+    String query = uri.getRawQuery();
+    if (query != null && queryHasValue(query, token)) return page;
    }
   }
   return null;
+ }
+
+ private static boolean queryHasValue(String rawQuery, String token) {
+  for (String pair : rawQuery.split("&")) {
+   int eq = pair.indexOf('=');
+   if (eq > 0 && eq + 1 < pair.length() && token.equals(pair.substring(eq + 1))) {
+    return true;
+   }
+  }
+  return false;
  }
 
  private tools.jackson.databind.JsonNode post(Map<String, Object> payload) {
@@ -208,7 +221,7 @@ public class TavilySearchService {
   try {
    var body = mapper.writeValueAsString(payload);
    var request = HttpRequest.newBuilder(URI.create("https://api.tavily.com/search"))
-       .timeout(Duration.ofSeconds(30)).header("Authorization", "Bearer " + key)
+       .timeout(Duration.ofSeconds(15)).header("Authorization", "Bearer " + key)
        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
    var response = client.send(request, HttpResponse.BodyHandlers.ofString());
    int status = response.statusCode();

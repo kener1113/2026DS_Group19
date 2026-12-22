@@ -64,6 +64,8 @@ public class ImageRanker {
     /** 詞彙餘弦相似度的最小平滑詞數基數：避免 2～3 字的短英文檔名（如 Spider-Man.jpg）因分母過小膨脹相似度。 */
     static final int SIM_TOKEN_SMOOTH_MIN = 6;
     static final int MAX_SOURCE_PAGES = 10;
+    /** 來源頁批次抓取的總時間預算（毫秒）：與單頁 4.5 秒上限對齊並留緩衝，避免誤殺稍慢的正常站同時斬斷卡死慢站。 */
+    static final long SOURCE_FETCH_BUDGET_MS = 5_000L;
     static final int SMALL_IMAGE_PX = 100;
 
     private static final Pattern NOISE_URL = Pattern.compile(
@@ -1098,9 +1100,14 @@ public class ImageRanker {
         if (urls.isEmpty()) return out;
         Map<String, Future<FetchedPage>> futures = new java.util.LinkedHashMap<>();
         for (String u : urls) futures.put(u, crawlExecutor.submit(() -> html.fetch(u)));
+        long deadlineNanos = System.nanoTime() + SOURCE_FETCH_BUDGET_MS * 1_000_000L;
         for (var e : futures.entrySet()) {
+            long remainingMs = Math.max(0L, (deadlineNanos - System.nanoTime()) / 1_000_000L);
             try {
-                out.put(e.getKey(), e.getValue().get());
+                out.put(e.getKey(), e.getValue().get(remainingMs, java.util.concurrent.TimeUnit.MILLISECONDS));
+            } catch (java.util.concurrent.TimeoutException ex) {
+                e.getValue().cancel(true);
+                out.put(e.getKey(), FetchedPage.failure(e.getKey(), tw.edu.nccu.memedetective.ranking.FetchStatus.TIMEOUT, 0, "來源頁抓取逾時"));
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 futures.values().forEach(f -> f.cancel(true));

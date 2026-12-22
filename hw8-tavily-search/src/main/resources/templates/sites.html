@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MemeDetective · Site Ranking</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css"></head>
+<html lang="zh-Hant" xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>MemeDetective · Site Ranking</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&family=Orbitron:wght@500;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="/style.css?v=20261217-2"></head>
 <body data-page="sites" th:attr="data-api-ready=${apiReady},data-api-state=${apiState},data-query=${q}"><th:block th:replace="~{fragments :: cosmic-shell}"></th:block><header><a href="/" class="brand">M<span>D</span> / MemeDetective</a></header>
 <div th:replace="~{fragments :: modes('sites', ${q})}"></div>
 <main>
@@ -72,5 +72,5 @@
 </section>
 
 </main><footer><span>MemeDetective / Site Ranking</span><span><a href="/pages">Page Ranking</a> · <a href="/images">Image Search</a> · <a href="/">搜尋</a></span></footer>
-<script src="/cosmic.js"></script>
+<script src="/cosmic.js?v=20261217-2"></script>
 <script>document.querySelectorAll('a[href^="#site-"]').forEach(a=>a.addEventListener('click',()=>{const d=document.querySelector(a.getAttribute('href'));if(d)d.open=true;}));const sf=document.getElementById('site-form');if(sf){sf.addEventListener('submit',function(){const b=this.querySelector('button');b.disabled=true;b.textContent='BFS 探索中…';});window.addEventListener('pageshow',()=>{const b=sf.querySelector('button');b.disabled=false;b.textContent='BFS 探索並排名 ↗';});}</script></body></html>

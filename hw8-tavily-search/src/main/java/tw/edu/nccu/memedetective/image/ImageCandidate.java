@@ -31,7 +31,7 @@ public record ImageCandidate(String imageUrl, String sourcePageUrl, String sourc
         return sourcePageUrl != null && !sourcePageUrl.isEmpty();
     }
 
-    /** 若此候選來自 Instagram／Threads，回傳官方公開內嵌預覽資訊（不影響排序分數）。 */
+    /** 若此候選來自 Instagram／Threads／Facebook，回傳官方公開內嵌預覽資訊（不影響排序分數）。 */
     public SocialEmbed socialEmbed() {
         return SocialEmbed.resolve(imageUrl, sourcePageUrl);
     }

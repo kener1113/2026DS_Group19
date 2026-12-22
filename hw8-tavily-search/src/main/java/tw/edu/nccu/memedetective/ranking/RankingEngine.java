@@ -124,13 +124,21 @@ public class RankingEngine {
         return ranked;
     }
 
+    /** 批次網頁抓取的總時間預算（毫秒），避免單一慢速站拖垮整個 Page Ranking 回應。 */
+    static final long PAGE_FETCH_BUDGET_MS = 5_000L;
+
     private List<FetchedPage> fetchAll(List<String> urls) {
         List<Future<FetchedPage>> futures = new ArrayList<>(urls.size());
         for (String u : urls) futures.add(crawlExecutor.submit(() -> html.fetch(u)));
         List<FetchedPage> out = new ArrayList<>(urls.size());
+        long deadlineNanos = System.nanoTime() + PAGE_FETCH_BUDGET_MS * 1_000_000L;
         for (int i = 0; i < urls.size(); i++) {
+            long remainingMs = Math.max(0L, (deadlineNanos - System.nanoTime()) / 1_000_000L);
             try {
-                out.add(futures.get(i).get());
+                out.add(futures.get(i).get(remainingMs, java.util.concurrent.TimeUnit.MILLISECONDS));
+            } catch (java.util.concurrent.TimeoutException e) {
+                futures.get(i).cancel(true);
+                out.add(FetchedPage.failure(urls.get(i), FetchStatus.TIMEOUT, 0, "批次抓取超過時間上限"));
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 for (int j = i + 1; j < futures.size(); j++) futures.get(j).cancel(true);

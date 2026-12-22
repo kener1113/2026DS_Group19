@@ -111,17 +111,22 @@ class ImageSearchTest {
         String json = """
                 {"images":[{"url":"https://www.tiktok.com/api/img/?itemId=6877119781133192450&location=0&aid=1988"},
                            {"url":"https://lookaside.fbsbx.com/lookaside/crawler/threads/DDtah7UTx4Y/0/image.jpg"},
+                           {"url":"https://lookaside.fbsbx.com/lookaside/crawler/media/?media_id=10161452839471234"},
                            {"url":"https://i.ytimg.com/vi/abc/maxresdefault.jpg"}],
                  "results":[{"title":"林俊傑修煉愛情梗圖","url":"https://www.tiktok.com/@musingxer/video/6877119781133192450"},
                             {"title":"等我修煉好愛情","url":"https://www.threads.net/@cyhiao/post/DDtah7UTx4Y"},
+                            {"title":"臉書迷因原圖","url":"https://www.facebook.com/photo/?fbid=10161452839471234&set=a.555666"},
                             {"title":"maxresdefault","url":"https://example.test/maxresdefault"}]}""";
         ImageSearchResult r = new TavilySearchService("test-placeholder", true, client(json)).searchImages("林俊傑", 10);
         assertEquals(List.of("https://www.tiktok.com/@musingxer/video/6877119781133192450",
-                "https://www.threads.net/@cyhiao/post/DDtah7UTx4Y", ""),
+                "https://www.threads.net/@cyhiao/post/DDtah7UTx4Y",
+                "https://www.facebook.com/photo/?fbid=10161452839471234&set=a.555666", ""),
                 r.candidates().stream().map(ImageCandidate::sourcePageUrl).toList());
         assertEquals("林俊傑修煉愛情梗圖", r.candidates().get(0).sourceTitle());
         assertEquals("圖片網址中的貼文 ID 與這個結果網址相同", r.candidates().get(0).sourceEvidence());
-        assertEquals(3, r.resultPages().size());
+        assertEquals("臉書迷因原圖", r.candidates().get(2).sourceTitle());
+        assertEquals("Facebook", r.candidates().get(2).embedPlatform());
+        assertEquals(4, r.resultPages().size());
     }
 
     @Test
@@ -283,5 +288,24 @@ class ImageSearchTest {
         int r1 = raw.indexOf("related-inline-grid");
         int r2 = raw.indexOf("related-inline-grid", r1 + 1);
         assertTrue(r1 > 0 && r2 > r1, "API 原始順位模式也應每 6 張插入相關搜尋");
+    }
+
+    @Test
+    void facebookCandidatesRenderOfficialFacebookEmbedIframe() throws Exception {
+        when(html.fetch(org.mockito.ArgumentMatchers.anyString())).thenAnswer(i -> tw.edu.nccu.memedetective.ranking.FetchedPage
+                .failure(i.getArgument(0), tw.edu.nccu.memedetective.ranking.FetchStatus.HTTP_ERROR, 403, "403"));
+        ImageSearchResult res = new ImageSearchResult("doge meme", List.of(
+                new ImageCandidate(
+                        "https://lookaside.fbsbx.com/lookaside/crawler/media/?media_id=10161452839471234",
+                        "", "", "Facebook meme image", 1, 0, "doge meme", ImageCandidate.Origin.TOP_LEVEL)),
+                1, 0, 1, 0);
+        when(mocked.searchImages("doge meme", ImageSearchController.MAX_RESULTS)).thenReturn(res);
+
+        MockMvcBuilders.webAppContextSetup(context).build()
+                .perform(get("/images").param("q", "doge meme").param("memeFirst", "false"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("embed-fb")))
+                .andExpect(content().string(containsString("https://www.facebook.com/plugins/post.php?href=")))
+                .andExpect(content().string(containsString("開啟 Facebook 原貼文 ↗")));
     }
 }

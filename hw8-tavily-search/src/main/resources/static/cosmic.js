@@ -3285,6 +3285,14 @@
           <div class="boot-log-line" data-step="5"><span>[05] SEARCH SERVICE UPLINK</span><span id="boot-eye-status" class="err">OFFLINE</span></div>
           <div class="boot-progress-wrap"><div class="boot-progress-bar" id="boot-progress-bar"></div></div>
         </div>
+        <div class="boot-gate" id="boot-gate" hidden>
+          <button type="button" class="boot-launch-btn" id="boot-launch-btn">
+            <span class="boot-launch-icon" aria-hidden="true">▶</span>
+            <span class="boot-launch-label">進入系統</span>
+            <span class="boot-launch-tag">ENTER</span>
+          </button>
+          <span class="boot-launch-hint">點擊畫面任意處或按 Enter / Space 啟動</span>
+        </div>
       </aside>
     `;
     document.body.appendChild(el);
@@ -3397,12 +3405,201 @@
     const EYE_RY = 0.3320;
     const WELCOME_LINE_1 = 'Rise and Shine,';
     const WELCOME_LINE_2 = 'Detective of Memes';
+    // 啟動演出配音（前半句「領域展開」0.00–1.35s → 靜音緩衝 1.35–1.96s → 後半句「無量空処」1.97–3.15s，總長 3.25s）
+    const AWAKENING_AUDIO_URL = '/audio/awakening-domain.mp3?v=1';
+    const AUDIO_START_T = 7.25;
+    const AUDIO_DURATION = 3.25;
 
     // 預載透明背景金屬銀睫閉眼／挖空右眼睜眼高清 PNG（附版本參數避免瀏覽器快取舊圖）
     const imgClosed = new Image();
     imgClosed.src = '/img/eyes-front-closed.png?v=5';
     const imgOpen = new Image();
     imgOpen.src = '/img/eyes-front-open.png?v=5';
+
+    // 啟動配音引擎（優先 Web Audio API 確保毫秒級音畫同步，並內建 HTMLAudioElement 降級備援與 Chrome/Safari 手勢解鎖）
+    let audioCtx = null;
+    let audioRawBytes = null;
+    let audioBuffer = null;
+    let audioFetchStarted = false;
+    let audioFetchFailed = false;
+    let audioDecodePromise = null;
+    let activeAudioSource = null;
+    let fallbackAudioEl = null;
+    let audioPlayedThisRun = false;
+
+    function ensureAudioContext() {
+      if (audioCtx) return audioCtx;
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      try {
+        audioCtx = new Ctx();
+      } catch (_) {
+        audioCtx = null;
+      }
+      return audioCtx;
+    }
+
+    function decodeLoadedAudio() {
+      if (audioBuffer || !audioRawBytes || audioDecodePromise) return audioDecodePromise;
+      const ctx = ensureAudioContext();
+      if (!ctx) return null;
+      const copy = audioRawBytes.slice(0);
+      audioDecodePromise = new Promise((resolve, reject) => {
+        let settled = false;
+        const ok = (buf) => { if (!settled) { settled = true; resolve(buf); } };
+        const fail = (err) => { if (!settled) { settled = true; reject(err); } };
+        try {
+          const maybe = ctx.decodeAudioData(copy, ok, fail);
+          if (maybe && typeof maybe.then === 'function') maybe.then(ok, fail);
+        } catch (err) {
+          fail(err);
+        }
+      }).then((decoded) => {
+        audioBuffer = decoded;
+        return decoded;
+      }).catch(() => {
+        audioDecodePromise = null;
+        audioFetchFailed = true;
+        return null;
+      });
+      return audioDecodePromise;
+    }
+
+    function preloadAwakeningAudio() {
+      if (audioFetchStarted) {
+        decodeLoadedAudio();
+        return;
+      }
+      audioFetchStarted = true;
+      if (!fallbackAudioEl && typeof Audio === 'function') {
+        try {
+          fallbackAudioEl = new Audio(AWAKENING_AUDIO_URL);
+          fallbackAudioEl.preload = 'auto';
+          fallbackAudioEl.volume = 0.92;
+        } catch (_) {
+          fallbackAudioEl = null;
+        }
+      }
+      if (typeof fetch === 'function') {
+        fetch(AWAKENING_AUDIO_URL)
+          .then(r => (r.ok ? r.arrayBuffer() : null))
+          .then(buf => {
+            if (!buf) { audioFetchFailed = true; return; }
+            audioRawBytes = buf;
+            decodeLoadedAudio();
+          })
+          .catch(() => { audioFetchFailed = true; });
+      } else {
+        audioFetchFailed = true;
+      }
+    }
+
+    function stopAwakeningAudio() {
+      if (activeAudioSource) {
+        try { activeAudioSource.stop(); } catch (_) {}
+        try { activeAudioSource.disconnect(); } catch (_) {}
+        activeAudioSource = null;
+      }
+      if (fallbackAudioEl) {
+        try {
+          fallbackAudioEl.pause();
+          fallbackAudioEl.currentTime = 0;
+        } catch (_) {}
+      }
+      audioPlayedThisRun = false;
+    }
+
+    function startAudioAtOffset(offsetSec) {
+      if (audioPlayedThisRun) return true;
+      const safeOffset = Math.max(0, offsetSec);
+      if (safeOffset >= AUDIO_DURATION - 0.12) {
+        audioPlayedThisRun = true;
+        return true;
+      }
+      const ctx = ensureAudioContext();
+      if (ctx && ctx.state === 'running' && audioBuffer) {
+        try {
+          const src = ctx.createBufferSource();
+          src.buffer = audioBuffer;
+          const gain = ctx.createGain();
+          gain.gain.value = 0.92;
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.onended = () => {
+            if (activeAudioSource === src) activeAudioSource = null;
+          };
+          src.start(0, safeOffset);
+          activeAudioSource = src;
+          audioPlayedThisRun = true;
+          return true;
+        } catch (_) {}
+      }
+      if (fallbackAudioEl && (!ctx || audioFetchFailed)) {
+        try {
+          fallbackAudioEl.muted = false;
+          fallbackAudioEl.volume = 0.92;
+          if (safeOffset > 0.04) fallbackAudioEl.currentTime = safeOffset;
+          const p = fallbackAudioEl.play();
+          if (p && typeof p.then === 'function') {
+            audioPlayedThisRun = true;
+            p.catch(() => { audioPlayedThisRun = false; });
+            return true;
+          }
+          audioPlayedThisRun = true;
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
+    function unlockAwakeningAudio(fromGesture) {
+      preloadAwakeningAudio();
+      const ctx = ensureAudioContext();
+      if (ctx) {
+        if (ctx.state === 'suspended') {
+          const p = ctx.resume();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              decodeLoadedAudio();
+              if (ctx.state === 'running' && runningSequence && !audioPlayedThisRun) {
+                const curT = (performance.now() - seqStart) / 1000;
+                if (curT >= AUDIO_START_T) {
+                  if (!startAudioAtOffset(curT - AUDIO_START_T) && audioDecodePromise) {
+                    audioDecodePromise.then(() => {
+                      if (runningSequence && !audioPlayedThisRun) {
+                        startAudioAtOffset((performance.now() - seqStart) / 1000 - AUDIO_START_T);
+                      }
+                    });
+                  }
+                }
+              }
+            }).catch(() => {});
+          }
+        } else if (ctx.state === 'running') {
+          decodeLoadedAudio();
+          if (runningSequence && !audioPlayedThisRun) {
+            const curT = (performance.now() - seqStart) / 1000;
+            if (curT >= AUDIO_START_T) startAudioAtOffset(curT - AUDIO_START_T);
+          }
+        }
+      }
+      // 同步為 HTMLAudioElement 備援做靜音解鎖（相容未支援 Web Audio 的環境）
+      if (fromGesture && fallbackAudioEl && !audioPlayedThisRun && (!ctx || audioFetchFailed)) {
+        try {
+          fallbackAudioEl.muted = true;
+          const p = fallbackAudioEl.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (!audioPlayedThisRun) {
+                fallbackAudioEl.pause();
+                fallbackAudioEl.currentTime = 0;
+              }
+              fallbackAudioEl.muted = false;
+            }).catch(() => { fallbackAudioEl.muted = false; });
+          }
+        } catch (_) {}
+      }
+    }
 
     let stage = null;
     let canvas = null;
@@ -3411,6 +3608,8 @@
     let cancelTitleMorph = null;
     let timers = [];
     let pollId = null;
+    let awaitingGate = false;
+    let pendingGateBadge = 'ONLINE ✓';
     let runningSequence = false;
     let seqStart = 0;
     let lastNow = 0;
@@ -3754,9 +3953,21 @@
       }
     }
 
+    function hideReadyGate() {
+      awaitingGate = false;
+      const gate = document.getElementById('boot-gate');
+      if (gate) {
+        gate.classList.remove('is-visible');
+        gate.hidden = true;
+      }
+      if (stage) stage.classList.remove('is-awaiting-enter');
+    }
+
     function close() {
       clearTimers();
       stopLoop();
+      stopAwakeningAudio();
+      hideReadyGate();
       runningSequence = false;
       revealedChrome = false;
       resetWelcomeBanner();
@@ -3830,25 +4041,29 @@
           }
         }
 
-        // 階段 4（7.10s -> 9.10s）：純雙眸超大特寫於像素餘燼中浮現，緩慢睜開直視使用者
+        // 階段 4（7.10s -> 10.20s）：文字散盡後閉眼銀眸現身並同步響起前半句「領域展開」(7.25s–8.60s)，
+        // 經過中間靜音緩衝 (8.60s–9.21s) 蓄力，於 8.95s 緩緩睜開雙眸露出右眼內 3D 神經星球並精準銜接後半句「無量空処」(9.22s–10.40s)
+        if (!audioPlayedThisRun && t >= AUDIO_START_T) {
+          startAudioAtOffset(t - AUDIO_START_T);
+        }
         eyesPresence = smoothstep(7.10, 7.90, t);
-        const openP = smoothstep(7.90, 9.10, t);
+        const openP = smoothstep(8.95, 10.20, t);
         openMix = openP;
-        portalOpen = smoothstep(8.01, 9.05, t);
+        portalOpen = smoothstep(9.08, 10.15, t);
         anamorphicFlash = Math.sin(openP * Math.PI);
 
-        // 階段 5（9.10s -> 12.00s）：充裕凝視巨大右眼內的神經網絡球與四張子分頁，隨後緩慢加速穿入瞳孔
-        const gentlePush = smoothstep(9.00, 10.30, t) * 0.14;
-        const diveP = easeInOutCubic((t - 10.30) / 1.70);
+        // 階段 5（10.10s -> 12.90s）：完整凝視巨大右眼內的神經網絡球與四張子分頁，隨後緩慢加速穿入瞳孔
+        const gentlePush = smoothstep(10.10, 11.20, t) * 0.14;
+        const diveP = easeInOutCubic((t - 11.20) / 1.70);
         eyesZoom = 1.0 + gentlePush + diveP * 5.8;
-        centerP = easeInOutCubic((t - 9.90) / 1.70);
-        portalBoost = 1.0 + Math.pow(clamp01((t - 11.10) / 0.90), 2.0) * 5.6;
-        veilAlpha = 1.0 - smoothstep(11.25, 12.00, t);
-        irisGlowAlpha = portalOpen * (1.0 - smoothstep(11.00, 11.80, t));
+        centerP = easeInOutCubic((t - 10.80) / 1.70);
+        portalBoost = 1.0 + Math.pow(clamp01((t - 12.00) / 0.90), 2.0) * 5.6;
+        veilAlpha = 1.0 - smoothstep(12.15, 12.90, t);
+        irisGlowAlpha = portalOpen * (1.0 - smoothstep(11.90, 12.70, t));
 
-        // 階段 6（11.50s -> 13.90s）：最終星際穿越特效，從容滑入主頁神經網絡球
-        const warp2In = smoothstep(11.50, 12.10, t);
-        const warp2Out = 1.0 - smoothstep(12.80, 13.90, t);
+        // 階段 6（12.40s -> 14.80s）：最終星際穿越特效，從容滑入主頁神經網絡球
+        const warp2In = smoothstep(12.40, 13.00, t);
+        const warp2Out = 1.0 - smoothstep(13.70, 14.80, t);
         const warp2 = warp2In * warp2Out;
         warpIntensity = Math.max(warp1, warp2);
 
@@ -3857,12 +4072,12 @@
         const camY = baseEyeY + (globeCy - baseEyeY) * centerP;
 
         let hubScale;
-        if (t < 10.30) {
-          hubScale = 0.255 + smoothstep(9.00, 10.30, t) * 0.055;
-        } else if (t < 11.97) {
+        if (t < 11.20) {
+          hubScale = 0.255 + smoothstep(10.10, 11.20, t) * 0.055;
+        } else if (t < 12.87) {
           hubScale = 0.310 + diveP * 0.360;
         } else {
-          hubScale = 0.670 + easeOutCubic((t - 11.97) / 1.83) * 0.330;
+          hubScale = 0.670 + easeOutCubic((t - 12.87) / 1.83) * 0.330;
         }
         if (hubEl) {
           const tx = camX - globeCx;
@@ -3873,15 +4088,15 @@
         // 讓神經網絡球＋360° 全景星海緩緩轉動進場，於主頁優雅定格
         const cosmos = getInlineCosmos();
         if (cosmos) {
-          const rotP = easeOutQuart((t - 8.25) / 5.55);
+          const rotP = easeOutQuart((t - 9.15) / 5.55);
           cosmos.rotY = finalRotY - (1.0 - rotP) * 1.35;
         }
 
-        if (t >= 12.90 && !revealedChrome) {
+        if (t >= 13.80 && !revealedChrome) {
           revealedChrome = true;
           document.body.classList.add('portal-intro-reveal');
         }
-        if (t >= 14.05) {
+        if (t >= 14.95) {
           close();
           return;
         }
@@ -4130,10 +4345,58 @@
       rafId = requestAnimationFrame(renderFrame);
     }
 
-    function runAwakenSequence(labelText) {
+    function enterReadyGate(labelText) {
       if (!stage || runningSequence) return;
+      clearTimers();
+      awaitingGate = true;
+      pendingGateBadge = labelText || 'ONLINE ✓';
+
+      const titleEl = document.getElementById('boot-title-text');
+      const apiEl = document.getElementById('boot-api-status');
+      const eyeEl = document.getElementById('boot-eye-status');
+      const bar = document.getElementById('boot-progress-bar');
+      const subText = document.getElementById('boot-sub-text');
+      const gate = document.getElementById('boot-gate');
+
+      // 與 runAwakenSequence 一致：只有真的連上 Tavily（ONLINE）才顯示「已連線」
+      const live = String(pendingGateBadge).startsWith('ONLINE');
+      const replay = !live && document.body.dataset.apiState === 'REPLAY';
+      if (subText) subText.textContent = live
+        ? '已偵測到 API 金鑰與 3D 搜尋核心，點擊即可啟動星際介面與語音演出。'
+        : (replay ? '離線重播模式：顯示事先錄製的搜尋結果，並非即時 Tavily 搜尋。點擊即可進入。' : '動畫預覽：尚未連線 Tavily，不會執行即時搜尋。點擊即可進入。');
+      if (titleEl) cancelTitleMorph = live
+        ? cipherMorphTitle(titleEl, '已成功', '連上系統', 860)
+        : (replay ? cipherMorphTitle(titleEl, '離線重播', '模式啟動', 860) : cipherMorphTitle(titleEl, '動畫', '預覽', 860));
+      if (apiEl) { apiEl.textContent = live ? pendingGateBadge : (replay ? 'NOT USED（REPLAY）' : 'PREVIEW'); apiEl.className = live ? 'ok' : 'warn'; cipherReveal(apiEl, 480); }
+      if (eyeEl) { eyeEl.textContent = live ? 'ONLINE ✓' : (replay ? 'OFFLINE · REPLAY' : 'OFFLINE · PREVIEW'); eyeEl.className = live ? 'ok' : 'warn'; cipherReveal(eyeEl, 560); }
+      if (bar) bar.style.width = '100%';
+      stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
+      stage.classList.add('is-awaiting-enter');
+      document.body.classList.add('portal-intro-active');
+      document.body.classList.remove('portal-intro-reveal');
+
+      if (gate) {
+        gate.hidden = false;
+        requestAnimationFrame(() => gate.classList.add('is-visible'));
+      }
+    }
+
+    function launchFromGate() {
+      if (!stage || !awaitingGate || runningSequence) return;
+      const badge = pendingGateBadge;
+      hideReadyGate();
+      unlockAwakeningAudio(true);
+      runAwakenSequence(badge, { skipConsoleMorph: true });
+    }
+
+    function runAwakenSequence(labelText, seqOpts = {}) {
+      if (!stage || runningSequence) return;
+      const skipConsoleMorph = !!seqOpts.skipConsoleMorph;
+      hideReadyGate();
       runningSequence = true;
       revealedChrome = false;
+      stopAwakeningAudio();
+      unlockAwakeningAudio(false);
       resetWelcomeBanner();
       clearTimers();
       measureHubGeometry();
@@ -4154,30 +4417,37 @@
       if (document.activeElement && typeof document.activeElement.blur === 'function') {
         document.activeElement.blur();
       }
-      // 只有真的連上 Tavily（ONLINE）才顯示「已連線」；離線重播與動畫預覽都不可冒充即時搜尋
-      const live = String(labelText || 'ONLINE ✓').startsWith('ONLINE');
-      const replay = !live && document.body.dataset.apiState === 'REPLAY';
-      if (subText) subText.textContent = live
-        ? '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…'
-        : (replay ? '離線重播模式：顯示事先錄製的搜尋結果，並非即時 Tavily 搜尋。' : '動畫預覽：尚未連線 Tavily，不會執行即時搜尋。');
-      if (titleEl) cancelTitleMorph = live
-        ? cipherMorphTitle(titleEl, '已成功', '連上系統', 1020)
-        : (replay ? cipherMorphTitle(titleEl, '離線重播', '模式啟動', 1020) : cipherMorphTitle(titleEl, '動畫', '預覽', 1020));
-      if (apiEl) { apiEl.textContent = live ? (labelText || 'ONLINE ✓') : (replay ? 'NOT USED（REPLAY）' : 'PREVIEW'); apiEl.className = live ? 'ok' : 'warn'; cipherReveal(apiEl, 520); }
-      if (eyeEl) { eyeEl.textContent = live ? 'ONLINE ✓' : (replay ? 'OFFLINE · REPLAY' : 'OFFLINE · PREVIEW'); eyeEl.className = live ? 'ok' : 'warn'; cipherReveal(eyeEl, 620); }
-      if (bar) bar.style.width = '100%';
-      stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
+      if (!skipConsoleMorph) {
+        // 只有真的連上 Tavily（ONLINE）才顯示「已連線」；離線重播與動畫預覽都不可冒充即時搜尋
+        const live = String(labelText || 'ONLINE ✓').startsWith('ONLINE');
+        const replay = !live && document.body.dataset.apiState === 'REPLAY';
+        if (subText) subText.textContent = live
+          ? '已偵測到 API 金鑰，正在載入搜尋服務與 3D 介面…'
+          : (replay ? '離線重播模式：顯示事先錄製的搜尋結果，並非即時 Tavily 搜尋。' : '動畫預覽：尚未連線 Tavily，不會執行即時搜尋。');
+        if (titleEl) cancelTitleMorph = live
+          ? cipherMorphTitle(titleEl, '已成功', '連上系統', 1020)
+          : (replay ? cipherMorphTitle(titleEl, '離線重播', '模式啟動', 1020) : cipherMorphTitle(titleEl, '動畫', '預覽', 1020));
+        if (apiEl) { apiEl.textContent = live ? (labelText || 'ONLINE ✓') : (replay ? 'NOT USED（REPLAY）' : 'PREVIEW'); apiEl.className = live ? 'ok' : 'warn'; cipherReveal(apiEl, 520); }
+        if (eyeEl) { eyeEl.textContent = live ? 'ONLINE ✓' : (replay ? 'OFFLINE · REPLAY' : 'OFFLINE · PREVIEW'); eyeEl.className = live ? 'ok' : 'warn'; cipherReveal(eyeEl, 620); }
+        if (bar) bar.style.width = '100%';
+        stage.querySelectorAll('.boot-log-line').forEach(l => l.classList.add('lit'));
+      }
 
       // 在黑幕完全遮蔽的情況下隱藏外圍導覽列，並將真實神經網絡頁對齊備妥於右眼後方
       document.body.classList.add('portal-intro-active');
       document.body.classList.remove('portal-intro-reveal');
 
-      // 待編碼變換從容完成「已成功連上系統」並停頓辨識後，淡出左側狀態面板並展開星際穿越
-      timers.push(setTimeout(() => {
-        if (stage) stage.classList.add('phase-running');
-      }, 1700));
-
-      seqStart = performance.now();
+      if (skipConsoleMorph) {
+        // 已在門檻頁完成「已成功連上系統」解碼：點擊瞬間立刻淡出面板並直接切入第一段星際穿越，零等待感且音畫相對節奏完全不變
+        stage.classList.add('phase-running');
+        seqStart = performance.now() - 1650;
+      } else {
+        // 待編碼變換從容完成「已成功連上系統」並停頓辨識後，淡出左側狀態面板並展開星際穿越
+        timers.push(setTimeout(() => {
+          if (stage) stage.classList.add('phase-running');
+        }, 1700));
+        seqStart = performance.now();
+      }
       if (rafId == null) startLoop();
     }
 
@@ -4198,13 +4468,38 @@
             if (!hmenu.contains(e.target) && hmenu.classList.contains('is-open')) {
               hmenu.classList.remove('is-open');
               hmenuToggle.setAttribute('aria-expanded', 'false');
+              return;
+            }
+            if (awaitingGate && !hmenu.contains(e.target)) {
+              launchFromGate();
             }
           });
         }
-        document.getElementById('boot-enter-btn').addEventListener('click', close);
-        document.getElementById('boot-preview-btn').addEventListener('click', () => {
-          runAwakenSequence('DEMO PREVIEW ✓');
+        document.getElementById('boot-enter-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          close();
         });
+        document.getElementById('boot-preview-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (awaitingGate) {
+            launchFromGate();
+          } else {
+            unlockAwakeningAudio(true);
+            runAwakenSequence('DEMO PREVIEW ✓', { skipConsoleMorph: false });
+          }
+        });
+        const launchBtn = document.getElementById('boot-launch-btn');
+        if (launchBtn) {
+          launchBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            launchFromGate();
+          });
+        }
+        stage.addEventListener('pointerdown', (e) => {
+          if (e.target && e.target.closest && e.target.closest('#boot-enter-btn')) return;
+          unlockAwakeningAudio(true);
+        });
+        window.addEventListener('pagehide', stopAwakeningAudio);
         stage.addEventListener('pointermove', (e) => {
           if (runningSequence) return;
           const nx = (e.clientX / Math.max(1, W) - 0.5) * 2;
@@ -4219,11 +4514,22 @@
         window.addEventListener('orientationchange', onAwakeResize);
         if (window.visualViewport) window.visualViewport.addEventListener('resize', onAwakeResize);
         window.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape' && stage && stage.classList.contains('active')) close();
+          if (!stage || !stage.classList.contains('active')) return;
+          if (e.key === 'Escape') {
+            close();
+          } else if (awaitingGate && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            launchFromGate();
+          } else if (runningSequence) {
+            unlockAwakeningAudio(true);
+          }
         });
       }
 
       clearTimers();
+      stopAwakeningAudio();
+      hideReadyGate();
+      preloadAwakeningAudio();
       runningSequence = false;
       revealedChrome = false;
       resetWelcomeBanner();
@@ -4256,7 +4562,13 @@
 
       if (apiReady) {
         const badge = apiState === 'ONLINE' ? 'ONLINE ✓' : (apiState === 'REPLAY' ? 'REPLAY' : 'PREVIEW');
-        runAwakenSequence(badge);
+        // 由使用者點擊（如右下角 ⌂ 重播鍵）開啟時已有合法手勢，直接完整重播並同步發聲；
+        // 首次開頁自動進入時先停在「進入系統」門檻，點一下即解鎖 Chrome/Safari 語音
+        if (options.fromUserGesture) {
+          runAwakenSequence(badge, { skipConsoleMorph: false });
+        } else {
+          enterReadyGate(badge);
+        }
       } else {
         cipherReveal(document.getElementById('boot-title-text'), 520);
         stage.querySelectorAll('.boot-log-line').forEach((line, idx) => {
@@ -4282,7 +4594,12 @@
               if (data && data.ready) {
                 document.body.dataset.apiReady = 'true';
                 document.body.dataset.apiState = data.state || 'ONLINE';
-                runAwakenSequence(data.state === 'ONLINE' || !data.state ? 'ONLINE ✓' : data.state);
+                const badge = data.state === 'ONLINE' || !data.state ? 'ONLINE ✓' : data.state;
+                if (audioCtx && audioCtx.state === 'running') {
+                  runAwakenSequence(badge, { skipConsoleMorph: false });
+                } else {
+                  enterReadyGate(badge);
+                }
               }
             })
             .catch(() => {});
@@ -4290,7 +4607,7 @@
       }
     }
 
-    return { open, close };
+    return { open, close, unlockAudio: () => unlockAwakeningAudio(true) };
   }
 
   /* =====================================================================
@@ -4436,7 +4753,8 @@
     const awakening = createAwakeningController({ getInlineCosmos: () => inlineCosmos || horizonCosmos });
     document.querySelectorAll('[data-replay-awakening]').forEach(btn => {
       btn.addEventListener('click', () => {
-        awakening.open({ forceSimulate: false });
+        awakening.unlockAudio();
+        awakening.open({ forceSimulate: false, fromUserGesture: true });
       });
     });
     document.querySelectorAll('[data-go-hub]').forEach(btn => {

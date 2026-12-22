@@ -41,17 +41,27 @@ public class SiteExplorer {
     private static final Pattern BOILERPLATE_PATH = Pattern.compile(
             "(?i)^/(login|logout|signin|sign-in|signup|sign-up|register|privacy|terms|tos|about|contact|cookie|cookies|account|settings|help|faq|nav-?\\d*)(/|$)");
 
+    private static final int PARALLEL_BATCH_SIZE = 4;
+
     private final HtmlHandler html;
     private final ExecutorService crawlExecutor;
+    private final ExecutorService sitePageExecutor;
+    private final int maxBatchConcurrency;
 
     public SiteExplorer(HtmlHandler html) {
-        this(html, BackendExecutors.shared());
+        this(html, BackendExecutors.shared(), 1);
     }
 
     @Autowired
     public SiteExplorer(HtmlHandler html, BackendExecutors executors) {
+        this(html, executors, PARALLEL_BATCH_SIZE);
+    }
+
+    SiteExplorer(HtmlHandler html, BackendExecutors executors, int maxBatchConcurrency) {
         this.html = html;
         this.crawlExecutor = executors.crawlExecutor();
+        this.sitePageExecutor = executors.sitePageExecutor();
+        this.maxBatchConcurrency = Math.max(1, maxBatchConcurrency);
     }
 
     public PageTree explore(String startUrl, List<Keyword> keywords, Limits limits) {
@@ -74,78 +84,139 @@ public class SiteExplorer {
                 ? System.nanoTime() + limits.maxDurationMillis() * 1_000_000L : Long.MAX_VALUE;
 
         while (!queue.isEmpty()) {
-            PageNode node = queue.poll();
-            if (node != root && System.nanoTime() > deadlineNanos) {
-                node.applyFetch(FetchedPage.failure(node.getUrl(), FetchStatus.TIMEOUT, 0, "超過單站探索時間上限"));
-                tree.addVisited(node);
-                skippedByTimeout++;
-                continue;
+            // 1. 取出同一層的一批節點（maxBatchConcurrency = 1 時等同嚴格單頁循序 BFS）
+            int batchDepth = queue.peek().getDepth();
+            List<PageNode> batch = new ArrayList<>();
+            while (!queue.isEmpty() && queue.peek().getDepth() == batchDepth && batch.size() < maxBatchConcurrency) {
+                batch.add(queue.poll());
+                if (batchDepth == 0) break; // 根節點單獨先跑以取得 host 與 robots.txt
             }
-            URI uri;
-            try {
-                uri = URI.create(node.getUrl());
-            } catch (IllegalArgumentException e) {
-                node.applyFetch(FetchedPage.failure(node.getUrl(), FetchStatus.INVALID_URL, 0, "無法解析網址"));
-                tree.addVisited(node);
-                continue;
+
+            // 2. 先過濾逾時、不合法網址與 robots.txt 禁止頁，收集實際需要抓取的節點
+            List<PageNode> toFetch = new ArrayList<>();
+            Future<String> robotsFuture = null;
+            for (PageNode node : batch) {
+                if (node != root && System.nanoTime() > deadlineNanos) {
+                    node.applyFetch(FetchedPage.failure(node.getUrl(), FetchStatus.TIMEOUT, 0, "超過單站探索時間上限"));
+                    tree.addVisited(node);
+                    skippedByTimeout++;
+                    continue;
+                }
+                URI uri;
+                try {
+                    uri = URI.create(node.getUrl());
+                } catch (IllegalArgumentException e) {
+                    node.applyFetch(FetchedPage.failure(node.getUrl(), FetchStatus.INVALID_URL, 0, "無法解析網址"));
+                    tree.addVisited(node);
+                    continue;
+                }
+                if (node == root && HtmlHandler.isHttpUrl(uri)) {
+                    // robots.txt 與首頁同時抓取，直接省去一次序列往返時間
+                    URI rootUri = uri;
+                    robotsFuture = sitePageExecutor.submit(() -> html.fetchRobotsTxt(rootUri));
+                }
+                if (node != root && !robots.allows(uri)) {
+                    node.applyFetch(FetchedPage.failure(node.getUrl(), FetchStatus.ROBOTS_DISALLOWED, 0, ""));
+                    tree.addVisited(node);
+                    continue;
+                }
+                toFetch.add(node);
             }
-            if (node == root && HtmlHandler.isHttpUrl(uri)) {
-                String robotsTxt = html.fetchRobotsTxt(uri);
+
+            // 3. 執行抓取（單頁直接抓，多頁則平行抓並依原本 BFS 順序回收結果）
+            List<FetchedPage> fetchedPages = new ArrayList<>(toFetch.size());
+            if (toFetch.size() == 1) {
+                fetchedPages.add(html.fetch(toFetch.get(0).getUrl()));
+            } else if (toFetch.size() > 1) {
+                List<Future<FetchedPage>> futures = new ArrayList<>(toFetch.size());
+                for (PageNode n : toFetch) {
+                    futures.add(sitePageExecutor.submit(() -> html.fetch(n.getUrl())));
+                }
+                for (int i = 0; i < toFetch.size(); i++) {
+                    PageNode n = toFetch.get(i);
+                    long remMs = limits.maxDurationMillis() > 0
+                            ? Math.max(0L, (deadlineNanos - System.nanoTime()) / 1_000_000L)
+                            : 15_000L;
+                    try {
+                        fetchedPages.add(futures.get(i).get(remMs, java.util.concurrent.TimeUnit.MILLISECONDS));
+                    } catch (java.util.concurrent.TimeoutException e) {
+                        futures.get(i).cancel(true);
+                        fetchedPages.add(FetchedPage.failure(n.getUrl(), FetchStatus.TIMEOUT, 0, "超過單站探索時間上限"));
+                        skippedByTimeout++;
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        for (int j = i + 1; j < futures.size(); j++) futures.get(j).cancel(true);
+                        fetchedPages.add(FetchedPage.failure(n.getUrl(), FetchStatus.NETWORK_ERROR, 0, "抓取被中斷"));
+                    } catch (Exception e) {
+                        fetchedPages.add(FetchedPage.failure(n.getUrl(), FetchStatus.NETWORK_ERROR, 0, "抓取發生錯誤"));
+                    }
+                }
+            }
+
+            if (robotsFuture != null) {
+                String robotsTxt = null;
+                try {
+                    robotsTxt = robotsFuture.get(3_500L, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    robotsFuture.cancel(true);
+                } catch (Exception e) {
+                    robotsFuture.cancel(true);
+                }
                 robots = RobotsRules.parse(robotsTxt);
                 tree.addNote(robotsTxt == null ? "沒有取得 robots.txt（不存在或無法讀取），視為允許" : "已讀取並遵守 robots.txt");
             }
-            if (node != root && !robots.allows(uri)) {
-                node.applyFetch(FetchedPage.failure(node.getUrl(), FetchStatus.ROBOTS_DISALLOWED, 0, ""));
+
+            // 4. 嚴格依照原 BFS 順序套用結果與展開子連結，確保探索樹與分數完全確定
+            for (int i = 0; i < toFetch.size(); i++) {
+                PageNode node = toFetch.get(i);
+                FetchedPage page = fetchedPages.get(i);
+                if (page.ok() && !fetchedFinal.add(normalize(page.finalUrl()))) {
+                    page = FetchedPage.failure(node.getUrl(), FetchStatus.DUPLICATE, page.httpStatus(), page.finalUrl());
+                }
+                node.applyFetch(page);
                 tree.addVisited(node);
-                continue;
-            }
+                if (!page.ok()) continue;
+                node.applyMatches(RankingEngine.countAll(page.text(), keywords));
 
-            FetchedPage page = html.fetch(node.getUrl());
-            if (page.ok() && !fetchedFinal.add(normalize(page.finalUrl()))) {
-                page = FetchedPage.failure(node.getUrl(), FetchStatus.DUPLICATE, page.httpStatus(), page.finalUrl());
-            }
-            node.applyFetch(page);
-            tree.addVisited(node);
-            if (!page.ok()) continue;
-            node.applyMatches(RankingEngine.countAll(page.text(), keywords));
-
-            if (node == root) {
-                host = hostOf(page.finalUrl());
-                tree.setHost(host == null ? "" : host);
-                visited.add(normalize(page.finalUrl()));
-            }
-            List<String> candidates = new ArrayList<>();
-            Set<String> candidateKeys = new HashSet<>();
-            for (String raw : page.links()) {
-                int hash = raw.indexOf('#');
-                String link = hash >= 0 ? raw.substring(0, hash) : raw;
-                if (!sameHost(link, host) || NON_HTML.matcher(pathOf(link)).matches()) continue;
-                String key = normalize(link);
-                if (visited.contains(key) || !candidateKeys.add(key)) continue;
-                candidates.add(link);
-            }
-            if (candidates.isEmpty()) continue;
-            if (node.getDepth() >= limits.maxDepth()) {
-                skippedByDepth += candidates.size();
-                continue;
-            }
-            // 穩定排序：路徑含查詢關鍵字（0）→ 一般正文頁（1）→ 登入／條款／導覽列樣板頁（2），同優先級維持原本出現順序
-            candidates.sort(Comparator.comparingInt(link -> linkPriority(link, keywords)));
-            int taken = 0;
-            for (String link : candidates) {
-                if (taken >= limits.maxLinksPerPage()) {
-                    skippedByLinkLimit++;
+                if (node == root) {
+                    host = hostOf(page.finalUrl());
+                    tree.setHost(host == null ? "" : host);
+                    visited.add(normalize(page.finalUrl()));
+                }
+                List<String> candidates = new ArrayList<>();
+                Set<String> candidateKeys = new HashSet<>();
+                for (String raw : page.links()) {
+                    int hash = raw.indexOf('#');
+                    String link = hash >= 0 ? raw.substring(0, hash) : raw;
+                    if (!sameHost(link, host) || NON_HTML.matcher(pathOf(link)).matches()) continue;
+                    String key = normalize(link);
+                    if (visited.contains(key) || !candidateKeys.add(key)) continue;
+                    candidates.add(link);
+                }
+                if (candidates.isEmpty()) continue;
+                if (node.getDepth() >= limits.maxDepth()) {
+                    skippedByDepth += candidates.size();
                     continue;
                 }
-                if (created >= limits.maxPages()) {
-                    skippedByPageLimit++;
-                    continue;
+                // 穩定排序：路徑含查詢關鍵字（0）→ 一般正文頁（1）→ 登入／條款／導覽列樣板頁（2），同優先級維持原本出現順序
+                candidates.sort(Comparator.comparingInt(link -> linkPriority(link, keywords)));
+                int taken = 0;
+                for (String link : candidates) {
+                    if (taken >= limits.maxLinksPerPage()) {
+                        skippedByLinkLimit++;
+                        continue;
+                    }
+                    if (created >= limits.maxPages()) {
+                        skippedByPageLimit++;
+                        continue;
+                    }
+                    PageNode child = new PageNode(link, ++created, node.getDepth() + 1, node);
+                    node.addChild(child);
+                    visited.add(normalize(link));
+                    queue.add(child);
+                    taken++;
                 }
-                PageNode child = new PageNode(link, ++created, node.getDepth() + 1, node);
-                node.addChild(child);
-                visited.add(normalize(link));
-                queue.add(child);
-                taken++;
             }
         }
         if (skippedByDepth > 0) tree.addNote("達到深度上限 " + limits.maxDepth() + "，未展開 " + skippedByDepth + " 個同站連結");

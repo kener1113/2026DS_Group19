@@ -160,4 +160,51 @@ class HtmlHandlerTest {
         assertEquals("T", h.fetch("https://cache.test/").title());
         verify(c, org.mockito.Mockito.times(2)).send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void decompressesGzipHtmlResponseTransparently() throws Exception {
+        String html = "<html><head><title>Gzip Meme</title></head><body><p>this is fine dog</p></body></html>";
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.GZIPOutputStream gz = new java.util.zip.GZIPOutputStream(bos)) {
+            gz.write(html.getBytes(StandardCharsets.UTF_8));
+        }
+        HttpClient c = mock(HttpClient.class);
+        HttpResponse<InputStream> r = mock(HttpResponse.class);
+        when(r.statusCode()).thenReturn(200);
+        when(r.body()).thenReturn(new ByteArrayInputStream(bos.toByteArray()));
+        when(r.headers()).thenReturn(HttpHeaders.of(Map.of(
+                "Content-Type", List.of("text/html; charset=utf-8"),
+                "Content-Encoding", List.of("gzip")), (a, b) -> true));
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn((HttpResponse) r);
+
+        FetchedPage page = handler(c).fetch("https://gzip.test/page");
+        assertTrue(page.ok());
+        assertEquals("Gzip Meme", page.title());
+        assertTrue(page.text().contains("this is fine dog"));
+        verify(c).send(argThat(req -> req.headers().firstValue("Accept-Encoding").orElse("").contains("gzip")),
+                any(HttpResponse.BodyHandler.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void retriesWithoutAcceptEncodingWhenCompressed403Returned() throws Exception {
+        HttpClient c = mock(HttpClient.class);
+        HttpResponse<InputStream> compressed403 = mock(HttpResponse.class);
+        when(compressed403.statusCode()).thenReturn(403);
+        when(compressed403.body()).thenReturn(new ByteArrayInputStream(new byte[0]));
+        when(compressed403.headers()).thenReturn(HttpHeaders.of(Map.of(
+                "Content-Type", List.of("text/html"),
+                "Content-Encoding", List.of("gzip")), (a, b) -> true));
+        HttpResponse<InputStream> plain200 = response(200, "text/html; charset=utf-8",
+                "<html><head><title>Rescued</title></head><body>ok</body></html>".getBytes(StandardCharsets.UTF_8), null);
+        when(c.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenAnswer(inv -> {
+            HttpRequest req = inv.getArgument(0);
+            return req.headers().firstValue("Accept-Encoding").isPresent() ? compressed403 : plain200;
+        });
+
+        FetchedPage page = handler(c).fetch("https://waf.test/page");
+        assertTrue(page.ok());
+        assertEquals("Rescued", page.title());
+    }
 }
