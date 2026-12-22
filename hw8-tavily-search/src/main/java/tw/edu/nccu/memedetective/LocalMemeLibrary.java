@@ -113,6 +113,35 @@ public class LocalMemeLibrary {
         return out;
     }
 
+    /**
+     * 封鎖清單：local-memes/blocked.txt 每行一段網址片段（# 開頭為註解），圖片網址含有任一片段就從結果移除。
+     * 用來拿掉不適合出現的圖片（例如內容涉及暴力、憂鬱症、霸凌）；剩下的候選重新編號 1..n，等同 Tavily 沒有回傳那張圖。
+     * 每次搜尋重新讀檔，改完存檔即可生效。
+     */
+    public List<ImageCandidate> withoutBlocked(List<ImageCandidate> candidates) {
+        List<String> blocked = blockedFragments();
+        if (blocked.isEmpty()) return candidates;
+        List<ImageCandidate> out = new ArrayList<>();
+        for (ImageCandidate c : candidates) {
+            String url = c.imageUrl() == null ? "" : c.imageUrl().toLowerCase(Locale.ROOT);
+            if (blocked.stream().anyMatch(url::contains)) continue;
+            out.add(new ImageCandidate(c.imageUrl(), c.sourcePageUrl(), c.sourceTitle(), c.apiDescription(),
+                    out.size() + 1, c.resultRank(), c.queryId(), c.origin(), c.sourceEvidence()));
+        }
+        return out.size() == candidates.size() ? candidates : out;
+    }
+
+    private List<String> blockedFragments() {
+        Path file = dir.resolve("blocked.txt");
+        if (!Files.isRegularFile(file)) return List.of();
+        try {
+            return Files.readAllLines(file, StandardCharsets.UTF_8).stream().map(String::strip)
+                    .filter(l -> !l.isEmpty() && !l.startsWith("#")).map(l -> l.toLowerCase(Locale.ROOT)).toList();
+        } catch (IOException e) {
+            return List.of();
+        }
+    }
+
     /** 只回傳 local-memes/ 資料夾裡實際存在的圖片，檔名含路徑字元（../）一律 404。 */
     @GetMapping("/local-memes/{name}")
     public ResponseEntity<Resource> serve(@PathVariable String name) {

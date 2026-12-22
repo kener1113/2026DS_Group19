@@ -37,6 +37,20 @@ class LocalMemeLibraryTest {
     }
 
     @Test
+    void removesBlockedImagesAndRenumbersTheRest() throws Exception {
+        LocalMemeLibrary library = new LocalMemeLibrary(dir.toString());
+        List<ImageCandidate> in = List.of(
+                new ImageCandidate("https://megapx-assets.dcard.tw/images/DE062F81-x/1280.png", "", "", "", 1, 0, "q", ImageCandidate.Origin.TOP_LEVEL),
+                new ImageCandidate("https://example.com/ok.png", "", "", "", 2, 0, "q", ImageCandidate.Origin.TOP_LEVEL));
+        assertEquals(in, library.withoutBlocked(in));
+        Files.writeString(dir.resolve("blocked.txt"), "# 註解\n\nmegapx-assets.dcard.tw/images/de062f81\n");
+        List<ImageCandidate> out = library.withoutBlocked(in);
+        assertEquals(1, out.size());
+        assertEquals("https://example.com/ok.png", out.get(0).imageUrl());
+        assertEquals(1, out.get(0).apiRank());
+    }
+
+    @Test
     void servesOnlyImagesInsideTheLibraryFolder() throws Exception {
         Path inner = Files.createDirectory(dir.resolve("local-memes"));
         Files.write(inner.resolve("a.png"), new byte[] {1});

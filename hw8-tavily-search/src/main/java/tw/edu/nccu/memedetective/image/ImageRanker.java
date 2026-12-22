@@ -68,6 +68,9 @@ public class ImageRanker {
     static final long SOURCE_FETCH_BUDGET_MS = 5_000L;
     static final int SMALL_IMAGE_PX = 100;
 
+    /** 網站沒有圖時放的預設圖（例如三立新聞的 DefaultImage.png）：只比對整個檔名，避免誤殺檔名剛好含 default 的梗圖。 */
+    private static final Pattern PLACEHOLDER_FILE = Pattern.compile(
+            "(?i)(default[_-]?(image|img|pic|photo|thumb|thumbnail)?|placeholder|no[_-]?image|image[_-]?not[_-]?found)\\.(png|jpe?g|gif|webp|svg)");
     private static final Pattern NOISE_URL = Pattern.compile(
             "(?i)(logo|avatar|favicon|sprite|badge|emoji|icon|button|spinner|placeholder|noface|nsfw|spacer|blank|transparent|profile[_-]?(pic|image|photo)|default[_-]?image|contactus|loading\\.gif|/menu\\.(?:png|gif|svg)|/footer/|/layout/img/)");
     /** Know Your Meme 把每個條目的主圖放在 /entries/icons/ 底下，這裡的 icon 不是介面圖示。 */
@@ -201,7 +204,10 @@ public class ImageRanker {
                     // 證據清單照實顯示修正版有計入的描述，而不是 Domain-Aware 模式的「重複不計」
                     evidence.replaceAll(e -> e.field() == EvidenceField.DESCRIPTION ? desc : e);
                 }
-                double trusted = matchesImageUrl(ctx, c.imageUrl()) ? imageLocalCoverage : 0;
+                // 本機梗圖庫的描述（同名 .txt）是人工為這張圖寫的，本身就確認「是同一張圖」，所以 T 直接採用描述覆蓋率；
+                // 否則沒有來源頁的本機圖永遠只剩 P，會被後面的網頁圖反超。固定池與 Stage 6 評估時本機圖庫是空的，不影響那些數字。
+                double trusted = c.origin() == ImageCandidate.Origin.LOCAL_LIBRARY ? cv
+                        : matchesImageUrl(ctx, c.imageUrl()) ? imageLocalCoverage : 0;
                 // 修正版不用其他雜訊規則，只保留「不可能是圖片內容」的規則（頭像產生器、追蹤像素、過期簽章），這類規則沒有誤殺梗圖的風險
                 var nonContent = nonContentPenalty(c);
                 double score = (p + 0.5 * Math.min(trusted, cv)) * nonContent.factor();
@@ -842,6 +848,11 @@ public class ImageRanker {
             return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
                     NOISE_PENALTY, "追蹤像素／廣告統計網址（" + host + "），不是圖片");
         }
+        String file = path.substring(path.lastIndexOf('/') + 1);
+        if (PLACEHOLDER_FILE.matcher(file).matches()) {
+            return new tw.edu.nccu.memedetective.ranking.SitePolicy.Penalty(
+                    NOISE_PENALTY, "網站預設／佔位圖（" + file + "），不是圖片內容");
+        }
         if (SIGNED_CDN_HOST.matcher(host).find()) {
             Matcher oe = SIGNED_EXPIRY.matcher(urlQuery);
             if (oe.find() && Long.parseLong(oe.group(1), 16) * 1000 < System.currentTimeMillis()) {
@@ -943,8 +954,9 @@ public class ImageRanker {
     }
 
     /**
-     * 混合檢索：網路候選（已依 API／雙查詢 RRF 排好）與本機梗圖庫候選各自視為一份排名，
-     * 用權重相同的 RRF（k = 10）融合成一份順位，P 依融合後的順位計算；同分時網路候選在前。
+     * 混合檢索：本機梗圖庫是我們自己確認過、寫了說明的梗圖，融合時排在網路候選前面（本機優先），
+     * 網路候選接在後面並維持原本（API／雙查詢 RRF）的順序；P 依融合後的順位計算。
+     * 預設 Conservative 模式下，本機圖有 P（前段順位）＋ 0.5 × min(T, V) 的證據加分，因此會固定在最前面。
      */
     public static ImageSearchResult fuseLocal(String query, ImageSearchResult web, List<ImageCandidate> local) {
         if (local == null || local.isEmpty()) return web;
@@ -954,7 +966,11 @@ public class ImageRanker {
         Map<ImageCandidate, Double> rrf = new java.util.IdentityHashMap<>();
         for (ImageCandidate c : web.candidates()) rrf.put(c, 1.0 / (k + c.apiRank()));
         for (int i = 0; i < local.size(); i++) rrf.put(local.get(i), 1.0 / (k + i + 1));
-        all.sort((a, b) -> Double.compare(rrf.get(b), rrf.get(a)));
+        all.sort((a, b) -> {
+            boolean la = a.origin() == ImageCandidate.Origin.LOCAL_LIBRARY, lb = b.origin() == ImageCandidate.Origin.LOCAL_LIBRARY;
+            if (la != lb) return la ? -1 : 1;
+            return Double.compare(rrf.get(b), rrf.get(a));
+        });
         List<ImageCandidate> merged = new ArrayList<>(all.size());
         for (int i = 0; i < all.size(); i++) {
             ImageCandidate c = all.get(i);

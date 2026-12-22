@@ -68,6 +68,36 @@ class ImageRankerTest {
     }
 
     @Test
+    void conservativeRankingKeepsDescribedLocalLibraryImagesAboveVerifiedWebImages() {
+        String query = "penguin";
+        String source = "https://example.test/article";
+        String web = "https://cdn.test/penguin-photo.jpg";
+        var local = new ImageCandidate("/local-memes/penguin.png", "", "", "penguin", 2, 0, query,
+                ImageCandidate.Origin.LOCAL_LIBRARY, "本機梗圖庫");
+        var candidates = List.of(top(1, "https://cdn.test/first.jpg", query, query), local,
+                onPage(3, web, source, query, query, query));
+        var search = new ImageSearchResult(query, candidates, 3, 1, 2, 0);
+        HtmlHandler html = mock(HtmlHandler.class);
+        when(html.fetch(source)).thenReturn(HtmlHandler.fromHtml(source, source, 200,
+                "<img src='" + web + "' alt='penguin'>"));
+        var images = new ImageRanker(html).rankConservatively(search).images();
+        RankedImage localRanked = images.stream().filter(i -> i.candidate().origin() == ImageCandidate.Origin.LOCAL_LIBRARY).findFirst().orElseThrow();
+        RankedImage webRanked = images.stream().filter(i -> i.candidate().imageUrl().equals(web)).findFirst().orElseThrow();
+        assertEquals(localRanked.p() + 0.5, localRanked.finalScore(), 1e-9);
+        assertTrue(localRanked.newRank() < webRanked.newRank(), "local=" + localRanked.newRank() + " web=" + webRanked.newRank());
+    }
+
+    @Test
+    void sitePlaceholderImagesArePenalizedButSimilarMemeNamesAreNot() {
+        assertEquals(ImageRanker.NOISE_PENALTY, ImageRanker.nonContentPenalty(
+                top(1, "https://star.setn.com/content/images/DefaultImage.png", "", "x")).factor(), 1e-9);
+        assertEquals(ImageRanker.NOISE_PENALTY, ImageRanker.nonContentPenalty(
+                top(1, "https://cdn.test/assets/no-image.jpg", "", "x")).factor(), 1e-9);
+        assertEquals(1.0, ImageRanker.nonContentPenalty(
+                top(1, "https://cdn.test/memes/default-dance-meme.png", "", "x")).factor(), 1e-9);
+    }
+
+    @Test
     void huhCatTargetMovesFromSecondToFirst() {
         ImageRanking r = new ImageRanker(failingPages()).rank(huhCatLive(), ImageRanker.DEFAULT_LAMBDA, ImageRanker.DEFAULT_MU);
         RankedImage first = r.images().get(0);
@@ -387,7 +417,9 @@ class ImageRankerTest {
 
         ImageSearchResult fused = ImageRanker.fuseLocal(q, web, List.of(local));
         assertEquals(4, fused.candidates().size());
-        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, fused.candidates().get(1).origin());
+        assertEquals(ImageCandidate.Origin.LOCAL_LIBRARY, fused.candidates().get(0).origin());
+        assertEquals(1, fused.candidates().get(0).apiRank());
+        assertEquals("https://example.test/a.jpg", fused.candidates().get(1).imageUrl());
         assertEquals(2, fused.candidates().get(1).apiRank());
 
         // 整合 main 後的 Domain-Aware 公式（K 用完整分母 9、多了首名錨點 S）不保證本機圖排第 1，這裡只驗證它用同一套公式計分

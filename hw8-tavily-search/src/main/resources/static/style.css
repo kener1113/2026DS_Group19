@@ -95,6 +95,28 @@ body[data-page="images"] {
     #040510;
 }
 
+/* 網站樹模式（/sites 手動貼網址）：背景換成翡翠綠色調，和搜尋模式的網站排名區分 */
+body[data-page="sites"][data-view="tree"] {
+  --accent: #6ee7b7;
+  --accent-rgb: 110, 231, 183;
+  --accent-grad: linear-gradient(110deg, #ffffff 0%, #a7f3d0 35%, #fde68a 72%, #ecfdf5 100%);
+  --scrim-border: rgba(110, 231, 183, 0.24);
+  background:
+    radial-gradient(ellipse 78% 58% at 74% 18%, rgba(16, 96, 70, 0.16), transparent 62%),
+    #02080a;
+}
+/* 用一層混色濾鏡把星空背景染成綠色（不依賴 canvas filter，Safari 也有效） */
+body[data-page="sites"][data-view="tree"]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 90% 70% at 60% 30%, #10b981, #047857);
+  mix-blend-mode: color;
+  opacity: 0.9;
+}
+
 /* 常駐動態星空背景 */
 #starfield-canvas {
   position: fixed;

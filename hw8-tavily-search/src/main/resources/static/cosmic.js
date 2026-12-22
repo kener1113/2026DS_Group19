@@ -4662,7 +4662,9 @@
     const horizonSats = document.getElementById('planet-horizon-sats');
     let horizonCosmos = null;
     if (horizonGl && activePageName && activePageName !== 'hub') {
-      const initRotY = SUB_INITIAL_ROTY[activePageName] != null ? SUB_INITIAL_ROTY[activePageName] : 0;
+      let initRotY = SUB_INITIAL_ROTY[activePageName] != null ? SUB_INITIAL_ROTY[activePageName] : 0;
+      // 網站樹模式（手動貼網址）換一個星空角度，和搜尋模式的網站排名區分
+      if (activePageName === 'sites' && document.body.dataset.view === 'tree') initRotY = Math.PI * 0.62;
       if (hasPanorama) bgSky.setAngles(initRotY, 0.34, 0, true);
       horizonCosmos = new OrbitalCosmos3D(horizonGl, {
         horizon: true,
