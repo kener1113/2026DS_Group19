@@ -85,6 +85,10 @@ public class EvalStore {
         Files.writeString(caseDir(id).resolve("tavily_meme.json"), mapper.writerWithDefaultPrettyPrinter().writeValueAsString(json));
     }
 
+    public void resetMemeTavily(String id) throws IOException {
+        Files.deleteIfExists(caseDir(id).resolve("tavily_meme.json"));
+    }
+
     public JsonNode loadMemeTavily(String id) throws IOException {
         return mapper.readTree(Files.readString(caseDir(id).resolve("tavily_meme.json")));
     }
