@@ -1,0 +1,9 @@
+search 1: 200
+search 2: 200
+search 3: 429
+home after limit: 200
+style.css after limit: 200
+HTTP/1.1 429 
+Retry-After: 60
+ MemeDetective · 請稍候 MemeDetective 搜尋太頻繁了：每分鐘最多 2 次，請稍等一分鐘再試。 回首頁 
+tavily requests logged: 0

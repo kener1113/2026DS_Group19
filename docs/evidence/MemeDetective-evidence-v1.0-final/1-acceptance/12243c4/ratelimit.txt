@@ -1,0 +1,7 @@
+search 1: 200
+search 2: 200
+search 3: 429
+home after limit: 200
+style.css after limit: 200
+HTTP/1.1 429 
+Retry-After: 60
