@@ -35,7 +35,9 @@ export TAVILY_API_KEY
 ### Windows PowerShell
 
 ```powershell
-cd "C:\Users\user\.gemini\antigravity\scratch\2026DS_Group19\hw8-tavily-search"
+cd hw8-tavily-search
+$secret = Read-Host '輸入 Tavily API key' -AsSecureString
+$env:TAVILY_API_KEY = [System.Net.NetworkCredential]::new('', $secret).Password
 .\mvnw.cmd spring-boot:run
 ```
 
