@@ -18,6 +18,7 @@
 - [版本更新與改良紀錄](CHANGELOG.md)
 - [期末整合候選版說明（衝突處理、測試證據、Stage 0–6 課程對照）](docs/FINAL-INTEGRATION.md)
 - [期末簡報與 Final Report 技術素材](docs/FINAL-REPORT-MATERIALS.md)
+- [期末報告的測試與評估證據](docs/evidence/MemeDetective-evidence-v1.0-final/README.md)
 
 ## 快速啟動
 
