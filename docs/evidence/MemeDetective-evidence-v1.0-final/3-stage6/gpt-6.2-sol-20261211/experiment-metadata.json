@@ -1,0 +1,18 @@
+{
+  "candidate_sha": "a19b9edd320739b42a979c8301c13f85e68db45d",
+  "capture_eval_sha": "e099ee1af3a1acc4490ea96ee73e53057040496d",
+  "model_id": "gpt-6.2-sol",
+  "model_cli": "codex-cli 0.174.0-alpha.17",
+  "temperature_control": "not exposed by CLI",
+  "model_outputs_regenerated": false,
+  "local_library": "empty",
+  "tavily_request_settings": {
+    "search_depth": "basic",
+    "max_results": 10,
+    "include_answer": false,
+    "include_raw_content": false,
+    "include_images": true,
+    "include_image_descriptions": true
+  },
+  "unique_query_count": 30
+}

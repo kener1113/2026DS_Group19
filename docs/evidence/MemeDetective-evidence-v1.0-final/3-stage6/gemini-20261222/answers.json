@@ -1,0 +1,210 @@
+[
+ {
+  "n": "01-c01-baseline",
+  "case": "c01",
+  "arm": "baseline",
+  "conversation": "f8f4f993-6eb9-4e03-80a6-b7404ea21999",
+  "final": "白貓 蛤 七彩 梗圖",
+  "search_web_calls": 3,
+  "tool_queries": [
+   "tool",
+   "tool",
+   "tool"
+  ],
+  "started": "2026-12-22T14:47:46Z"
+ },
+ {
+  "n": "02-c01-domain",
+  "case": "c01",
+  "arm": "domain",
+  "conversation": "93b7e959-0756-4a09-a430-0d2c59db9db6",
+  "final": "huh cat rainbow background meme",
+  "search_web_calls": 1,
+  "tool_queries": [
+   "tool"
+  ],
+  "started": "2026-12-22T14:47:49Z"
+ },
+ {
+  "n": "03-c02-baseline",
+  "case": "c02",
+  "arm": "baseline",
+  "conversation": "a7fe0cad-4fbb-4bf0-9ab8-15424812bde7",
+  "final": "this is fine dog meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:47:53Z"
+ },
+ {
+  "n": "04-c02-domain",
+  "case": "c02",
+  "arm": "domain",
+  "conversation": "d66f1e04-7f9f-42ba-bf3d-0688eb305f97",
+  "final": "this is fine dog meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:47:56Z"
+ },
+ {
+  "n": "05-c03-baseline",
+  "case": "c03",
+  "arm": "baseline",
+  "conversation": "4758b025-feba-4df3-8b4d-a80f2014a4ed",
+  "final": "distracted boyfriend meme template",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:47:59Z"
+ },
+ {
+  "n": "06-c03-domain",
+  "case": "c03",
+  "arm": "domain",
+  "conversation": "6fc50155-6c53-43fd-8d36-fec863869e0b",
+  "final": "distracted boyfriend meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:02Z"
+ },
+ {
+  "n": "07-c04-baseline",
+  "case": "c04",
+  "arm": "baseline",
+  "conversation": "8268602a-9f33-4bbe-9865-5524619dfdad",
+  "final": "woman yelling at a cat meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:05Z"
+ },
+ {
+  "n": "08-c04-domain",
+  "case": "c04",
+  "arm": "domain",
+  "conversation": "34dd8829-8520-4d37-a4d4-12d4ea7ed20b",
+  "final": "woman yelling at a cat meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:08Z"
+ },
+ {
+  "n": "09-c05-baseline",
+  "case": "c05",
+  "arm": "baseline",
+  "conversation": "9b4169e6-47d7-4c7c-8a5f-4c9a9dc03997",
+  "final": "drake hotline bling meme template",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:11Z"
+ },
+ {
+  "n": "10-c05-domain",
+  "case": "c05",
+  "arm": "domain",
+  "conversation": "5365bd94-2b44-4723-90b6-47763e5200ba",
+  "final": "Drake Hotline Bling meme template",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:15Z"
+ },
+ {
+  "n": "11-c06-baseline",
+  "case": "c06",
+  "arm": "baseline",
+  "conversation": "2d947522-ffc2-4aaf-9801-19f51e3def11",
+  "final": "Confused Nick Young meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:18Z"
+ },
+ {
+  "n": "12-c06-domain",
+  "case": "c06",
+  "arm": "domain",
+  "conversation": "77c7b698-c2dc-485d-b9d5-00fed5165d4a",
+  "final": "Confused Nick Young question marks meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:21Z"
+ },
+ {
+  "n": "13-c07-baseline",
+  "case": "c07",
+  "arm": "baseline",
+  "conversation": "3021143c-5fe4-446b-ac7e-17de1da7ba94",
+  "final": "doge shiba inu meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:24Z"
+ },
+ {
+  "n": "14-c07-domain",
+  "case": "c07",
+  "arm": "domain",
+  "conversation": "6344bc9f-993f-48fb-b9b5-3823c43f0249",
+  "final": "Doge Shiba Inu meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:27Z"
+ },
+ {
+  "n": "15-c08-baseline",
+  "case": "c08",
+  "arm": "baseline",
+  "conversation": "c9f0d2bb-46b7-4fac-932b-317d15a50a97",
+  "final": "success kid meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:30Z"
+ },
+ {
+  "n": "16-c08-domain",
+  "case": "c08",
+  "arm": "domain",
+  "conversation": "396444e3-e693-4732-a785-977505de6388",
+  "final": "success kid meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:33Z"
+ },
+ {
+  "n": "17-c09-baseline",
+  "case": "c09",
+  "arm": "baseline",
+  "conversation": "92e6890f-cd46-4015-8db3-a873dad6b6c7",
+  "final": "daily struggle two buttons sweating meme",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:36Z"
+ },
+ {
+  "n": "18-c09-domain",
+  "case": "c09",
+  "arm": "domain",
+  "conversation": "2de90e55-f468-4d42-b8ea-db96359f5584",
+  "final": "Daily Struggle two buttons sweating meme template",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:40Z"
+ },
+ {
+  "n": "19-c10-baseline",
+  "case": "c10",
+  "arm": "baseline",
+  "conversation": "f828aa59-576e-4c0f-be88-ed3a1c588d01",
+  "final": "厭世 熊貓人 梗圖",
+  "search_web_calls": 0,
+  "tool_queries": [],
+  "started": "2026-12-22T14:48:43Z"
+ },
+ {
+  "n": "20-c10-domain",
+  "case": "c10",
+  "arm": "domain",
+  "conversation": "d04acfcd-a427-40ce-b9ca-7b68875460a3",
+  "final": "panda head biaoqingbao weary human face meme",
+  "search_web_calls": 1,
+  "tool_queries": [
+   "tool"
+  ],
+  "started": "2026-12-22T14:48:46Z"
+ }
+]
